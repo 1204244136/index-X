@@ -235,8 +235,29 @@ def _delegate(script_name: str, extra: list[str]) -> int:
     return subprocess.run([sys.executable, str(SCRIPTS_DIR / script_name), *extra], check=False).returncode
 
 
+_PASSTHROUGH_TARGETS: dict[str, tuple[str, list[str], str]] = {
+    "export-layouts": ("export_layouts.py", [], "Export lightweight per-series layout recipes to typeset/data/layouts/"),
+    "locate": ("patch_text.py", ["locate"], "Locate PSD text layers for Requirement 1"),
+    "patch": ("patch_text.py", ["prepare"], "Prepare Requirement 1 in-place text patch payload"),
+    "sync-diff": ("patch_text.py", ["sync-from-diff"], "Inspect main repo diff for impacted illustrations"),
+    "probe": ("plan_runner.py", ["probe"], "Requirement 2: OCR probe on clean plate + JP reference"),
+    "prepare": ("plan_runner.py", ["prepare"], "Requirement 2: validate & scale *.plan.json into active_plan.jsx"),
+    "status": ("deploy.py", ["status"], "Check mapping Section 5 status vs local batch_out/"),
+    "context": ("deploy.py", ["context"], "Fetch live EPUB XML, nav titles, rulings & JP refs"),
+    "deploy": ("deploy.py", ["deploy"], "Preview or apply rendered JPGs to EPUB/"),
+    "gate": ("deploy.py", ["gate"], "Run index-X illustration mapping & preflight gates"),
+}
+
+
 def main(argv: list[str] | None = None) -> int:
     _configure_stdio()
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    # Forward passthrough subcommands verbatim before argparse runs so leading flags
+    # (e.g. --img, --vol, -h/--help) reach the target script without REMAINDER errors.
+    if raw_argv and raw_argv[0] in _PASSTHROUGH_TARGETS:
+        script_name, prefix_args, _ = _PASSTHROUGH_TARGETS[raw_argv[0]]
+        return _delegate(script_name, [*prefix_args, *raw_argv[1:]])
+
     ap = argparse.ArgumentParser(description="Stateless workflow CLI for index-X/typeset")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -251,42 +272,16 @@ def main(argv: list[str] | None = None) -> int:
     p_v.add_argument("--no-pixel-gate", action="store_true", help="Skip default in-process pixel/structure gate")
     p_v.add_argument("--workers", type=int, default=None, help="Concurrent worker count")
 
-    for passthrough, help_txt in (
-        ("export-layouts", "Export lightweight per-series layout recipes to typeset/data/layouts/"),
-        ("locate", "Locate PSD text layers for Requirement 1"),
-        ("patch", "Prepare Requirement 1 in-place text patch payload"),
-        ("sync-diff", "Inspect main repo diff for impacted illustrations"),
-        ("probe", "Requirement 2: OCR probe on clean plate + JP reference"),
-        ("prepare", "Requirement 2: validate & scale *.plan.json into active_plan.jsx"),
-        ("status", "Check mapping Section 5 status vs local batch_out/"),
-        ("context", "Fetch live EPUB XML, nav titles, rulings & JP refs"),
-        ("deploy", "Preview or apply rendered JPGs to EPUB/"),
-        ("gate", "Run index-X illustration mapping & preflight gates"),
-    ):
-        sp = sub.add_parser(passthrough, help=help_txt)
-        sp.add_argument("rest", nargs=argparse.REMAINDER)
+    for passthrough, (_, _, help_txt) in _PASSTHROUGH_TARGETS.items():
+        sub.add_parser(passthrough, help=help_txt)
 
-    args = ap.parse_args(argv)
+    args = ap.parse_args(raw_argv)
     if args.cmd == "build":
         return cmd_build()
     if args.cmd == "verify":
         if not args.images and not args.vol and not args.series:
             ap.error("请至少传入图片名、--vol 或 --series")
         return cmd_verify(args)
-    if args.cmd == "export-layouts":
-        return _delegate("export_layouts.py", args.rest)
-    if args.cmd == "locate":
-        return _delegate("patch_text.py", ["locate", *args.rest])
-    if args.cmd == "patch":
-        return _delegate("patch_text.py", ["prepare", *args.rest])
-    if args.cmd == "sync-diff":
-        return _delegate("patch_text.py", ["sync-from-diff", *args.rest])
-    if args.cmd == "probe":
-        return _delegate("plan_runner.py", ["probe", *args.rest])
-    if args.cmd == "prepare":
-        return _delegate("plan_runner.py", ["prepare", *args.rest])
-    if args.cmd in ("status", "context", "deploy", "gate"):
-        return _delegate("deploy.py", [args.cmd, *args.rest])
     return 2
 
 

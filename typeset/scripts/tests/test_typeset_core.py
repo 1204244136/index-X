@@ -21,6 +21,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 from lib.plan_scale import scale_plan_to_canvas  # noqa: E402
 from lib.psd_locate import PSD_OVERRIDE, resolve_psd  # noqa: E402
 from lib.rules import verify_jsx_boms  # noqa: E402
+import workflow  # noqa: E402
 
 
 _SENSITIVE_PATTERNS = re.compile(
@@ -122,6 +123,22 @@ class TypesetCoreTests(unittest.TestCase):
             missing_dir = Path(td) / "nonexistent"
             self.assertIsNone(resolve_psd("S1_01-Contents.jpg", psd_root=missing_dir))
             self.assertIn("s1_12-illustrations1.jpg", PSD_OVERRIDE)
+
+    def test_workflow_passthrough_forwards_leading_flags(self) -> None:
+        cases = [
+            (["locate", "--img", "S1_01-Illustrations1.jpg"], "patch_text.py", ["locate", "--img", "S1_01-Illustrations1.jpg"]),
+            (["locate", "--help"], "patch_text.py", ["locate", "--help"]),
+            (["patch", "--img", "S1_01-Illustrations1.jpg", "--replace", "a", "b"], "patch_text.py", ["prepare", "--img", "S1_01-Illustrations1.jpg", "--replace", "a", "b"]),
+            (["sync-diff", "--diff", "HEAD"], "patch_text.py", ["sync-from-diff", "--diff", "HEAD"]),
+            (["probe", "--clean", "x.jpg", "--vol", "S3_16"], "plan_runner.py", ["probe", "--clean", "x.jpg", "--vol", "S3_16"]),
+            (["context", "--vol", "S3_16", "--json"], "deploy.py", ["context", "--vol", "S3_16", "--json"]),
+            (["gate", "--diff", "HEAD"], "deploy.py", ["gate", "--diff", "HEAD"]),
+        ]
+        for argv, expected_script, expected_args in cases:
+            with self.subTest(argv=argv), mock.patch.object(workflow, "_delegate", return_value=0) as mocked:
+                rc = workflow.main(argv)
+                self.assertEqual(rc, 0)
+                mocked.assert_called_once_with(expected_script, expected_args)
 
 
 if __name__ == "__main__":

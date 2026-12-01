@@ -5,7 +5,7 @@ description: 无字底图自动嵌字工作流（无字底图 + EPUB/交稿文�
 
 # 无字底图自动嵌字流程（`typeset-from-clean`）
 
-文档职责与入口见 [文档索引](../../../docs/README.md)。先阅读 [typeset-typography-spec.md](../../../docs/typeset-typography-spec.md) 与 [typeset-maintenance.md](../../../docs/agents/typeset-maintenance.md) 锁定当前系列的字体、特效与注音规范。
+文档职责与入口见 [文档索引](../../../docs/README.md)。先阅读 [typeset-typography-spec.md](../../../docs/typeset-typography-spec.md) 与 [typeset-maintenance.md](../../../docs/agents/typeset-maintenance.md) 锁定当前系列的字体、特效与注音规范，运行环境与外部源目录解析见 [typeset/README.md](../../../typeset/README.md)。
 
 ---
 
@@ -16,6 +16,7 @@ description: 无字底图自动嵌字工作流（无字底图 + EPUB/交稿文�
    ```powershell
    python typeset/scripts/workflow.py context --vol <VOL> --img <IMG> --clean "<CLEAN>"
    ```
+   - 外部源／Donor PSD 与外置模板（`_typeset_assets`）默认从 `INDEX_X_PSD_ROOT` > `.cache/typeset/local.json` > `~/OneDrive/某系列/X系列/工程文件` 解析（与 `AGENTS.md` 中禁止直接编辑 `.epub` 的 OneDrive 发布副本属不同目录）；使用前确认所需外部文件已在本地同步就绪。
    - 若对应卷尚未入 `EPUB/`，先向用户取得交稿文本或结合 `.cache/epub-work/japanese-text/` 日文结构确认译文，严禁私自编造译文。
    - 可查阅同系列已定稿排版配方 `typeset/data/layouts/<series>.json` 或 `typeset/plans/*.plan.json` 复用字体、字号与特效风格。
 

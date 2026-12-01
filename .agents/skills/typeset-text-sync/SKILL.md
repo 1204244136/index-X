@@ -5,7 +5,7 @@ description: 台词或译名修改后的彩插原地同步工作流（EPUB 正�
 
 # 台词/译名同步修图流程（`typeset-text-sync`）
 
-文档职责与入口见 [文档索引](../../../docs/README.md)。本流程用于需求 1：**当主库正文台词或译名修订命中彩插时，只改文字、不动版式坐标，完成 Photoshop 重渲与入库闭环**；技术规范见 [typeset-typography-spec.md](../../../docs/typeset-typography-spec.md)，维护边界见 [typeset-maintenance.md](../../../docs/agents/typeset-maintenance.md)。
+文档职责与入口见 [文档索引](../../../docs/README.md)。本流程用于需求 1：**当主库正文台词或译名修订命中彩插时，只改文字、不动版式坐标，完成 Photoshop 重渲与入库闭环**；技术规范见 [typeset-typography-spec.md](../../../docs/typeset-typography-spec.md)，维护边界见 [typeset-maintenance.md](../../../docs/agents/typeset-maintenance.md)，运行环境与外部源配置见 [typeset/README.md](../../../typeset/README.md)。
 
 ---
 
@@ -15,7 +15,7 @@ description: 台词或译名修改后的彩插原地同步工作流（EPUB 正�
    ```powershell
    python typeset/scripts/workflow.py sync-diff --diff HEAD
    ```
-2. 列出目标图片的可见文本图层（优先读外部源 PSD；无源 PSD 时自动降级读取 `typeset/data/layouts/s*.json`）：
+2. 列出目标图片的可见文本图层（外部源 PSD 按 `INDEX_X_PSD_ROOT` > `.cache/typeset/local.json` > 默认 `~/OneDrive/某系列/X系列/工程文件` 解析，与 `AGENTS.md` 禁止直接编辑 `.epub` 的 OneDrive 发布副本属不同目录；若本机开启 OneDrive 按需文件，需确认目标 `.psd` 已同步到本地而非云端占位；无源 PSD 时自动降级读取 `typeset/data/layouts/s*.json`）：
    ```powershell
    python typeset/scripts/workflow.py locate --img <IMG_NAME>
    ```
@@ -46,7 +46,7 @@ description: 台词或译名修改后的彩插原地同步工作流（EPUB 正�
    ./.venv-typeset/Scripts/python.exe typeset/scripts/workflow.py verify <IMG_NAME> --overlay
    ```
 2. 使用 `read_file` 亲眼查看 `.cache/typeset/compare_sheets/compare_<STEM>.jpg`（顺序：`1. 原图 | 2. 改之后 | 3. 改之前`），确认字色、字号、标点间距与框边距正常。
-3. Dry-Run 预览并经用户确认后落盘至 `EPUB/`、更新映射表与（可选）源 PSD，再跑全套门禁：
+3. Dry-Run 预览并经用户确认后落盘至 `EPUB/`、更新映射表与（可选）源 PSD（加 `--sync-psd` 回写外部工程目录前确认目标 `.psd` 未被 OneDrive 同步锁占用，写回前会自动保留 `*.bak.psd`），再跑全套门禁：
    ```powershell
    python typeset/scripts/workflow.py deploy <IMG_NAME> --update-mapping
    python typeset/scripts/workflow.py deploy <IMG_NAME> --update-mapping --apply
