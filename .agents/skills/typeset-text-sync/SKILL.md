@@ -1,0 +1,55 @@
+---
+name: typeset-text-sync
+description: 台词或译名修改后的彩插原地同步工作流（EPUB 正文差异 / 映射表变更 → PSD 文本层定位 → 原地改字渲染 → 对比核验 → 回流 EPUB 与门禁）。触发词：同步改图、台词改了改图片、译名同步彩插、彩图改字、patch illustration text。
+---
+
+# 台词/译名同步修图流程（`typeset-text-sync`）
+
+文档职责与入口见 [文档索引](../../../docs/README.md)。本流程用于需求 1：**当主库正文台词或译名修订命中彩插时，只改文字、不动版式坐标，完成 Photoshop 重渲与入库闭环**；技术规范见 [typeset-typography-spec.md](../../../docs/typeset-typography-spec.md)，维护边界见 [typeset-maintenance.md](../../../docs/agents/typeset-maintenance.md)。
+
+---
+
+## 第一步：定位受影响图片与文本层
+
+1. 若刚刚修改了 `EPUB/` 正文，先识别命中插图与最新正文原句：
+   ```powershell
+   python typeset/scripts/workflow.py sync-diff --diff HEAD
+   ```
+2. 列出目标图片的可见文本图层（优先读外部源 PSD；无源 PSD 时自动降级读取 `typeset/data/layouts/s*.json`）：
+   ```powershell
+   python typeset/scripts/workflow.py locate --img <IMG_NAME>
+   ```
+3. 对照日版截选边界与 `docs/translation-name-rulings.md` 确定最终入图文本（日文原图有节选时只替换对应节选范围）。
+
+---
+
+## 第二步：预检与原地渲染（不动位置）
+
+1. 运行预检并生成 `.cache/typeset/active_patch.jsx`（若修改了框内人名导致长度变化较大，可追加 `--fit-frame` 自动按对称留白缩放背后矢量框）：
+   ```powershell
+   python typeset/scripts/workflow.py patch --img <IMG_NAME> --replace "<旧文本>" "<新文本>"
+   ```
+   - 同一句出现在多个图层时，追加 `--layer "<图层名>"` 消除歧义。
+2. 在 Photoshop 执行宿主脚本：
+   ```javascript
+   $.evalFile(File("<INDEX_X_ROOT>/typeset/patch_text.jsx"));
+   return "DONE";
+   ```
+   产物输出至 `.cache/typeset/batch_out/<Series>/`（不改写源 PSD）。
+
+---
+
+## 第三步：对比核验与回流 `EPUB/`
+
+1. 生成三栏对比图与 50% 日文叠图，并执行像素间隙/结构快检：
+   ```powershell
+   ./.venv-typeset/Scripts/python.exe typeset/scripts/workflow.py verify <IMG_NAME> --overlay
+   ```
+2. 使用 `read_file` 亲眼查看 `.cache/typeset/compare_sheets/compare_<STEM>.jpg`（顺序：`1. 原图 | 2. 改之后 | 3. 改之前`），确认字色、字号、标点间距与框边距正常。
+3. Dry-Run 预览并经用户确认后落盘至 `EPUB/`、更新映射表与（可选）源 PSD，再跑全套门禁：
+   ```powershell
+   python typeset/scripts/workflow.py deploy <IMG_NAME> --update-mapping
+   python typeset/scripts/workflow.py deploy <IMG_NAME> --update-mapping --apply
+   python typeset/scripts/workflow.py gate --diff HEAD
+   python tools/publish_preflight.py --source EPUB
+   ```

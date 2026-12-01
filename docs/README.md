@@ -12,6 +12,9 @@
 | [智能体资料访问与受阻说明](agents/reference-access.md) | 原文与外部材料的定位、可生成输入的恢复、证据覆盖及向使用者解释受阻；按角色准备资料 | 原文核对、外部证据／材料缺失或工具环境受阻时 |
 | [EPUB 内容维护流程](agents/content-maintenance.md) | 内容修改的环境分支、写前／写后同步、门禁与本地提交步骤 | 修改任何 EPUB 内容前；只读问答不触发 |
 | [工具与文档维护流程](agents/tool-maintenance.md) | 工具行为说明、脚本说明软门禁及复用工具／一次性产物边界 | 修改工具、测试、CI 脚本或规范说明前 |
+| [彩插排版维护流程](agents/typeset-maintenance.md) | `typeset/` 模块职责、`.cache/typeset/` 隔离边界、视觉三栏验收与门禁 | 动 `typeset/` 模块、同步彩插文字或无字底图嵌字前 |
+| [彩图修嵌与排版规范](typeset-typography-spec.md) | 全系列 `S1`–`S6` 彩插字体、标点/注音微调、矢量框与 ExtendScript 约束 | 彩插重嵌调字、写无字底图方案或改 `typeset/jsx/` 时 |
+| [`typeset/README.md`](../typeset/README.md) | 彩插排版模块目录、环境配置与 `patch_text`/`plan_runner`/`deploy` 命令速查 | 使用或调试 `typeset/` 工具前 |
 | [issue-tracker](agents/issue-tracker.md)／[triage-labels](agents/triage-labels.md)／[domain](agents/domain.md) | 仓库级工程 skill 配置：GitHub Issues 读写约定、五角色 triage 标签映射与领域文档消费方式 | 仓库级工程 skill 交互 GitHub Issues、分配标签或探索领域文档时 |
 | [提交规范](commit-spec.md) | 提交单元、标题、正文字段、业务提交分支、执行核验与对话收尾格式 | 编写、检查或重写提交信息；各 skill 的提交格式只引用本规范 |
 | [`tools/README.md`](../tools/README.md) | 工具入口、参数、数据流、判定口径与可验证行为 | 运行任何 `tools/` 命令前 |
@@ -19,7 +22,9 @@
 | [`proofread-review/SKILL.md`](../.agents/skills/proofread-review/SKILL.md) | 流程：批量译文改动**怎么复核** | 复核校对产出、判定误改并回改 |
 | [`bw-source-import/SKILL.md`](../.agents/skills/bw-source-import/SKILL.md) | 流程：**日文 BW 源怎么导入** | 把某卷日文源做成工作源、BW 预处理与分页合并、交接给成品生成 |
 | [`volume-import/SKILL.md`](../.agents/skills/volume-import/SKILL.md) | 流程：**新书成品怎么生成** | 交稿转成品、新书入库；材料核对与六步原子工具链 |
-| [插图文字映射表](illustration-text-mapping.md) | **中日彩色插图上的文字 ↔ 中日双侧正文物理行号**的对照表（S1–S6 全覆盖）及**待重嵌图片基线问题清单**，含口径、列义与逐卷覆盖统计 | 查某张彩页上的字在正文哪一行；当修改命中清单正文／目录标题时同步行位原句并触发联动提醒（重嵌完成状态由外部工程接管） |
+| [`typeset-text-sync/SKILL.md`](../.agents/skills/typeset-text-sync/SKILL.md) | 流程：**台词/译名修改怎么同步到彩图** | 正文修改命中彩插对白或译名需原地重渲并回流 `EPUB/` 时 |
+| [`typeset-from-clean/SKILL.md`](../.agents/skills/typeset-from-clean/SKILL.md) | 流程：**无字底图怎么自动嵌字** | 从无字彩插与日文参考生成可编辑 PSD、成品 JPG 并入库时 |
+| [插图文字映射表](illustration-text-mapping.md) | **中日彩色插图上的文字 ↔ 中日双侧正文物理行号**的对照表（S1–S6 全覆盖）及**待重嵌图片基线问题清单**，含口径、列义与逐卷覆盖统计 | 查某张彩页上的字在正文哪一行；当修改命中清单正文／目录标题时同步行位原句并触发联动提醒（重嵌执行由 `typeset/` 承接） |
 | [全系列作品对应与收录进度表](work-correspondence.md) | **`S0`–`S6` 全作品编号对应、台版／日文工作源状态与未收录官方小说清单** | 查某卷中日编号与台版对照；看项目做到哪、还有哪些官方小说未收录 |
 | [BOOK☆WALKER 日文简介原文收录](bw-introduction-originals.md) | **BOOK☆WALKER「あらすじ・内容」日文原文**（按 `S1`–`S6` 作品号索引 77 条目，含加粗导语与商品页链接） | 核对或补全各卷 `Introduction.xhtml` 日文参考来源；区分加粗导语与折页正文 |
 
