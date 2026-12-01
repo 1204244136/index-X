@@ -1,0 +1,346 @@
+"""Requirement 1 CLI: locate & patch existing PSD text layers without moving layout positions."""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from config import (  # noqa: E402
+    ACTIVE_PATCH_JSX,
+    INDEX_X_ROOT,
+    INDEX_X_TOOLS,
+    LAYOUTS_DIR,
+    MAPPING_DOC,
+    OUT_ROOT,
+    PSD_ROOT,
+    RENDER_REPORTS_DIR,
+    TYPESET_ROOT,
+)
+from lib.psd_binary import parse_psd_detailed  # noqa: E402
+from lib.psd_locate import resolve_psd  # noqa: E402
+from lib.rules import UTF8_BOM  # noqa: E402
+
+
+def _configure_stdio() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
+def _infer_series(img_name: str) -> str:
+    stem = Path(img_name).name
+    if stem.lower().startswith("s6."):
+        return "S6"
+    return stem.split("_")[0].upper()
+
+
+def _es3_string(s: str) -> str:
+    s = s.replace("\r\n", "\r").replace("\n", "\r")
+    out = ['"']
+    for ch in s:
+        o = ord(ch)
+        if ch == '"':
+            out.append('\\"')
+        elif ch == "\\":
+            out.append("\\\\")
+        elif ch == "\r":
+            out.append("\\r")
+        elif ch == "\t":
+            out.append("\\t")
+        elif o < 0x20:
+            out.append(f"\\u{o:04x}")
+        else:
+            out.append(ch)
+    out.append('"')
+    return "".join(out)
+
+
+def _to_es3_literal(obj: Any, indent: int = 0) -> str:
+    pad = "    " * indent
+    if obj is None:
+        return "null"
+    if isinstance(obj, bool):
+        return "true" if obj else "false"
+    if isinstance(obj, (int, float)):
+        return repr(obj)
+    if isinstance(obj, str):
+        return _es3_string(obj)
+    if isinstance(obj, list):
+        if not obj:
+            return "[]"
+        if all(isinstance(x, (int, float, bool, str)) for x in obj) and len(obj) <= 6:
+            return "[" + ", ".join(_to_es3_literal(x) for x in obj) + "]"
+        items = [f"{pad}    {_to_es3_literal(x, indent + 1)}" for x in obj]
+        return "[\n" + ",\n".join(items) + f"\n{pad}]"
+    if isinstance(obj, dict):
+        if not obj:
+            return "{}"
+        items = [
+            f"{pad}    {k}: {_to_es3_literal(v, indent + 1)}"
+            if re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", str(k))
+            else f"{pad}    {_es3_string(str(k))}: {_to_es3_literal(v, indent + 1)}"
+            for k, v in obj.items()
+        ]
+        return "{\n" + ",\n".join(items) + f"\n{pad}}}"
+    raise TypeError(f"Unsupported type for ES3 literal: {type(obj)}")
+
+
+def _load_layout_layers(img_name: str) -> tuple[str, dict[str, Any] | None]:
+    series = _infer_series(img_name).lower()
+    layout_file = LAYOUTS_DIR / f"{series}.json"
+    if not layout_file.is_file():
+        return str(layout_file), None
+    data = json.loads(layout_file.read_text(encoding="utf-8"))
+    images = data.get("images", data)
+    return str(layout_file), images.get(img_name)
+
+
+def _norm_nl(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _extract_layers_from_psd(psd_path: Path) -> list[dict[str, Any]]:
+    parsed = parse_psd_detailed(psd_path)
+    layers: list[dict[str, Any]] = []
+    for pos, ly in enumerate(parsed.get("layers", [])):
+        if not ly.get("is_text") or not ly.get("visible", True):
+            continue
+        runs = ly.get("runs") or []
+        eff_sz = next((r.get("eff_size") for r in runs if isinstance(r, dict) and r.get("eff_size")), None)
+        raw_ori = str(ly.get("orientation") or "H").upper()
+        ori = "vertical" if raw_ori.startswith("V") else "horizontal"
+        layers.append({
+            "index": ly.get("idx", pos),
+            "name": ly.get("name", ""),
+            "group": "/".join(ly.get("group_path") or []),
+            "orient": ori,
+            "bounds": ly.get("bounds") or [],
+            "size": round(float(eff_sz), 1) if isinstance(eff_sz, (int, float)) else None,
+            "fonts": ly.get("active_fonts") or [],
+            "text": _norm_nl(ly.get("text") or ""),
+        })
+    return layers
+
+
+def cmd_locate(args: argparse.Namespace) -> int:
+    img_name = args.img
+    psd_path: Path | None = Path(args.psd).resolve() if args.psd else resolve_psd(img_name)
+    source_desc = ""
+    layers: list[dict[str, Any]] = []
+
+    if psd_path and psd_path.is_file():
+        source_desc = f"PSD: {psd_path}"
+        layers = _extract_layers_from_psd(psd_path)
+    else:
+        layout_file, entry = _load_layout_layers(img_name)
+        if not entry:
+            print(f"未找到 {img_name} 的源 PSD 或静态布局索引（PSD_ROOT={PSD_ROOT}，布局文件={layout_file}）。", file=sys.stderr)
+            return 2
+        source_desc = f"静态布局索引: {layout_file} (canvas={entry.get('ref_canvas')})"
+        for idx, ly in enumerate(entry.get("layers", [])):
+            layers.append({
+                "index": idx,
+                "name": ly.get("name", ""),
+                "group": "/".join(ly.get("group") or []) if isinstance(ly.get("group"), list) else str(ly.get("group") or ""),
+                "orient": ly.get("orient", ""),
+                "bounds": ly.get("bounds", []),
+                "size": ly.get("size"),
+                "fonts": ly.get("fonts", []),
+                "text": _norm_nl(ly.get("text") or ""),
+            })
+
+    filt = (args.text or "").strip()
+    print(f"=== {img_name} | {source_desc} ===")
+    matched = 0
+    for ly in layers:
+        if filt and filt not in ly["text"] and filt not in ly["name"]:
+            continue
+        matched += 1
+        grp = f" [{ly['group']}]" if ly["group"] else ""
+        sz = f" {ly['size']}px" if ly.get("size") else ""
+        fnt = f" fonts={','.join(ly['fonts'][:2])}" if ly.get("fonts") else ""
+        preview = ly["text"].replace("\n", "\\n")
+        print(f"  #{ly['index']:02d} ({ly['orient']}{sz}{fnt}) '{ly['name']}'{grp} bounds={ly['bounds']} :: {preview}")
+    if matched == 0:
+        print("  （无匹配可见文本图层）")
+    return 0
+
+
+def _load_edits_spec(args: argparse.Namespace) -> list[dict[str, Any]]:
+    edits: list[dict[str, Any]] = []
+    if args.patch_json:
+        raw = json.loads(Path(args.patch_json).read_text(encoding="utf-8-sig"))
+        items = raw.get("edits", raw) if isinstance(raw, dict) else raw
+        if not isinstance(items, list):
+            raise ValueError("patch-json 须为列表或含 edits 列表的对象")
+        for it in items:
+            if not isinstance(it, dict) or "old" not in it or "new" not in it:
+                raise ValueError(f"无效编辑项：{it!r}")
+            edits.append({
+                "old": str(it["old"]),
+                "new": str(it["new"]),
+                "layer": it.get("layer") or args.layer or "",
+                "exact": bool(it.get("exact", False)),
+                "fit_frame": bool(it.get("fit_frame", args.fit_frame)),
+            })
+    for pair in args.replace or []:
+        edits.append({
+            "old": str(pair[0]),
+            "new": str(pair[1]),
+            "layer": args.layer or "",
+            "exact": bool(args.exact),
+            "fit_frame": bool(args.fit_frame),
+        })
+    if not edits:
+        raise ValueError("至少提供一组 --replace OLD NEW 或 --patch-json")
+    return edits
+
+
+def cmd_prepare(args: argparse.Namespace) -> int:
+    img_name = args.img
+    series = _infer_series(img_name)
+    stem = Path(img_name).stem
+    psd_path = Path(args.psd).resolve() if args.psd else resolve_psd(img_name)
+    if not psd_path or not psd_path.is_file():
+        print(f"找不到 {img_name} 对应的源 PSD（可通过 --psd 显式传入，或设置 INDEX_X_PSD_ROOT）。", file=sys.stderr)
+        return 2
+
+    edits = _load_edits_spec(args)
+    layers = _extract_layers_from_psd(psd_path)
+
+    # Pre-validate against real PSD text layers before handing off to Photoshop
+    for ei, ed in enumerate(edits):
+        old_norm = _norm_nl(ed["old"])
+        layer_filter = (ed.get("layer") or "").strip()
+        hits = []
+        for ly in layers:
+            if layer_filter and ly["name"].strip() != layer_filter:
+                continue
+            if ed["exact"]:
+                ok = ly["text"] == old_norm
+            else:
+                ok = old_norm in ly["text"]
+            if ok:
+                hits.append(ly)
+        if not hits:
+            print(
+                f"预检失败：编辑 #{ei + 1} 未在 {psd_path.name} 中命中任何可见文本层："
+                f"old={ed['old']!r}, layer={layer_filter!r}",
+                file=sys.stderr,
+            )
+            return 2
+        if len(hits) > 1 and not layer_filter and not args.allow_multi:
+            names = [f"#{h['index']} '{h['name']}'" for h in hits]
+            print(
+                f"预检歧义：编辑 #{ei + 1} 命中多个图层 ({', '.join(names)})，请补充 --layer 或 --allow-multi。",
+                file=sys.stderr,
+            )
+            return 2
+
+    out_psd = (OUT_ROOT / series / f"{stem}.psd").as_posix()
+    out_jpg = (OUT_ROOT / series / img_name).as_posix()
+    report_path = (RENDER_REPORTS_DIR / f"{stem}.patch_report.txt").as_posix()
+
+    payload = {
+        "img_name": img_name,
+        "out_stem": stem,
+        "series": series,
+        "psd_path": psd_path.as_posix(),
+        "out_psd": out_psd,
+        "out_jpg": out_jpg,
+        "report_path": report_path,
+        "fit_frame": bool(args.fit_frame),
+        "pad_x": args.pad_x,
+        "pad_y": args.pad_y,
+        "edits": edits,
+    }
+
+    ACTIVE_PATCH_JSX.parent.mkdir(parents=True, exist_ok=True)
+    header = "// Auto-generated by typeset/scripts/patch_text.py — DO NOT HAND EDIT\nvar TEXT_PATCH = "
+    ACTIVE_PATCH_JSX.write_bytes(UTF8_BOM + (header + _to_es3_literal(payload) + ";\n").encode("utf-8"))
+
+    patch_jsx = (TYPESET_ROOT / "patch_text.jsx").as_posix()
+    print(f"Prepared patch : {ACTIVE_PATCH_JSX}")
+    print(f"  source psd   : {psd_path}")
+    print(f"  edits count  : {len(edits)}")
+    print(f"  out_psd      : {out_psd}")
+    print(f"  out_jpg      : {out_jpg}")
+    print("\nRun via Photoshop ExtendScript:")
+    print(f'$.evalFile(File("{patch_jsx}"));\nreturn "DONE";')
+    return 0
+
+
+def cmd_sync_from_diff(args: argparse.Namespace) -> int:
+    """Inspect main repo git diff against illustration-text-mapping.md and report impacted images."""
+    if str(INDEX_X_TOOLS) not in sys.path:
+        sys.path.insert(0, str(INDEX_X_TOOLS))
+    cmd = [sys.executable, str(INDEX_X_TOOLS / "check_illustration_mapping.py"), "--diff", args.diff]
+    res = subprocess.run(cmd, cwd=str(INDEX_X_ROOT), capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if res.stdout:
+        print(res.stdout.rstrip())
+    if res.stderr:
+        print(res.stderr.rstrip(), file=sys.stderr)
+
+    # Parse impacted image filenames from output if any
+    combined = (res.stdout or "") + "\n" + (res.stderr or "")
+    imgs = sorted(set(re.findall(r"(S\d+(?:_\d+(?:\.\d+)*)?-[A-Za-z0-9_]+\.jpg)", combined)))
+    if imgs:
+        print("\n=== 待同步修嵌图片与源 PSD 状态 ===")
+        for im in imgs:
+            psd = resolve_psd(im)
+            st = f"源PSD就绪: {psd}" if psd else "未找到源PSD（可查 layouts 或设 INDEX_X_PSD_ROOT）"
+            print(f"  - {im} | {st}")
+    return res.returncode
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(description="Requirement 1: locate and patch PSD text layers in-place")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    pl = sub.add_parser("locate", help="List visible text layers from source PSD or static layout index")
+    pl.add_argument("--img", required=True, help="Target image filename, e.g. S1_01-Illustrations1.jpg")
+    pl.add_argument("--psd", help="Optional explicit PSD file path")
+    pl.add_argument("--text", help="Optional substring filter on layer text or name")
+
+    pp = sub.add_parser("prepare", help="Pre-validate text edits and generate .cache/typeset/active_patch.jsx")
+    pp.add_argument("--img", required=True, help="Target image filename")
+    pp.add_argument("--psd", help="Optional explicit PSD file path")
+    pp.add_argument("--replace", nargs=2, action="append", metavar=("OLD", "NEW"), help="Text replacement pair")
+    pp.add_argument("--patch-json", help="Optional JSON file containing edits list [{old, new, layer?, exact?, fit_frame?}]")
+    pp.add_argument("--layer", help="Optional exact layer name filter")
+    pp.add_argument("--exact", action="store_true", help="Require exact full-layer text match for --replace")
+    pp.add_argument("--allow-multi", action="store_true", help="Allow a rule to match multiple layers")
+    pp.add_argument("--fit-frame", action="store_true", help="Resize enclosing SOLIDFILL vector frame after edit")
+    pp.add_argument("--pad-x", type=float, default=None, help="Optional horizontal symmetric frame padding (px)")
+    pp.add_argument("--pad-y", type=float, default=None, help="Optional vertical symmetric frame padding (px)")
+
+    ps = sub.add_parser("sync-from-diff", help="Inspect main repo diff via check_illustration_mapping.py --diff")
+    ps.add_argument("--diff", default="HEAD", help="Git ref to diff against (default: HEAD)")
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    _configure_stdio()
+    args = build_parser().parse_args(argv)
+    if args.cmd == "locate":
+        return cmd_locate(args)
+    if args.cmd == "prepare":
+        return cmd_prepare(args)
+    if args.cmd == "sync-from-diff":
+        return cmd_sync_from_diff(args)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

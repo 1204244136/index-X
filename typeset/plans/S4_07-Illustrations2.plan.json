@@ -1,0 +1,108 @@
+{
+  "img_name": "S4_07-Illustrations2.jpg",
+  "series": "S4",
+  "vol": "S4_07",
+  "ref_canvas": [
+    4096,
+    2180
+  ],
+  "base_image": "inbox/S4_07-Illustrations2.png",
+  "jp_ref": "$JP_CACHE/【S4_07】とある暗部の少女共棲(7)/item/image/S4_07-kuchie-006-008.jpg",
+  "target_dpi": 72,
+  "jpg_quality": 12,
+  "root_group": "嵌字",
+  "text_layers": [
+    {
+      "name": "麦野家当家·对白首列",
+      "group": "麦野家当家",
+      "orientation": "vertical",
+      "text": "「接下来就是组织之间的较量了。",
+      "font": "FZFW-ZhuZiAOldMin-B--GB1-0",
+      "size": 81,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        255,
+        255,
+        255
+      ],
+      "anchor": "top-center",
+      "x": 1262,
+      "y": 635,
+      "spans": [
+        {
+          "from": 0,
+          "to": 1,
+          "font": "TsukuMinPro-L",
+          "mojiZume": 0.4
+        },
+        {
+          "from": 1,
+          "to": 14
+        },
+        {
+          "from": 14,
+          "to": 15,
+          "font": "TsukuMinPro-L",
+          "mojiZume": 0.4
+        }
+      ],
+      "effects": {
+        "outerGlow": {
+          "color": [
+            220,
+            108,
+            27
+          ],
+          "opacity": 95,
+          "blur": 19,
+          "choke": 14,
+          "range": 60
+        }
+      }
+    },
+    {
+      "name": "麦野家当家·对白续列",
+      "group": "麦野家当家",
+      "orientation": "vertical",
+      "text": "麦野家的王会来接你。」",
+      "font": "FZFW-ZhuZiAOldMin-B--GB1-0",
+      "size": 81,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        255,
+        255,
+        255
+      ],
+      "anchor": "top-center",
+      "x": 1126,
+      "y": 1058,
+      "spans": [
+        {
+          "from": 0,
+          "to": 9
+        },
+        {
+          "from": 9,
+          "to": 11,
+          "font": "TsukuMinPro-L",
+          "mojiZume": 0.4
+        }
+      ],
+      "effects": {
+        "outerGlow": {
+          "color": [
+            220,
+            108,
+            27
+          ],
+          "opacity": 95,
+          "blur": 19,
+          "choke": 14,
+          "range": 60
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,128 @@
+"""Core pure-Python & desensitization unit tests for index-X/typeset."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+TESTS_DIR = Path(__file__).resolve().parent
+SCRIPTS_DIR = TESTS_DIR.parent
+TYPESET_ROOT = SCRIPTS_DIR.parent
+INDEX_X_ROOT = TYPESET_ROOT.parent
+
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from lib.plan_scale import scale_plan_to_canvas  # noqa: E402
+from lib.psd_locate import PSD_OVERRIDE, resolve_psd  # noqa: E402
+from lib.rules import verify_jsx_boms  # noqa: E402
+
+
+_SENSITIVE_PATTERNS = re.compile(
+    r"12042|C:\\Users|C:/Users|c:/Users|c:\\Users|Downloads|img2epub|Baka-Tsuki|baka-tsuki|alisaitteke|\.gemini|翻译与修嵌规范|杂项|index-X-typeset"
+)
+
+
+class TypesetCoreTests(unittest.TestCase):
+    def test_all_jsx_have_utf8_bom(self) -> None:
+        missing = verify_jsx_boms(fix=False, repo_root=TYPESET_ROOT)
+        self.assertEqual(missing, [], f"JSX files missing UTF-8 BOM: {missing}")
+
+    def test_json_configs_valid_and_desensitized(self) -> None:
+        json_files = [
+            TYPESET_ROOT / "data" / "rules_config.json",
+            *sorted((TYPESET_ROOT / "data" / "layouts").glob("*.json")),
+            *sorted((TYPESET_ROOT / "plans").glob("*.plan.json")),
+        ]
+        self.assertGreaterEqual(len(json_files), 8)
+        for jf in json_files:
+            raw = jf.read_text(encoding="utf-8")
+            parsed = json.loads(raw)
+            self.assertIsInstance(parsed, dict, str(jf))
+            m = _SENSITIVE_PATTERNS.search(raw)
+            self.assertIsNone(m, f"Sensitive pattern {m.group(0) if m else ''} found in {jf}")
+
+    def test_no_sensitive_strings_in_tracked_sources(self) -> None:
+        scan_roots = [
+            TYPESET_ROOT / "scripts",
+            TYPESET_ROOT / "jsx",
+            TYPESET_ROOT / "plans",
+            TYPESET_ROOT / "README.md",
+            TYPESET_ROOT / "patch_text.jsx",
+            INDEX_X_ROOT / "docs" / "typeset-typography-spec.md",
+            INDEX_X_ROOT / "docs" / "agents" / "typeset-maintenance.md",
+            INDEX_X_ROOT / ".agents" / "skills" / "typeset-text-sync",
+            INDEX_X_ROOT / ".agents" / "skills" / "typeset-from-clean",
+        ]
+        files: list[Path] = []
+        for root in scan_roots:
+            if root.is_file():
+                files.append(root)
+            elif root.is_dir():
+                for ext in ("*.py", "*.jsx", "*.json", "*.md", "*.svg"):
+                    files.extend(p for p in root.rglob(ext) if "__pycache__" not in p.parts)
+        for fp in files:
+            # Skip self (contains the regex definition)
+            if fp.resolve() == Path(__file__).resolve():
+                continue
+            txt = fp.read_text(encoding="utf-8-sig")
+            m = _SENSITIVE_PATTERNS.search(txt)
+            self.assertIsNone(m, f"Sensitive match {m.group(0) if m else ''} in {fp}")
+
+    def test_scale_plan_to_canvas_proportional_and_pure(self) -> None:
+        sample = {
+            "img_name": "S3_16-Illustrations1.jpg",
+            "series": "S3",
+            "ref_canvas": [2000, 1000],
+            "text_layers": [
+                {
+                    "name": "台词",
+                    "x": 1000,
+                    "y": 500,
+                    "size": 40,
+                    "leading": 50,
+                    "bounds": [900, 400, 1100, 600],
+                    "effects": {"stroke": {"size": 4}, "outer_glow": {"size": 10, "spread": 2}},
+                }
+            ],
+            "vector_frames": [{"x": 100, "y": 200, "w": 300, "h": 400, "pad_x": 10, "pad_y": 20, "radius": 8}],
+            "donor_clones": [{"x": 200, "y": 100, "target_w": 500}],
+        }
+        scaled = scale_plan_to_canvas(sample, 4000, 2000)
+        # Input must remain untouched
+        self.assertEqual(sample["text_layers"][0]["x"], 1000)
+        self.assertEqual(sample["ref_canvas"], [2000, 1000])
+        # Scaled outputs
+        self.assertEqual(scaled["ref_canvas"], [4000, 2000])
+        self.assertEqual(scaled["text_layers"][0]["x"], 2000.0)
+        self.assertEqual(scaled["text_layers"][0]["y"], 1000.0)
+        self.assertEqual(scaled["text_layers"][0]["size"], 80.0)
+        self.assertEqual(scaled["text_layers"][0]["bounds"], [1800.0, 800.0, 2200.0, 1200.0])
+        self.assertEqual(scaled["text_layers"][0]["effects"]["stroke"]["size"], 8.0)
+        self.assertEqual(scaled["vector_frames"][0]["w"], 600.0)
+        self.assertEqual(scaled["donor_clones"][0]["target_w"], 1000.0)
+
+    def test_scale_plan_with_align_transform(self) -> None:
+        sample = {
+            "ref_canvas": [1000, 1000],
+            "text_layers": [{"x": 100, "y": 200, "size": 30}],
+        }
+        scaled = scale_plan_to_canvas(sample, 2000, 2000, align_transform={"scale": 1.5, "tx": 20, "ty": -10})
+        self.assertEqual(scaled["text_layers"][0]["x"], 170.0)
+        self.assertEqual(scaled["text_layers"][0]["y"], 290.0)
+        self.assertEqual(scaled["text_layers"][0]["size"], 45.0)
+
+    def test_psd_locate_missing_root_graceful(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            missing_dir = Path(td) / "nonexistent"
+            self.assertIsNone(resolve_psd("S1_01-Contents.jpg", psd_root=missing_dir))
+            self.assertIn("s1_12-illustrations1.jpg", PSD_OVERRIDE)
+
+
+if __name__ == "__main__":
+    unittest.main()

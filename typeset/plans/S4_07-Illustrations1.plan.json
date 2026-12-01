@@ -1,0 +1,749 @@
+{
+  "img_name": "S4_07-Illustrations1.jpg",
+  "series": "S4",
+  "vol": "S4_07",
+  "ref_canvas": [
+    4096,
+    2180
+  ],
+  "base_image": "inbox/S4_07-Illustrations1.png",
+  "jp_ref": "$JP_CACHE/【S4_07】とある暗部の少女共棲(7)/item/image/S4_07-kuchie-003-005.jpg",
+  "target_dpi": 72,
+  "jpg_quality": 12,
+  "root_group": "嵌字",
+  "text_layers": [
+    {
+      "name": "绢旗最爱·人名",
+      "group": "绢旗最爱",
+      "orientation": "vertical",
+      "text": "绢旗最爱",
+      "font": "FZFW-ZhuZiAOldMin-B--GB1-0",
+      "size": 75,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "anchor": "top-center",
+      "x": 327,
+      "y": 568,
+      "spans": [
+        {
+          "from": 0,
+          "to": 4
+        }
+      ],
+      "effects": {
+        "outerGlow": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "opacity": 100,
+          "blur": 15,
+          "choke": 23,
+          "range": 57
+        },
+        "gradientOverlay": {
+          "angle": 0,
+          "stops": [
+            {
+              "position": 0,
+              "color": [
+                6,
+                0,
+                5
+              ]
+            },
+            {
+              "position": 45,
+              "color": [
+                6,
+                0,
+                5
+              ]
+            },
+            {
+              "position": 87,
+              "color": [
+                116,
+                0,
+                48
+              ]
+            },
+            {
+              "position": 100,
+              "color": [
+                116,
+                0,
+                48
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "绢旗最爱·对白首列",
+      "group": "绢旗最爱",
+      "orientation": "vertical",
+      "text": "「接下来我们该怎么",
+      "font": "FZFW-ZhuZiAOldMin-B--GB1-0",
+      "size": 57,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "anchor": "top-center",
+      "x": 478,
+      "y": 270,
+      "spans": [
+        {
+          "from": 0,
+          "to": 1,
+          "font": "TsukuMinPro-L",
+          "mojiZume": 0.4
+        },
+        {
+          "from": 1,
+          "to": 9
+        }
+      ],
+      "effects": {
+        "outerGlow": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "opacity": 100,
+          "blur": 15,
+          "choke": 23,
+          "range": 57
+        },
+        "gradientOverlay": {
+          "angle": 0,
+          "stops": [
+            {
+              "position": 0,
+              "color": [
+                6,
+                0,
+                5
+              ]
+            },
+            {
+              "position": 45,
+              "color": [
+                6,
+                0,
+                5
+              ]
+            },
+            {
+              "position": 87,
+              "color": [
+                116,
+                0,
+                48
+              ]
+            },
+            {
+              "position": 100,
+              "color": [
+                116,
+                0,
+                48
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "绢旗最爱·对白续列",
+      "group": "绢旗最爱",
+      "orientation": "vertical",
+      "text": "超反击才好呢？」",
+      "font": "FZFW-ZhuZiAOldMin-B--GB1-0",
+      "size": 57,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "anchor": "top-center",
+      "x": 404,
+      "y": 321,
+      "spans": [
+        {
+          "from": 0,
+          "to": 6
+        },
+        {
+          "from": 6,
+          "to": 8,
+          "font": "TsukuMinPro-L",
+          "mojiZume": 0.4
+        }
+      ],
+      "effects": {
+        "outerGlow": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "opacity": 100,
+          "blur": 15,
+          "choke": 23,
+          "range": 57
+        }
+      }
+    },
+    {
+      "name": "麦野沉利·人名",
+      "group": "麦野沉利",
+      "orientation": "vertical",
+      "text": "麦野沉利",
+      "font": "FZFW-ZhuZiAOldMin-B--GB1-0",
+      "size": 75,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "anchor": "top-center",
+      "x": 1079,
+      "y": 799,
+      "spans": [
+        {
+          "from": 0,
+          "to": 4
+        }
+      ],
+      "effects": {
+        "outerGlow": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "opacity": 100,
+          "blur": 15,
+          "choke": 23,
+          "range": 57
+        },
+        "gradientOverlay": {
+          "angle": 0,
+          "stops": [
+            {
+              "position": 0,
+              "color": [
+                6,
+                0,
+                5
+              ]
+            },
+            {
+              "position": 45,
+              "color": [
+                6,
+                0,
+                5
+              ]
+            },
+            {
+              "position": 87,
+              "color": [
+                116,
+                0,
+                48
+              ]
+            },
+            {
+              "position": 100,
+              "color": [
+                116,
+                0,
+                48
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "麦野沉利·对白",
+      "group": "麦野沉利",
+      "orientation": "vertical",
+      "text": "「怎么突然盯上芙兰达了？」",
+      "font": "FZFW-ZhuZiAOldMin-B--GB1-0",
+      "size": 57,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "anchor": "top-center",
+      "x": 1154,
+      "y": 211,
+      "spans": [
+        {
+          "from": 0,
+          "to": 1,
+          "font": "TsukuMinPro-L",
+          "mojiZume": 0.4
+        },
+        {
+          "from": 1,
+          "to": 11
+        },
+        {
+          "from": 11,
+          "to": 13,
+          "font": "TsukuMinPro-L",
+          "mojiZume": 0.4
+        }
+      ],
+      "effects": {
+        "outerGlow": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "opacity": 100,
+          "blur": 15,
+          "choke": 23,
+          "range": 57
+        },
+        "gradientOverlay": {
+          "angle": 0,
+          "stops": [
+            {
+              "position": 0,
+              "color": [
+                6,
+                0,
+                5
+              ]
+            },
+            {
+              "position": 45,
+              "color": [
+                6,
+                0,
+                5
+              ]
+            },
+            {
+              "position": 87,
+              "color": [
+                116,
+                0,
+                48
+              ]
+            },
+            {
+              "position": 100,
+              "color": [
+                116,
+                0,
+                48
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "泷壶理后·人名",
+      "group": "泷壶理后",
+      "orientation": "vertical",
+      "text": "泷壶理后",
+      "font": "FZFW-ZhuZiAOldMin-B--GB1-0",
+      "size": 75,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "anchor": "top-center",
+      "x": 2350,
+      "y": 1235,
+      "spans": [
+        {
+          "from": 0,
+          "to": 4
+        }
+      ],
+      "effects": {
+        "outerGlow": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "opacity": 100,
+          "blur": 15,
+          "choke": 23,
+          "range": 57
+        },
+        "gradientOverlay": {
+          "angle": 0,
+          "stops": [
+            {
+              "position": 0,
+              "color": [
+                6,
+                0,
+                5
+              ]
+            },
+            {
+              "position": 45,
+              "color": [
+                6,
+                0,
+                5
+              ]
+            },
+            {
+              "position": 87,
+              "color": [
+                116,
+                0,
+                48
+              ]
+            },
+            {
+              "position": 100,
+              "color": [
+                116,
+                0,
+                48
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "泷壶理后·对白",
+      "group": "泷壶理后",
+      "orientation": "vertical",
+      "text": "「炸弹魔的情报找到了。」",
+      "font": "FZFW-ZhuZiAOldMin-B--GB1-0",
+      "size": 57,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "anchor": "top-center",
+      "x": 2427,
+      "y": 871,
+      "spans": [
+        {
+          "from": 0,
+          "to": 1,
+          "font": "TsukuMinPro-L",
+          "mojiZume": 0.4
+        },
+        {
+          "from": 1,
+          "to": 10
+        },
+        {
+          "from": 10,
+          "to": 12,
+          "font": "TsukuMinPro-L",
+          "mojiZume": 0.4
+        }
+      ],
+      "effects": {
+        "outerGlow": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "opacity": 100,
+          "blur": 15,
+          "choke": 23,
+          "range": 57
+        },
+        "gradientOverlay": {
+          "angle": 0,
+          "stops": [
+            {
+              "position": 0,
+              "color": [
+                6,
+                0,
+                5
+              ]
+            },
+            {
+              "position": 45,
+              "color": [
+                6,
+                0,
+                5
+              ]
+            },
+            {
+              "position": 87,
+              "color": [
+                116,
+                0,
+                48
+              ]
+            },
+            {
+              "position": 100,
+              "color": [
+                116,
+                0,
+                48
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "芙兰达·塞维伦·人名",
+      "group": "芙兰达·塞维伦",
+      "orientation": "vertical",
+      "text": "芙兰达·塞维伦",
+      "font": "FZFW-ZhuZiAOldMin-B--GB1-0",
+      "size": 75,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "anchor": "top-center",
+      "x": 2749,
+      "y": 1185,
+      "spans": [
+        {
+          "from": 0,
+          "to": 3
+        },
+        {
+          "from": 3,
+          "to": 4,
+          "mojiZume": 0.5
+        },
+        {
+          "from": 4,
+          "to": 7
+        }
+      ],
+      "effects": {
+        "outerGlow": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "opacity": 100,
+          "blur": 15,
+          "choke": 23,
+          "range": 57
+        },
+        "gradientOverlay": {
+          "angle": 0,
+          "stops": [
+            {
+              "position": 0,
+              "color": [
+                6,
+                0,
+                5
+              ]
+            },
+            {
+              "position": 45,
+              "color": [
+                6,
+                0,
+                5
+              ]
+            },
+            {
+              "position": 87,
+              "color": [
+                116,
+                0,
+                48
+              ]
+            },
+            {
+              "position": 100,
+              "color": [
+                116,
+                0,
+                48
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "芙兰达·塞维伦·对白首列",
+      "group": "芙兰达·塞维伦",
+      "orientation": "vertical",
+      "text": "「说到底，会自己报上名的家伙",
+      "font": "FZFW-ZhuZiAOldMin-B--GB1-0",
+      "size": 57,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "anchor": "top-center",
+      "x": 2900,
+      "y": 796,
+      "spans": [
+        {
+          "from": 0,
+          "to": 1,
+          "font": "TsukuMinPro-L",
+          "mojiZume": 0.4
+        },
+        {
+          "from": 1,
+          "to": 4
+        },
+        {
+          "from": 4,
+          "to": 5,
+          "font": "TsukuMinPro-L",
+          "mojiZume": 0.4
+        },
+        {
+          "from": 5,
+          "to": 14
+        }
+      ],
+      "effects": {
+        "outerGlow": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "opacity": 100,
+          "blur": 15,
+          "choke": 23,
+          "range": 57
+        },
+        "gradientOverlay": {
+          "angle": 0,
+          "stops": [
+            {
+              "position": 0,
+              "color": [
+                6,
+                0,
+                5
+              ]
+            },
+            {
+              "position": 45,
+              "color": [
+                6,
+                0,
+                5
+              ]
+            },
+            {
+              "position": 87,
+              "color": [
+                116,
+                0,
+                48
+              ]
+            },
+            {
+              "position": 100,
+              "color": [
+                116,
+                0,
+                48
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "芙兰达·塞维伦·对白续列",
+      "group": "芙兰达·塞维伦",
+      "orientation": "vertical",
+      "text": "总会露出马脚啦。」",
+      "font": "FZFW-ZhuZiAOldMin-B--GB1-0",
+      "size": 57,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "anchor": "top-center",
+      "x": 2823,
+      "y": 845,
+      "spans": [
+        {
+          "from": 0,
+          "to": 7
+        },
+        {
+          "from": 7,
+          "to": 9,
+          "font": "TsukuMinPro-L",
+          "mojiZume": 0.4
+        }
+      ],
+      "effects": {
+        "outerGlow": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "opacity": 100,
+          "blur": 15,
+          "choke": 23,
+          "range": 57
+        }
+      }
+    }
+  ]
+}

@@ -26,6 +26,7 @@
 # 维护脚本
 *.py    text eol=lf
 *.ps1   text eol=lf
+*.jsx   text eol=lf
 *.sh    text eol=lf
 *.bat   text eol=lf
 # 配置与文档
@@ -57,6 +58,8 @@ mimetype binary
 *.ttf binary
 *.woff binary
 *.woff2 binary
-# 打包产物
+# 打包产物与工程/模型二进制
 *.zip binary
 *.epub binary
+*.psd binary
+*.onnx binary

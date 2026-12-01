@@ -1,10 +1,18 @@
 .cache/
 .venv/
 .venv-vector/
+.venv-typeset/
 .workbuddy/
 __pycache__/
 *.py[cod]
 .dsh-filess/
 .claude/
 calibre_check_report.*
+typeset/inbox/*.jpg
+typeset/inbox/*.jpeg
+typeset/inbox/*.png
+typeset/inbox/*.webp
+typeset/inbox/*.psd
+typeset/**/*.psd
+*.log
 

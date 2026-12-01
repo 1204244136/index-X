@@ -1,0 +1,493 @@
+{
+  "img_name": "S3_16-Contents.jpg",
+  "series": "S3",
+  "vol": "S3_16",
+  "ref_canvas": [
+    2886,
+    4096
+  ],
+  "base_image": "inbox/S3_16-Contents.png",
+  "jp_ref": "$JP_CACHE/【S3_16】創約 とある魔術の禁書目録(16)/item/image/S3_16-kuchie-002.jpg",
+  "target_dpi": 72,
+  "jpg_quality": 10,
+  "text_layers": [
+    {
+      "name": "目录标识",
+      "group": "目录",
+      "orientation": "horizontal",
+      "text": "C O N T E N T S",
+      "font": "CopperplateGothicBT-BoldCond",
+      "size": 175,
+      "tracking": 125,
+      "color": [
+        207,
+        0,
+        76
+      ],
+      "anchor": "top-center",
+      "x": 1443,
+      "y": 236
+    },
+    {
+      "name": "页码-1",
+      "group": "目录",
+      "orientation": "horizontal",
+      "text": "010",
+      "font": "TimesNRSevenMTStd-Italic",
+      "size": 165,
+      "h_scale": 100,
+      "color": [
+        207,
+        78,
+        9
+      ],
+      "anchor": "top-right",
+      "x": 766,
+      "y": 384
+    },
+    {
+      "name": "章号-1",
+      "group": "目录",
+      "orientation": "horizontal",
+      "text": "序　章",
+      "font": "SourceHanSerifCN-Heavy",
+      "size": 87,
+      "color": [
+        79,
+        77,
+        76
+      ],
+      "x": 800,
+      "y": 450
+    },
+    {
+      "name": "章名-1",
+      "group": "目录",
+      "orientation": "horizontal",
+      "text": "终于迎来的第三学期",
+      "font": "SourceHanSerifCN-Heavy",
+      "size": 102,
+      "color": [
+        24,
+        17,
+        15
+      ],
+      "x": 1120,
+      "y": 444
+    },
+    {
+      "name": "英文副标题-1",
+      "group": "目录",
+      "orientation": "horizontal",
+      "text": "January.",
+      "font": "SourceSans3Italic-MediumItalic",
+      "size": 69,
+      "h_scale": 108,
+      "color": [
+        175,
+        77,
+        143
+      ],
+      "x": 1208,
+      "y": 564
+    },
+    {
+      "name": "页码-2",
+      "group": "目录",
+      "orientation": "horizontal",
+      "text": "016",
+      "font": "TimesNRSevenMTStd-Italic",
+      "size": 178,
+      "h_scale": 96,
+      "color": [
+        207,
+        78,
+        9
+      ],
+      "anchor": "top-right",
+      "x": 778,
+      "y": 608
+    },
+    {
+      "name": "章号-2",
+      "group": "目录",
+      "orientation": "horizontal",
+      "text": "第一章",
+      "font": "SourceHanSerifCN-Heavy",
+      "size": 87,
+      "color": [
+        79,
+        77,
+        76
+      ],
+      "x": 800,
+      "y": 684
+    },
+    {
+      "name": "章名-2",
+      "group": "目录",
+      "orientation": "horizontal",
+      "text": "女生宿舍的同居生活开始了",
+      "font": "SourceHanSerifCN-Heavy",
+      "size": 102,
+      "color": [
+        24,
+        17,
+        15
+      ],
+      "x": 1120,
+      "y": 678
+    },
+    {
+      "name": "英文副标题-2",
+      "group": "目录",
+      "orientation": "horizontal",
+      "text": "School_Life.",
+      "font": "SourceSans3Italic-MediumItalic",
+      "size": 69,
+      "h_scale": 108,
+      "color": [
+        175,
+        77,
+        143
+      ],
+      "x": 1208,
+      "y": 790
+    },
+    {
+      "name": "页码-3",
+      "group": "目录",
+      "orientation": "horizontal",
+      "text": "058",
+      "font": "TimesNRSevenMTStd-Italic",
+      "size": 181,
+      "h_scale": 91,
+      "color": [
+        207,
+        78,
+        9
+      ],
+      "anchor": "top-right",
+      "x": 764,
+      "y": 848
+    },
+    {
+      "name": "章号-3",
+      "group": "目录",
+      "orientation": "horizontal",
+      "text": "第二章",
+      "font": "SourceHanSerifCN-Heavy",
+      "size": 87,
+      "color": [
+        79,
+        77,
+        76
+      ],
+      "x": 800,
+      "y": 918
+    },
+    {
+      "name": "章名-3",
+      "group": "目录",
+      "orientation": "horizontal",
+      "text": "离不幸最远的地方",
+      "font": "SourceHanSerifCN-Heavy",
+      "size": 102,
+      "color": [
+        24,
+        17,
+        15
+      ],
+      "x": 1120,
+      "y": 912
+    },
+    {
+      "name": "英文副标题-3",
+      "group": "目录",
+      "orientation": "horizontal",
+      "text": "Home.",
+      "font": "SourceSans3Italic-MediumItalic",
+      "size": 69,
+      "h_scale": 108,
+      "color": [
+        175,
+        77,
+        143
+      ],
+      "x": 1208,
+      "y": 1024
+    },
+    {
+      "name": "页码-4",
+      "group": "目录",
+      "orientation": "horizontal",
+      "text": "126",
+      "font": "TimesNRSevenMTStd-Italic",
+      "size": 178,
+      "h_scale": 96,
+      "color": [
+        207,
+        78,
+        9
+      ],
+      "anchor": "top-right",
+      "x": 778,
+      "y": 1076
+    },
+    {
+      "name": "章号-4",
+      "group": "目录",
+      "orientation": "horizontal",
+      "text": "第三章",
+      "font": "SourceHanSerifCN-Heavy",
+      "size": 87,
+      "color": [
+        79,
+        77,
+        76
+      ],
+      "x": 800,
+      "y": 1150
+    },
+    {
+      "name": "章名-4",
+      "group": "目录",
+      "orientation": "horizontal",
+      "text": "从一开始就存在的名字",
+      "font": "SourceHanSerifCN-Heavy",
+      "size": 102,
+      "color": [
+        24,
+        17,
+        15
+      ],
+      "x": 1120,
+      "y": 1144
+    },
+    {
+      "name": "英文副标题-4",
+      "group": "目录",
+      "orientation": "horizontal",
+      "text": "“SYSTEM.”",
+      "font": "SourceSans3Italic-MediumItalic",
+      "size": 69,
+      "h_scale": 108,
+      "color": [
+        175,
+        77,
+        143
+      ],
+      "x": 1208,
+      "y": 1252
+    },
+    {
+      "name": "页码-5",
+      "group": "目录",
+      "orientation": "horizontal",
+      "text": "156",
+      "font": "TimesNRSevenMTStd-Italic",
+      "size": 191,
+      "h_scale": 90,
+      "color": [
+        207,
+        78,
+        9
+      ],
+      "anchor": "top-right",
+      "x": 778,
+      "y": 1308
+    },
+    {
+      "name": "章号-5",
+      "group": "目录",
+      "orientation": "horizontal",
+      "text": "第四章",
+      "font": "SourceHanSerifCN-Heavy",
+      "size": 87,
+      "color": [
+        79,
+        77,
+        76
+      ],
+      "x": 800,
+      "y": 1386
+    },
+    {
+      "name": "章名-5",
+      "group": "目录",
+      "orientation": "horizontal",
+      "text": "朝着黑夜放声吼叫吧",
+      "font": "SourceHanSerifCN-Heavy",
+      "size": 102,
+      "color": [
+        24,
+        17,
+        15
+      ],
+      "x": 1120,
+      "y": 1380
+    },
+    {
+      "name": "英文副标题-5",
+      "group": "目录",
+      "orientation": "horizontal",
+      "text": "Death_Sentence_for...",
+      "font": "SourceSans3Italic-MediumItalic",
+      "size": 69,
+      "h_scale": 108,
+      "color": [
+        175,
+        77,
+        143
+      ],
+      "x": 1208,
+      "y": 1490
+    },
+    {
+      "name": "页码-6",
+      "group": "目录",
+      "orientation": "horizontal",
+      "text": "252",
+      "font": "TimesNRSevenMTStd-Italic",
+      "size": 175,
+      "h_scale": 95,
+      "color": [
+        207,
+        78,
+        9
+      ],
+      "anchor": "top-right",
+      "x": 760,
+      "y": 1552
+    },
+    {
+      "name": "章号-6",
+      "group": "目录",
+      "orientation": "horizontal",
+      "text": "终　章",
+      "font": "SourceHanSerifCN-Heavy",
+      "size": 87,
+      "color": [
+        79,
+        77,
+        76
+      ],
+      "x": 800,
+      "y": 1620
+    },
+    {
+      "name": "章名-6",
+      "group": "目录",
+      "orientation": "horizontal",
+      "text": "最深处",
+      "font": "SourceHanSerifCN-Heavy",
+      "size": 102,
+      "color": [
+        24,
+        17,
+        15
+      ],
+      "x": 1120,
+      "y": 1614
+    },
+    {
+      "name": "英文副标题-6",
+      "group": "目录",
+      "orientation": "horizontal",
+      "text": "Lady_Number_03.",
+      "font": "SourceSans3Italic-MediumItalic",
+      "size": 69,
+      "h_scale": 108,
+      "color": [
+        175,
+        77,
+        143
+      ],
+      "x": 1208,
+      "y": 1724
+    },
+    {
+      "name": "密典司书对白",
+      "group": "密典司书",
+      "text": "「我想再见师父（母亲）一面。」",
+      "font": "FZFW-ZZABTMC--GB1-0",
+      "size": 103,
+      "color": [
+        29,
+        18,
+        16
+      ],
+      "auto_gloss": true,
+      "gloss_size": 58,
+      "paren_tsume": 0.78,
+      "x": 2224,
+      "y": 2028
+    },
+    {
+      "name": "密典司书简介",
+      "group": "密典司书",
+      "text": "科隆尊创造的弟子（修女）之一",
+      "font": "SourceHanSansCN-Bold",
+      "size": 70,
+      "color": [
+        255,
+        255,
+        255
+      ],
+      "auto_gloss": true,
+      "gloss_size": 45,
+      "paren_tsume": 0,
+      "x": 2106,
+      "y": 2057
+    },
+    {
+      "name": "密典司书姓名",
+      "group": "密典司书",
+      "text": "密典司书",
+      "font": "FZFW-ZZABTMC--GB1-0",
+      "size": 99,
+      "color": [
+        29,
+        18,
+        16
+      ],
+      "x": 1961,
+      "y": 2040
+    },
+    {
+      "name": "设计署名",
+      "group": "设计",
+      "orientation": "horizontal",
+      "text": "Designed by Hirokazu Watanabe (2725)",
+      "font_candidates": [
+        "CaledoniaBQ-Roman",
+        "Constantia"
+      ],
+      "size": 51,
+      "h_scale": 90,
+      "tracking": -10,
+      "color": [
+        31,
+        31,
+        31
+      ],
+      "anchor": "top-center",
+      "x": 1443,
+      "y": 3918
+    }
+  ],
+  "vector_frames": [
+    {
+      "name": "人物简介底框",
+      "bind_text_layer": "密典司书简介",
+      "pad_x": 12,
+      "pad_y": 18,
+      "min_w": 95,
+      "fill_color": [
+        29,
+        18,
+        16
+      ]
+    }
+  ]
+}

@@ -1,0 +1,490 @@
+{
+  "schema_version": 1,
+  "missing_ps_fonts": [
+    "DFMing-UB-80-WIN-GB",
+    "HYb2gj",
+    "DidotLTStd-Roman",
+    "ITCGaramondStd-BkIta",
+    "NiveauSerifMedium",
+    "AdobeHeitiStd-Regular",
+    "SourceHanSansSC-Regular",
+    "SourceHanSansSC-Medium",
+    "SourceHanSansSC-Bold",
+    "SourceHanSansSC-Heavy",
+    "SourceHanSansHWTC-Bold",
+    "DFPYuanW3",
+    "SimSun",
+    "NSimSun",
+    "Tensentype-MingSongJ-W9",
+    "FZLTZHJW--GB1-0",
+    "SourceSans3Italic_500.000wght_1ital",
+    "FZLANTY_ZHONGK--GBK1-0"
+  ],
+  "protected_fonts": [
+    "CopperplateGothicBT-BoldCond",
+    "TsukuAOldMinPr6N-B",
+    "ShinseiKaiPr5-CBSK1",
+    "RangyaGothic",
+    "Lilt-Light-Condensed",
+    "XAria",
+    "Test",
+    "FZLANTY_ZHUNJW--GB1-0",
+    "FZLANTY_CUJW--GB1-0",
+    "FZLTCHJW--GB1-0",
+    "FZLTTHJW--GB1-0",
+    "DFShaoNvW5",
+    "DFPShaoNvW5",
+    "DFPHeiW12"
+  ],
+  "skip_groups": [
+    "去字",
+    "素材",
+    "参考",
+    "日文",
+    "原图",
+    "INDEX",
+    "设计",
+    "某魔法的禁书目录",
+    "禁书目录",
+    "某科学的超电磁炮",
+    "新约",
+    "创约"
+  ],
+  "vert_punct_chars": "「」『』。，、：；？！",
+  "vert_punct_tsume": {
+    "TTMingSongJ-W9-SemiBlack": 0.4,
+    "FZFW-ZZABTMC--GB1-0": 0.4,
+    "FZFW-ZhuZiMinchoS-H--GB1-0": 0.4,
+    "FZFW-ZhuZiGuDianS-SMC--GB1-0": 0.4,
+    "STKaiti": 0.4,
+    "DengXian": 0.4,
+    "BaskOldFace": 0.4,
+    "SourceHanSansCN-Regular": 0.0,
+    "SourceHanSansCN-Medium": 0.0,
+    "SourceHanSansCN-Bold": 0.0,
+    "SourceHanSerifCN-Regular": 0.0,
+    "SourceHanSerifCN-Medium": 0.0,
+    "SourceHanSerifCN-SemiBold": 0.0,
+    "SourceHanSerifCN-Bold": 0.0
+  },
+  "vert_punct_tsume_default": 0.4,
+  "vert_mark_nudge": {
+    "。": {
+      "prev": 150,
+      "self": -150
+    },
+    "，": {
+      "prev": 200,
+      "self": -200
+    },
+    "、": {
+      "prev": 120,
+      "self": -120
+    },
+    "：": {
+      "prev": 0,
+      "self": 0
+    },
+    "；": {
+      "prev": 0,
+      "self": 0
+    }
+  },
+  "vert_mark_nudge_by_font": {
+    "FZFW-ZZABTMC--GB1-0": {
+      "，": {
+        "prev": 200,
+        "self": -200,
+        "between_fullwidth_letters": 125
+      }
+    },
+    "FZFW-ZhuZiMinchoS-H--GB1-0": {
+      "？": {
+        "prev": 80,
+        "self": -80
+      },
+      "！": {
+        "prev": 80,
+        "self": -80
+      }
+    },
+    "FZFW-ZhuZiGuDianS-SMC--GB1-0": {
+      "？": {
+        "prev": 80,
+        "self": -80
+      },
+      "！": {
+        "prev": 80,
+        "self": -80
+      }
+    },
+    "SourceHanSansCN-Bold": {
+      "，": {
+        "prev": 230,
+        "self": 20,
+        "prev_after_close": 140
+      },
+      "、": {
+        "prev": 140,
+        "self": 20
+      },
+      "。": {
+        "prev": 120,
+        "self": 60
+      }
+    },
+    "SourceHanSansCN-Medium": {
+      "，": {
+        "prev": 160,
+        "self": 40
+      },
+      "、": {
+        "prev": 120,
+        "self": 20
+      },
+      "。": {
+        "prev": 110,
+        "self": 50
+      }
+    },
+    "SourceHanSansCN-Regular": {
+      "，": {
+        "prev": 160,
+        "self": 40
+      },
+      "、": {
+        "prev": 120,
+        "self": 20
+      },
+      "。": {
+        "prev": 110,
+        "self": 50
+      }
+    }
+  },
+  "vert_mark_hshift_em": {
+    "？": -0.22,
+    "！": -0.22
+  },
+  "vert_mark_hshift_em_by_font": {
+    "FZFW-ZZABTMC--GB1-0": {
+      "？": -0.22,
+      "！": -0.26
+    },
+    "FZFW-ZhuZiMinchoS-H--GB1-0": {
+      "？": -0.1,
+      "！": -0.24
+    },
+    "FZFW-ZhuZiGuDianS-SMC--GB1-0": {
+      "？": -0.1,
+      "！": -0.24
+    },
+    "TsukuMinPro-L": {
+      "？": 0.0,
+      "！": 0.0
+    }
+  },
+  "vert_tcy_specs": {
+    "SourceHan*": {
+      "？？": {
+        "zume": 0.0,
+        "trk": 0,
+        "trk2": 0,
+        "hScale": 100.0
+      },
+      "！！": {
+        "zume": 0.0,
+        "trk": -200,
+        "trk2": -200,
+        "hScale": 100.0
+      },
+      "default": {
+        "zume": 0.0,
+        "trk": -140,
+        "trk2": 0,
+        "hScale": 100.0
+      }
+    },
+    "TsukuMinPro-L": {
+      "？？": {
+        "zume": 0.0,
+        "trk": -60,
+        "trk2": -60,
+        "hScale": 92.0
+      },
+      "！！": {
+        "zume": 0.0,
+        "trk": -180,
+        "trk2": -180,
+        "hScale": 100.0
+      },
+      "default": {
+        "zume": 0.0,
+        "trk": -100,
+        "trk2": 0,
+        "hScale": 100.0
+      }
+    },
+    "TTMingSongJ-W9-SemiBlack": {
+      "？？": {
+        "zume": 1.0,
+        "trk": 40,
+        "trk2": 40,
+        "hScale": 88.0
+      },
+      "！！": {
+        "zume": 1.0,
+        "trk": 200,
+        "trk2": 200,
+        "hScale": 100.0
+      },
+      "default": {
+        "zume": 1.0,
+        "trk": 100,
+        "trk2": 100,
+        "hScale": 100.0
+      }
+    },
+    "FZFW-ZZABTMC--GB1-0": {
+      "default": {
+        "zume": 1.0,
+        "trk": 100,
+        "trk2": 0,
+        "hScale": 100.0
+      }
+    },
+    "FZFW-ZhuZiMinchoS-H--GB1-0": {
+      "default": {
+        "zume": 1.0,
+        "trk": 100,
+        "trk2": 0,
+        "hScale": 100.0
+      }
+    },
+    "default": {
+      "default": {
+        "zume": 1.0,
+        "trk": 100,
+        "trk2": 100,
+        "hScale": 100.0
+      }
+    }
+  },
+  "horiz_punct_chars": "「」『』（）。，、：；？！",
+  "horiz_punct_tsume": {
+    "FZFW-ZhuZiMinchoS-H--GB1-0": 0.5
+  },
+  "horiz_qe_tsume": {
+    "FZFW-ZhuZiMinchoS-H--GB1-0": 0.7
+  },
+  "horiz_close_quote_trk": 0,
+  "horiz_close_quote_trk_by_font": {
+    "FZFW-ZhuZiMinchoS-H--GB1-0": -100
+  },
+  "vert_hang_space_trk": {
+    "TTMingSongJ-W9-SemiBlack": -270,
+    "FZFW-ZZABTMC--GB1-0": -310,
+    "FZFW-ZhuZiMinchoS-H--GB1-0": -310,
+    "STKaiti": -270,
+    "SourceHan*": -500,
+    "TsukuMinPro-L": -500,
+    "default": -270
+  },
+  "horiz_hang_space_trk": {
+    "FZFW-ZhuZiMinchoS-H--GB1-0": -300
+  },
+  "s1_author_bar_exclude": [
+    "S1_25-Deputy_cover.jpg"
+  ],
+  "s3_deputy_author_line2_lead_ratio": 1.38,
+  "s3_inline_name_gloss": {
+    "size_ratio": 0.55,
+    "labels": [
+      "一方通行（Accelerator）",
+      "最后之作（Last Order）"
+    ]
+  },
+  "middle_dot_char": "·",
+  "middle_dot_tsume_vert": {
+    "TTMingSongJ-W9-SemiBlack": 0.55,
+    "STKaiti": 0.45,
+    "DengXian": 0.45,
+    "SourceHanSansCN-Regular": 0.0,
+    "SourceHanSansCN-Medium": 0.0,
+    "SourceHanSansCN-Bold": 0.5,
+    "SourceHanSerifCN-Regular": 0.5,
+    "SourceHanSerifCN-Medium": 0.5,
+    "SourceHanSerifCN-SemiBold": 0.5,
+    "SourceHanSerifCN-Bold": 0.5,
+    "TsukuMinPro-L": 0.0,
+    "FZFW-ZZABTMC--GB1-0": 0.5,
+    "FZFW-ZhuZiAOldMin-B--GB1-0": 0.5,
+    "FZFW-ZhuZiAOldMin-D--GB1-0": 0.5,
+    "FZFW-ZhuZiMinchoS-H--GB1-0": 0.5,
+    "FZFW-ZhuZiGuDianS-SMC--GB1-0": 0.5
+  },
+  "middle_dot_tsume_horiz": {
+    "TTMingSongJ-W9-SemiBlack": 0.55,
+    "STKaiti": 0.45,
+    "DengXian": 0.0,
+    "SourceHanSansCN-Regular": 0.0,
+    "SourceHanSansCN-Medium": 0.0,
+    "SourceHanSansCN-Bold": 0.0,
+    "SourceHanSerifCN-Regular": 0.0,
+    "SourceHanSerifCN-Medium": 0.0,
+    "SourceHanSerifCN-SemiBold": 0.0,
+    "SourceHanSerifCN-Bold": 0.0,
+    "TsukuMinPro-L": 0.0,
+    "FZFW-ZZABTMC--GB1-0": 0.5,
+    "FZFW-ZhuZiAOldMin-B--GB1-0": 0.5,
+    "FZFW-ZhuZiAOldMin-D--GB1-0": 0.5,
+    "FZFW-ZhuZiMinchoS-H--GB1-0": 0.5,
+    "FZFW-ZhuZiGuDianS-SMC--GB1-0": 0.5
+  },
+  "middle_dot_tsume_default": 0.5,
+  "zwsp_char": "​",
+  "font_glyph_fallbacks": [
+    {
+      "fontPS": "TTMingSongJ-W9-SemiBlack",
+      "chars": "♪♫♥♡♠♣♦咲　",
+      "fallbackCands": [
+        "SourceHanSerifCN-Heavy",
+        "SourceHanSerifCN-Bold"
+      ]
+    },
+    {
+      "fontPS": "FZFW-ZZABTMC--GB1-0",
+      "chars": "♪",
+      "fallbackCands": [
+        "SourceHanSerifCN-Heavy",
+        "SourceHanSerifCN-Bold"
+      ]
+    }
+  ],
+  "standalone_hide_map": {
+    "S2_21-Contents.jpg": "!!",
+    "S2_21-Illustrations2.jpg": "？！",
+    "S2_23-Illustrations1.jpg": "？！",
+    "S3_03-Illustrations1.jpg": "？？！",
+    "S3_04-Illustrations2.jpg": "？？！",
+    "S3_05-Illustrations1.jpg": "！",
+    "S3_06-Illustrations1.jpg": "！！！",
+    "S3_07-Illustrations1.jpg": "！"
+  },
+  "font_size_standards": {
+    "canvas_ref_height": 1600.0,
+    "min_source_ratio": 0.96,
+    "series_tolerance": 0.04,
+    "intra_image_max_ratio": 1.04,
+    "min_body_tracking": -20.0,
+    "series": {
+      "S1": {
+        "DIALOGUE_VERT": 33.33,
+        "DIALOGUE_HORIZ": 33.33,
+        "CHAR_BOX": 25.0,
+        "TOC_BODY": 28.0,
+        "DEPUTY_AUTHOR_BAR": [
+          56.0,
+          34.0
+        ]
+      },
+      "S2": {
+        "DIALOGUE_VERT": 35.0,
+        "DIALOGUE_HORIZ": 35.0,
+        "CHAR_BOX_INTRO": 25.0,
+        "CHAR_BOX_NAME": 32.0
+      },
+      "S3": {
+        "CHAR_BOX": 30.0
+      }
+    },
+    "whitelist": {
+      "S1_03-Contents.jpg": {
+        "roles": [
+          "TOC_BODY"
+        ],
+        "reason": "S1_03 全英文目录正文 GaramondPremrPro-Smbd 29.0px 视觉与中文 28.0px 齐平"
+      },
+      "S1_18-Deputy_cover.jpg": {
+        "roles": [
+          "CHAR_BOX",
+          "DEPUTY_AUTHOR_BAR",
+          "RIBBON_CHAPTER"
+        ],
+        "reason": "SS2 专属排版"
+      },
+      "S1_18-Illustrations1.jpg": {
+        "roles": [
+          "CHAR_BOX",
+          "RIBBON_CHAPTER"
+        ],
+        "reason": "SS2 人物卡/章节专属排版"
+      },
+      "S1_18-Illustrations2.jpg": {
+        "roles": [
+          "CHAR_BOX",
+          "RIBBON_CHAPTER"
+        ],
+        "reason": "SS2 人物卡/章节专属排版"
+      },
+      "S1_18-Illustrations3.jpg": {
+        "roles": [
+          "CHAR_BOX",
+          "RIBBON_CHAPTER"
+        ],
+        "reason": "SS2 人物卡/章节专属排版"
+      },
+      "S1_18-Illustrations4.jpg": {
+        "roles": [
+          "CHAR_BOX",
+          "RIBBON_CHAPTER"
+        ],
+        "reason": "SS2 人物卡/章节专属排版"
+      },
+      "S1_19-Illustrations1.jpg": {
+        "roles": [
+          "DIALOGUE_VERT"
+        ],
+        "reason": "S1_19 绘本故事竖排旁白（STKaiti 45.83px 对应日版绘本楷书体）"
+      },
+      "S1_19-Illustrations2.jpg": {
+        "roles": [
+          "DIALOGUE_VERT"
+        ],
+        "reason": "S1_19 绘本故事竖排旁白（STKaiti 45.83px 对应日版绘本楷书体）"
+      },
+      "S1_25-Contents.jpg": {
+        "roles": [
+          "TOC_BODY",
+          "TOC_CHAPTER"
+        ],
+        "reason": "S1_25 特殊目录版式（由源图 STKaiti 38.29px 切换为字面饱满的 FZFW-ZhuZiMinchoS-H--GB1-0 32px，由专属 S1_25 门禁把关）"
+      },
+      "S1_25-Deputy_cover.jpg": {
+        "roles": [
+          "DEPUTY_AUTHOR_BAR",
+          "DIALOGUE_VERT"
+        ],
+        "reason": "S1_25 多行漫画作者栏及装饰竖排大字标题"
+      },
+      "S2_18-Illustrations2.jpg": {
+        "roles": [
+          "DIALOGUE_VERT"
+        ],
+        "reason": "布莱斯路之战历史文献双页大字排版（标题 80.8pt + 文献正文 42.4pt）"
+      },
+      "S3_04-Illustrations1.jpg": {
+        "roles": [
+          "DIALOGUE_VERT"
+        ],
+        "reason": "上条当麻双字号吐槽排版（首列 64pt 对白 + 次列 37.33pt 小字嘀咕，其余对话保持 64pt）"
+      },
+      "S5_01_03-Deputy_cover.jpg": {
+        "roles": [
+          "DIALOGUE_HORIZ"
+        ],
+        "reason": "恩底弥翁副封面主副标题是书名徽标，保留源字距并对齐日版徽标比例"
+      }
+    }
+  }
+}

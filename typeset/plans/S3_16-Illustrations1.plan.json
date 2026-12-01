@@ -1,0 +1,570 @@
+{
+  "img_name": "S3_16-Illustrations1.jpg",
+  "series": "S3",
+  "vol": "S3_16",
+  "ref_canvas": [
+    4096,
+    2180
+  ],
+  "base_image": "inbox/S3_16-Illustrations1.png",
+  "jp_ref": "$JP_CACHE/【S3_16】創約 とある魔術の禁書目録(16)/item/image/S3_16-kuchie-003-005.jpg",
+  "target_dpi": 72,
+  "jpg_quality": 10,
+  "tcy_first_tsume": 0.85,
+  "root_group": "嵌字",
+  "text_layers": [
+    {
+      "name": "食蜂操祈·人名",
+      "group": "食蜂操祈",
+      "orientation": "vertical",
+      "text": "食蜂操祈",
+      "font": "FZFW-ZZABTMC--GB1-0",
+      "size": 60,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "anchor": "top-center",
+      "x": 111,
+      "y": 169,
+      "ascii_font": "SourceHanSansCN-Medium",
+      "auto_gloss": false
+    },
+    {
+      "name": "食蜂操祈·人物介绍",
+      "group": "食蜂操祈",
+      "orientation": "vertical",
+      "text": "学园都市第五位的超能力者（Level 5），\r别名「心理掌握（Mental Out）」的少女。",
+      "font": "SourceHanSansCN-Bold",
+      "size": 40,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        255,
+        255,
+        255
+      ],
+      "anchor": "top-center",
+      "x": 205,
+      "y": 181,
+      "ascii_font": "SourceHanSansCN-Bold",
+      "gloss_font": "SourceHanSansCN-Bold",
+      "auto_gloss": true,
+      "gloss_size": 27.2,
+      "gloss_tracking": 20,
+      "paren_tsume": 0,
+      "open_trk": 0,
+      "close_trk": 0,
+      "leading": 47,
+      "leading_above": true
+    },
+    {
+      "name": "食蜂操祈·对白",
+      "group": "食蜂操祈",
+      "orientation": "vertical",
+      "text": "（怎、怎怎怎怎怎怎怎么他会在这里？！）",
+      "font": "FZFW-ZZABTMC--GB1-0",
+      "size": 60,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "anchor": "top-center",
+      "x": 304,
+      "y": 165,
+      "spans": [
+        {
+          "from": 0,
+          "to": 1
+        },
+        {
+          "from": 1,
+          "to": 2,
+          "tracking": 120
+        },
+        {
+          "from": 2,
+          "to": 3,
+          "tracking": -120,
+          "mojiZume": 0.4
+        },
+        {
+          "from": 3,
+          "to": 16
+        },
+        {
+          "from": 16,
+          "to": 17,
+          "baselineDir": "cross",
+          "tracking": 100,
+          "mojiZume": 0.85
+        },
+        {
+          "from": 17,
+          "to": 18,
+          "baselineDir": "cross",
+          "tracking": 0,
+          "mojiZume": 1
+        },
+        {
+          "from": 18,
+          "to": 19
+        }
+      ]
+    },
+    {
+      "name": "上条当麻·人名",
+      "group": "上条当麻",
+      "orientation": "vertical",
+      "text": "上条当麻",
+      "font": "FZFW-ZZABTMC--GB1-0",
+      "size": 60,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "anchor": "top-center",
+      "x": 2288,
+      "y": 108,
+      "ascii_font": "SourceHanSansCN-Medium",
+      "auto_gloss": false,
+      "effects": {
+        "outerGlow": {
+          "color": [
+            255,
+            252,
+            219
+          ],
+          "opacity": 100,
+          "choke": 4,
+          "blur": 15
+        },
+        "stroke": {
+          "color": [
+            255,
+            252,
+            219
+          ],
+          "size": 4,
+          "position": "outsetFrame"
+        }
+      }
+    },
+    {
+      "name": "上条当麻·人物介绍",
+      "group": "上条当麻",
+      "orientation": "vertical",
+      "text": "右手寄宿着能抵消一切「异能」的\r「幻想杀手（Imagine Breaker）」的少年",
+      "font": "SourceHanSansCN-Bold",
+      "size": 40,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        255,
+        255,
+        255
+      ],
+      "anchor": "top-center",
+      "x": 2382,
+      "y": 131,
+      "ascii_font": "SourceHanSansCN-Bold",
+      "gloss_font": "SourceHanSansCN-Bold",
+      "auto_gloss": true,
+      "gloss_size": 27.2,
+      "gloss_tracking": 20,
+      "paren_tsume": 0,
+      "open_trk": 0,
+      "close_trk": 0,
+      "leading": 47,
+      "leading_above": true
+    },
+    {
+      "name": "上条当麻·对白",
+      "group": "上条当麻",
+      "orientation": "vertical",
+      "text": "「为什么挨骂的是我？！」",
+      "font": "FZFW-ZZABTMC--GB1-0",
+      "size": 60,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "anchor": "top-center",
+      "x": 2482,
+      "y": 105,
+      "ascii_font": "SourceHanSansCN-Medium",
+      "auto_gloss": false,
+      "effects": {
+        "outerGlow": {
+          "color": [
+            255,
+            252,
+            219
+          ],
+          "opacity": 100,
+          "choke": 4,
+          "blur": 15
+        },
+        "stroke": {
+          "color": [
+            255,
+            252,
+            219
+          ],
+          "size": 5,
+          "position": "outsetFrame"
+        }
+      }
+    },
+    {
+      "name": "吹寄制理·人名",
+      "group": "吹寄制理",
+      "orientation": "vertical",
+      "text": "吹寄制理",
+      "font": "FZFW-ZZABTMC--GB1-0",
+      "size": 60,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "anchor": "top-center",
+      "x": 2783,
+      "y": 363,
+      "ascii_font": "SourceHanSansCN-Medium",
+      "auto_gloss": false,
+      "effects": {
+        "outerGlow": {
+          "color": [
+            255,
+            252,
+            219
+          ],
+          "opacity": 100,
+          "choke": 4,
+          "blur": 15
+        },
+        "stroke": {
+          "color": [
+            255,
+            252,
+            219
+          ],
+          "size": 4,
+          "position": "outsetFrame"
+        }
+      }
+    },
+    {
+      "name": "吹寄制理·人物介绍",
+      "group": "吹寄制理",
+      "orientation": "vertical",
+      "text": "上条的同班同学，\r人称「完全防御上条的女人」。",
+      "font": "SourceHanSansCN-Bold",
+      "size": 40,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        255,
+        255,
+        255
+      ],
+      "anchor": "top-center",
+      "x": 2876,
+      "y": 390,
+      "ascii_font": "SourceHanSansCN-Bold",
+      "gloss_font": "SourceHanSansCN-Bold",
+      "auto_gloss": true,
+      "gloss_size": 27.2,
+      "gloss_tracking": 20,
+      "paren_tsume": 0,
+      "open_trk": 0,
+      "close_trk": 0,
+      "leading": 47,
+      "leading_above": true
+    },
+    {
+      "name": "吹寄制理·对白",
+      "group": "吹寄制理",
+      "orientation": "vertical",
+      "text": "「……上条，\r　你这家伙？！」",
+      "font": "FZFW-ZZABTMC--GB1-0",
+      "size": 60,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "anchor": "top-center",
+      "x": 3020,
+      "y": 360,
+      "ascii_font": "SourceHanSansCN-Medium",
+      "auto_gloss": false,
+      "effects": {
+        "outerGlow": {
+          "color": [
+            255,
+            252,
+            219
+          ],
+          "opacity": 100,
+          "choke": 4,
+          "blur": 15
+        },
+        "stroke": {
+          "color": [
+            255,
+            252,
+            219
+          ],
+          "size": 5,
+          "position": "outsetFrame"
+        }
+      },
+      "leading": 73,
+      "leading_above": true
+    },
+    {
+      "name": "姬神秋沙·人名",
+      "group": "姬神秋沙",
+      "orientation": "vertical",
+      "text": "姬神秋沙",
+      "font": "FZFW-ZZABTMC--GB1-0",
+      "size": 60,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "anchor": "top-center",
+      "x": 3369,
+      "y": 1310,
+      "ascii_font": "SourceHanSansCN-Medium",
+      "auto_gloss": false,
+      "effects": {
+        "outerGlow": {
+          "color": [
+            255,
+            252,
+            219
+          ],
+          "opacity": 100,
+          "choke": 4,
+          "blur": 15
+        },
+        "stroke": {
+          "color": [
+            255,
+            252,
+            219
+          ],
+          "size": 4,
+          "position": "outsetFrame"
+        }
+      }
+    },
+    {
+      "name": "姬神秋沙·人物介绍",
+      "group": "姬神秋沙",
+      "orientation": "vertical",
+      "text": "上条的同班同学。\r私下里穿着巫女服。",
+      "font": "SourceHanSansCN-Bold",
+      "size": 40,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        255,
+        255,
+        255
+      ],
+      "anchor": "top-center",
+      "x": 3455,
+      "y": 1335,
+      "ascii_font": "SourceHanSansCN-Bold",
+      "gloss_font": "SourceHanSansCN-Bold",
+      "auto_gloss": true,
+      "gloss_size": 27.2,
+      "gloss_tracking": 20,
+      "paren_tsume": 0,
+      "open_trk": 0,
+      "close_trk": 0,
+      "leading": 47,
+      "leading_above": true
+    },
+    {
+      "name": "姬神秋沙·对白",
+      "group": "姬神秋沙",
+      "orientation": "vertical",
+      "text": "「名牌别针扎的孔。\r　用高精度的手机，\r　也许能看见些什么呢。」",
+      "font": "FZFW-ZZABTMC--GB1-0",
+      "size": 60,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "anchor": "top-right",
+      "x": 3751,
+      "y": 1303,
+      "ascii_font": "SourceHanSansCN-Medium",
+      "auto_gloss": false,
+      "leading": 74,
+      "leading_above": true,
+      "effects": {
+        "outerGlow": {
+          "color": [
+            255,
+            252,
+            219
+          ],
+          "opacity": 100,
+          "choke": 4,
+          "blur": 15
+        },
+        "stroke": {
+          "color": [
+            255,
+            252,
+            219
+          ],
+          "size": 5,
+          "position": "outsetFrame"
+        }
+      }
+    }
+  ],
+  "vector_frames": [
+    {
+      "name": "食蜂操祈·介绍框",
+      "bind_text_layer": "食蜂操祈·人物介绍",
+      "pad_x": 7,
+      "pad_y": 12,
+      "min_w": 94,
+      "fill_color": [
+        29,
+        18,
+        16
+      ],
+      "stroke_color": [
+        255,
+        252,
+        219
+      ],
+      "stroke_width": 3,
+      "stroke_position": "outsetFrame"
+    },
+    {
+      "name": "上条当麻·介绍框",
+      "bind_text_layer": "上条当麻·人物介绍",
+      "pad_x": 7,
+      "pad_y": 12,
+      "min_w": 94,
+      "fill_color": [
+        29,
+        18,
+        16
+      ],
+      "stroke_color": [
+        255,
+        252,
+        219
+      ],
+      "stroke_width": 3,
+      "stroke_position": "outsetFrame",
+      "dropShadow": {
+        "color": [
+          255,
+          252,
+          219
+        ],
+        "blendMode": "normal",
+        "opacity": 96,
+        "distance": 0,
+        "choke": 3,
+        "blur": 11
+      }
+    },
+    {
+      "name": "吹寄制理·介绍框",
+      "bind_text_layer": "吹寄制理·人物介绍",
+      "pad_x": 7,
+      "pad_y": 12,
+      "min_w": 94,
+      "fill_color": [
+        29,
+        18,
+        16
+      ],
+      "stroke_color": [
+        255,
+        252,
+        219
+      ],
+      "stroke_width": 3,
+      "stroke_position": "outsetFrame",
+      "dropShadow": {
+        "color": [
+          255,
+          252,
+          219
+        ],
+        "blendMode": "normal",
+        "opacity": 96,
+        "distance": 0,
+        "choke": 3,
+        "blur": 11
+      }
+    },
+    {
+      "name": "姬神秋沙·介绍框",
+      "bind_text_layer": "姬神秋沙·人物介绍",
+      "pad_x": 7,
+      "pad_y": 12,
+      "min_w": 94,
+      "fill_color": [
+        29,
+        18,
+        16
+      ],
+      "stroke_color": [
+        255,
+        252,
+        219
+      ],
+      "stroke_width": 3,
+      "stroke_position": "outsetFrame",
+      "dropShadow": {
+        "color": [
+          255,
+          252,
+          219
+        ],
+        "blendMode": "normal",
+        "opacity": 96,
+        "distance": 0,
+        "choke": 3,
+        "blur": 11
+      }
+    }
+  ]
+}

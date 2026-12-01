@@ -1,0 +1,443 @@
+{
+  "img_name": "S3_16-Illustrations2.jpg",
+  "series": "S3",
+  "vol": "S3_16",
+  "ref_canvas": [
+    4096,
+    2180
+  ],
+  "base_image": "inbox/S3_16-Illustrations2.png",
+  "jp_ref": "$JP_CACHE/【S3_16】創約 とある魔術の禁書目録(16)/item/image/S3_16-kuchie-006-008.jpg",
+  "target_dpi": 72,
+  "jpg_quality": 10,
+  "root_group": "嵌字",
+  "text_layers": [
+    {
+      "name": "一方通行·人名",
+      "group": "一方通行",
+      "orientation": "vertical",
+      "text": "一方通行（Accelerator）",
+      "font": "FZFW-ZZABTMC--GB1-0",
+      "size": 60,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "anchor": "top-center",
+      "x": 701,
+      "y": 1109,
+      "ascii_font": "SourceHanSansCN-Medium",
+      "auto_gloss": true,
+      "effects": {
+        "outerGlow": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "opacity": 100,
+          "choke": 4,
+          "blur": 15
+        },
+        "stroke": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "size": 4,
+          "position": "outsetFrame"
+        }
+      }
+    },
+    {
+      "name": "一方通行·人物介绍",
+      "group": "一方通行",
+      "orientation": "vertical",
+      "text": "学园都市最强的超能力者（Level 5），\r学园都市的新任统括理事长",
+      "font": "SourceHanSansCN-Bold",
+      "size": 40,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        255,
+        255,
+        255
+      ],
+      "anchor": "top-center",
+      "x": 797,
+      "y": 1124,
+      "ascii_font": "SourceHanSansCN-Bold",
+      "gloss_font": "SourceHanSansCN-Bold",
+      "auto_gloss": true,
+      "gloss_size": 27.2,
+      "gloss_tracking": 20,
+      "paren_tsume": 0,
+      "open_trk": 0,
+      "close_trk": 0,
+      "leading": 47,
+      "leading_above": true
+    },
+    {
+      "name": "一方通行·对白",
+      "group": "一方通行",
+      "orientation": "vertical",
+      "text": "「早做完了，剩多久都无所谓。」",
+      "font": "FZFW-ZZABTMC--GB1-0",
+      "size": 60,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "anchor": "top-center",
+      "x": 889,
+      "y": 1098,
+      "ascii_font": "SourceHanSansCN-Medium",
+      "auto_gloss": false,
+      "effects": {
+        "outerGlow": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "opacity": 100,
+          "choke": 4,
+          "blur": 15
+        },
+        "stroke": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "size": 5,
+          "position": "outsetFrame"
+        }
+      }
+    },
+    {
+      "name": "最后之作·人名",
+      "group": "最后之作",
+      "orientation": "vertical",
+      "text": "最后之作（Last Order）",
+      "font": "FZFW-ZZABTMC--GB1-0",
+      "size": 60,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "anchor": "top-center",
+      "x": 1084,
+      "y": 814,
+      "ascii_font": "SourceHanSansCN-Medium",
+      "auto_gloss": true,
+      "effects": {
+        "outerGlow": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "opacity": 100,
+          "choke": 4,
+          "blur": 15
+        },
+        "stroke": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "size": 4,
+          "position": "outsetFrame"
+        }
+      }
+    },
+    {
+      "name": "最后之作·人物介绍",
+      "group": "最后之作",
+      "orientation": "vertical",
+      "text": "妹妹（Sisters）·样品编号（Serial Number）二〇〇〇一号",
+      "font": "SourceHanSansCN-Bold",
+      "size": 38,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        255,
+        255,
+        255
+      ],
+      "anchor": "top-center",
+      "x": 1161,
+      "y": 838,
+      "ascii_font": "SourceHanSansCN-Bold",
+      "gloss_font": "SourceHanSansCN-Bold",
+      "auto_gloss": true,
+      "gloss_size": 25.8,
+      "gloss_tracking": 20,
+      "paren_tsume": 0,
+      "open_trk": 0,
+      "close_trk": 0
+    },
+    {
+      "name": "最后之作·对白",
+      "group": "最后之作",
+      "orientation": "vertical",
+      "text": "「再过十分钟考试就结束啦，\r　御坂御坂试着报告。」",
+      "font": "FZFW-ZZABTMC--GB1-0",
+      "size": 60,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "anchor": "top-right",
+      "x": 1351,
+      "y": 812,
+      "ascii_font": "SourceHanSansCN-Medium",
+      "auto_gloss": false,
+      "leading": 74,
+      "leading_above": true,
+      "effects": {
+        "outerGlow": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "opacity": 100,
+          "choke": 4,
+          "blur": 15
+        },
+        "stroke": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "size": 5,
+          "position": "outsetFrame"
+        }
+      }
+    },
+    {
+      "name": "御坂妹妹·人名",
+      "group": "御坂妹妹",
+      "orientation": "vertical",
+      "text": "御坂妹妹",
+      "font": "FZFW-ZZABTMC--GB1-0",
+      "size": 60,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "anchor": "top-center",
+      "x": 2210,
+      "y": 1340,
+      "ascii_font": "SourceHanSansCN-Medium",
+      "auto_gloss": false,
+      "effects": {
+        "outerGlow": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "opacity": 100,
+          "choke": 4,
+          "blur": 15
+        },
+        "stroke": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "size": 4,
+          "position": "outsetFrame"
+        }
+      }
+    },
+    {
+      "name": "御坂妹妹·人物介绍",
+      "group": "御坂妹妹",
+      "orientation": "vertical",
+      "text": "妹妹（Sisters）·\r样品编号（Serial Number）一〇〇三二号",
+      "font": "SourceHanSansCN-Bold",
+      "size": 40,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        255,
+        255,
+        255
+      ],
+      "anchor": "top-center",
+      "x": 2299,
+      "y": 1363,
+      "ascii_font": "SourceHanSansCN-Bold",
+      "gloss_font": "SourceHanSansCN-Bold",
+      "auto_gloss": true,
+      "gloss_size": 27.2,
+      "gloss_tracking": 20,
+      "paren_tsume": 0,
+      "open_trk": 0,
+      "close_trk": 0,
+      "leading": 47,
+      "leading_above": true
+    },
+    {
+      "name": "御坂妹妹·对白",
+      "group": "御坂妹妹",
+      "orientation": "vertical",
+      "text": "「这就是恋人之间的\r　约会吧。」",
+      "font": "FZFW-ZZABTMC--GB1-0",
+      "size": 60,
+      "size_unit": "px",
+      "tracking": 0,
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "anchor": "top-right",
+      "x": 2521,
+      "y": 1308,
+      "ascii_font": "SourceHanSansCN-Medium",
+      "auto_gloss": false,
+      "leading": 74,
+      "leading_above": true,
+      "effects": {
+        "outerGlow": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "opacity": 100,
+          "choke": 4,
+          "blur": 15
+        },
+        "stroke": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "size": 5,
+          "position": "outsetFrame"
+        }
+      }
+    }
+  ],
+  "vector_frames": [
+    {
+      "name": "一方通行·介绍框",
+      "bind_text_layer": "一方通行·人物介绍",
+      "pad_x": 7,
+      "pad_y": 12,
+      "min_w": 94,
+      "fill_color": [
+        29,
+        18,
+        16
+      ],
+      "stroke_color": [
+        255,
+        255,
+        255
+      ],
+      "stroke_width": 3,
+      "stroke_position": "outsetFrame",
+      "dropShadow": {
+        "color": [
+          255,
+          255,
+          255
+        ],
+        "blendMode": "normal",
+        "opacity": 96,
+        "distance": 0,
+        "choke": 3,
+        "blur": 11
+      }
+    },
+    {
+      "name": "最后之作·介绍框",
+      "bind_text_layer": "最后之作·人物介绍",
+      "pad_x": 5,
+      "pad_y": 12,
+      "min_w": 54,
+      "fill_color": [
+        29,
+        18,
+        16
+      ],
+      "stroke_color": [
+        255,
+        255,
+        255
+      ],
+      "stroke_width": 3,
+      "stroke_position": "outsetFrame",
+      "dropShadow": {
+        "color": [
+          255,
+          255,
+          255
+        ],
+        "blendMode": "normal",
+        "opacity": 96,
+        "distance": 0,
+        "choke": 3,
+        "blur": 11
+      }
+    },
+    {
+      "name": "御坂妹妹·介绍框",
+      "bind_text_layer": "御坂妹妹·人物介绍",
+      "pad_x": 7,
+      "pad_y": 12,
+      "min_w": 94,
+      "fill_color": [
+        29,
+        18,
+        16
+      ],
+      "stroke_color": [
+        255,
+        255,
+        255
+      ],
+      "stroke_width": 3,
+      "stroke_position": "outsetFrame",
+      "dropShadow": {
+        "color": [
+          255,
+          255,
+          255
+        ],
+        "blendMode": "normal",
+        "opacity": 96,
+        "distance": 0,
+        "choke": 3,
+        "blur": 11
+      }
+    }
+  ]
+}

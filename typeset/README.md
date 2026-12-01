@@ -1,0 +1,101 @@
+# 彩插排版与同步模块 (`typeset/`)
+
+回指 [文档索引](../docs/README.md)。模块维护边界与三层视觉验收规约见 [彩插排版维护流程](../docs/agents/typeset-maintenance.md)；全系列字体、标点、注音与矢量框技术条文见 [彩图修嵌与排版规范](../docs/typeset-typography-spec.md)。
+
+本模块为 `index-X` 提供两项长期能力：
+1. **台词/译名同步修图**：当 `EPUB/` 正文修改命中彩图对应台词或译名时，定位源 PSD 中对应文本层并**原地只改字（可选自适应缩放矢量人物框）**，再导回 `EPUB/` 与更新映射表；
+2. **新卷无字底图自动嵌字**：接收无字底图、台词/译文与日文原图参考，通过 OCR 取证与**画布尺寸自适应缩放**合成可编辑分层 PSD 与成品 JPG。
+
+> **可选维护条件**：普通阅读、文本校对、EPUB 打包与 CI 检查均不依赖本模块运行；仅在需要重新渲染彩插图片时才需本机 Photoshop ExtendScript 宿主与外部源 PSD。
+
+---
+
+## 目录结构
+
+| 路径 | 职责 | Git 跟踪 |
+| --- | --- | --- |
+| `typeset/patch_text.jsx` & `typeset/scripts/patch_text.py` | **需求 1** 入口：免开 PS 定位图层、预检替换规则、原地改字渲染（可选 `fitEnclosingVectorFrame` 缩框） | 是 |
+| `typeset/scripts/plan_probe.py`、`plan_runner.py`、`compose_from_plan.jsx` | **需求 2** 入口：日文 OCR 取证、`.plan.json` 自适应缩放与 Photoshop 自动合成 | 是 |
+| `typeset/jsx/` | 共享 ExtendScript 内核（`rules_config` / `core_ps` / `typography_engine` / `bouten_engine`，全部 UTF-8 BOM） | 是 |
+| `typeset/data/` | 单一排版规则源（`rules_config.json`）、全库轻量布局配方（`layouts/s1..s6.json`）、五芒星 SVG 资产（`assets/*.svg`） | 是 |
+| `typeset/plans/` | 无字底图排版方案模板（`schema_example.plan.json`、`S3_16-*.plan.json`、`S4_07-*`） | 是 |
+| `typeset/scripts/deploy.py` | 状态查看、上下文拉取、`EPUB/` 预览部署（受 `tools/edit_safety.py` 保护）与映射门禁 | 是 |
+| `typeset/scripts/workflow.py` & `lib/` | 统一 CLI 调度、公共规则编译（`rules.py`）、流式 PSD 解析（`psd_binary.py`）、懒定位（`psd_locate.py`）与画布缩放（`plan_scale.py`） | 是 |
+| `typeset/scripts/ocr_audit.py`、`align_jp_ref.py`、`make_compare_sheets.py` | 50% 日文叠图、三栏对比图（`1.原图 | 2.改之后 | 3.改之前`）、OCR 与竖排标点像素间隙审计 | 是 |
+| `typeset/inbox/` | 无字底图临时投放目录（仅说明入 Git，图片与 PSD 全忽略） | 仅说明 |
+| `.cache/typeset/` | 运行态输出：`batch_out/`、`compare_sheets/`、`audit/`、`active_plan.jsx`、`active_patch.jsx`、`local.json` | 否（`.gitignore`） |
+
+---
+
+## 运行环境与配置
+
+基础纯 Python 规则编译、BOM 检查、`plan_scale` 与单测仅使用标准库：
+```powershell
+python typeset/scripts/workflow.py build
+python -m unittest discover -s typeset/scripts/tests -p "test_*.py" -v
+```
+
+图像配准、三栏对比图与 OCR 审计使用独立虚拟环境 `.venv-typeset/`：
+```powershell
+py -3.12 -m venv .venv-typeset
+./.venv-typeset/Scripts/python.exe -m pip install -r typeset/requirements.txt
+```
+
+外部工程源与模型路径优先级为：**环境变量 > `.cache/typeset/local.json` > 便携默认值**：
+- `INDEX_X_PSD_ROOT`（或 `local.json["psd_root"]`）：外部源 PSD 根目录，默认 `~/OneDrive/某系列/X系列/工程文件`；
+- `INDEX_X_TYPESET_ASSETS`（或 `local.json["assets_dir"]`）：外置非公开底图/模板目录，默认 `<PSD_ROOT>/_typeset_assets`；
+- `INDEX_X_NDLOCR_SRC`（或 `local.json["ndlocr_lite_src"]`）：可选本地 NDLOCR-Lite `src` 目录，未配置时 `probe` 可传入 `--engine rapidocr`。
+
+---
+
+## 常用命令速查
+
+### 1. 需求 1：台词/译名修改同步图片（不动位置）
+
+```powershell
+# 从主库正文 git diff 定位受影响的彩图与现行正文对照
+python typeset/scripts/workflow.py sync-diff --diff HEAD
+
+# 定位目标图片的可编辑文本图层（优先读源 PSD，无源 PSD 时自动回退 layouts/s*.json）
+python typeset/scripts/workflow.py locate --img S1_01-Illustrations1.jpg
+
+# 预检替换规则并生成 .cache/typeset/active_patch.jsx（涉及框内人名增减字时可追加 --fit-frame）
+python typeset/scripts/workflow.py patch --img S1_01-Illustrations1.jpg --replace "旧句" "新句"
+```
+在 Photoshop 执行：
+```javascript
+$.evalFile(File("<INDEX_X_ROOT>/typeset/patch_text.jsx"));
+return "DONE";
+```
+执行后生成三栏对比图并核验：
+```powershell
+./.venv-typeset/Scripts/python.exe typeset/scripts/workflow.py verify S1_01-Illustrations1.jpg --overlay
+```
+
+### 2. 需求 2：无字底图自动嵌字
+
+```powershell
+# 1) 提取日文原图 OCR 行框并映射到底图坐标
+./.venv-typeset/Scripts/python.exe typeset/scripts/workflow.py probe --clean typeset/inbox/S3_17-Illustrations1.jpg --vol S3_17
+
+# 2) 编写 plans/S3_17-Illustrations1.plan.json（含 ref_canvas 时会按底图尺寸自动缩放）并编译
+./.venv-typeset/Scripts/python.exe typeset/scripts/workflow.py prepare typeset/plans/S3_17-Illustrations1.plan.json
+```
+在 Photoshop 执行：
+```javascript
+$.evalFile(File("<INDEX_X_ROOT>/typeset/scripts/compose_from_plan.jsx"));
+return "DONE";
+```
+验证输出与三栏对比：
+```powershell
+./.venv-typeset/Scripts/python.exe typeset/scripts/plan_runner.py verify typeset/plans/S3_17-Illustrations1.plan.json
+```
+
+### 3. 回流 `EPUB/` 与同步映射表
+
+```powershell
+# 默认 Dry-Run 预览，确认后追加 --apply；如需同步回写外部源 PSD（自动 *.bak.psd 备份）追加 --sync-psd
+python typeset/scripts/workflow.py deploy S1_01-Illustrations1.jpg --update-mapping
+python typeset/scripts/workflow.py deploy S1_01-Illustrations1.jpg --update-mapping --apply
+python typeset/scripts/workflow.py gate --diff HEAD
+```

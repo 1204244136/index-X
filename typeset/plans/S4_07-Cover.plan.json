@@ -1,0 +1,269 @@
+{
+  "img_name": "S4_07-Cover.jpg",
+  "series": "S4",
+  "vol": "S4_07",
+  "ref_canvas": [
+    2886,
+    4096
+  ],
+  "base_image": "inbox/S4_07-Cover.png",
+  "jp_ref": "$JP_CACHE/【S4_07】とある暗部の少女共棲(7)/item/image/S4_07-cover.jpg",
+  "jp_ref_fit_canvas": true,
+  "target_dpi": 72,
+  "jpg_quality": 11,
+  "donor_clones": [
+    {
+      "psd_path": "inbox/S4_07-Cover-donor.psd",
+      "source_layer": "某暗部的少女共栖",
+      "group": "书名",
+      "target_h": 2480,
+      "anchor": "top-left",
+      "x": 75,
+      "y": 106,
+      "rasterize_before_scale": false,
+      "group_gradient": {
+        "group": "某暗部的",
+        "replace_gradient_on": "部的",
+        "angle": -90,
+        "scale": 32,
+        "offsetY": -31,
+        "blendMode": "screen",
+        "stops": [
+          {
+            "position": 0,
+            "color": [
+              1,
+              0,
+              5
+            ]
+          },
+          {
+            "position": 48,
+            "color": [
+              1,
+              0,
+              5
+            ]
+          },
+          {
+            "position": 57,
+            "color": [
+              9,
+              18,
+              55
+            ]
+          },
+          {
+            "position": 66,
+            "color": [
+              17,
+              49,
+              131
+            ]
+          },
+          {
+            "position": 100,
+            "color": [
+              17,
+              49,
+              131
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "psd_path": "inbox/S4_07-Cover-donor.psd",
+      "source_layer": "作者",
+      "group": "署名",
+      "target_h": 735,
+      "anchor": "top-left",
+      "x": 2320,
+      "y": 110,
+      "rasterize_before_scale": false
+    }
+  ],
+  "vector_shapes": [
+    {
+      "name": "卷标外圈",
+      "group": "卷数",
+      "ellipse": {
+        "cx": 329.88,
+        "cy": 2435.43,
+        "rx": 136.57,
+        "ry": 237.04,
+        "rotation": 17.93,
+        "width": 6
+      },
+      "fill_color": [
+        255,
+        252,
+        233
+      ]
+    },
+    {
+      "name": "7",
+      "group": "卷数",
+      "fill_color": [
+        255,
+        255,
+        255
+      ],
+      "points": [
+        [
+          413,
+          2228
+        ],
+        [
+          408,
+          2228
+        ],
+        [
+          384,
+          2238
+        ],
+        [
+          272,
+          2272
+        ],
+        [
+          231,
+          2282
+        ],
+        [
+          213,
+          2282
+        ],
+        [
+          210,
+          2285
+        ],
+        [
+          204,
+          2321
+        ],
+        [
+          200,
+          2331
+        ],
+        [
+          186,
+          2386
+        ],
+        [
+          189,
+          2391
+        ],
+        [
+          195,
+          2391
+        ],
+        [
+          199,
+          2388
+        ],
+        [
+          207,
+          2371
+        ],
+        [
+          216,
+          2358
+        ],
+        [
+          236,
+          2341
+        ],
+        [
+          249,
+          2335
+        ],
+        [
+          357,
+          2301
+        ],
+        [
+          360,
+          2301
+        ],
+        [
+          361,
+          2305
+        ],
+        [
+          324,
+          2390
+        ],
+        [
+          242,
+          2567
+        ],
+        [
+          198,
+          2654
+        ],
+        [
+          190,
+          2666
+        ],
+        [
+          189,
+          2672
+        ],
+        [
+          192,
+          2674
+        ],
+        [
+          204,
+          2673
+        ],
+        [
+          216,
+          2669
+        ],
+        [
+          224,
+          2664
+        ],
+        [
+          229,
+          2658
+        ],
+        [
+          277,
+          2541
+        ],
+        [
+          403,
+          2262
+        ],
+        [
+          415,
+          2231
+        ]
+      ],
+      "effects": {
+        "stroke": {
+          "color": [
+            128,
+            102,
+            0
+          ],
+          "size": 2,
+          "position": "outsetFrame"
+        },
+        "outerGlow": {
+          "color": [
+            255,
+            220,
+            93
+          ],
+          "blur": 104,
+          "choke": 27,
+          "opacity": 100
+        }
+      }
+    }
+  ]
+}

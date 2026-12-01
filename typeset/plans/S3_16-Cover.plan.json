@@ -1,0 +1,250 @@
+{
+  "img_name": "S3_16-Cover.jpg",
+  "series": "S3",
+  "vol": "S3_16",
+  "ref_canvas": [
+    2000,
+    2838
+  ],
+  "base_image": "inbox/S3_16-Cover.png",
+  "jp_ref": "$JP_CACHE/【S3_16】創約 とある魔術の禁書目録(16)/item/image/S3_16-cover.jpg",
+  "target_dpi": 72,
+  "jpg_quality": 10,
+  "pentagram_svg": "data/assets/pentagram_star_woven.svg",
+  "donor_clones": [
+    {
+      "psd_path": "inbox/S3_16-Cover-donor.psd",
+      "source_layer": "五芒星",
+      "group": "五芒星底纹",
+      "target_w": 503,
+      "anchor": "top-left",
+      "x": 249,
+      "y": 1385,
+      "rasterize_before_scale": false
+    },
+    {
+      "psd_path": "inbox/S3_16-Cover-donor.psd",
+      "source_layer": "某魔法的禁书目录",
+      "group": "书名",
+      "target_w": 592,
+      "anchor": "top-left",
+      "x": 118,
+      "y": 265,
+      "rasterize_before_scale": false
+    },
+    {
+      "psd_path": "inbox/S3_16-Cover-donor.psd",
+      "source_layer": "创约",
+      "group": "系列徽标",
+      "target_w": 174,
+      "anchor": "top-left",
+      "x": 493,
+      "y": 93,
+      "rasterize_before_scale": false
+    }
+  ],
+  "text_layers": [
+    {
+      "name": "16",
+      "group": "卷标",
+      "orientation": "horizontal",
+      "text": "16",
+      "font": "GaramondPremrPro-It",
+      "size": 450,
+      "color": [
+        232,
+        0,
+        18
+      ],
+      "effects": {
+        "stroke": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "size": 4,
+          "position": "outsetFrame"
+        },
+        "dropShadow": {
+          "color": [
+            0,
+            0,
+            0
+          ],
+          "opacity": 30,
+          "angle": 137,
+          "distance": 34,
+          "choke": 44,
+          "blur": 24
+        },
+        "outerGlow": {
+          "blur": 24,
+          "choke": 14,
+          "opacity": 100,
+          "gradient": [
+            {
+              "position": 0,
+              "color": [
+                255,
+                255,
+                255
+              ]
+            },
+            {
+              "position": 8,
+              "color": [
+                255,
+                255,
+                255
+              ]
+            },
+            {
+              "position": 17,
+              "color": [
+                255,
+                239,
+                47
+              ]
+            },
+            {
+              "position": 31,
+              "color": [
+                255,
+                238,
+                78
+              ],
+              "opacity": 94
+            },
+            {
+              "position": 49,
+              "color": [
+                255,
+                234,
+                91
+              ],
+              "opacity": 67
+            },
+            {
+              "position": 65,
+              "color": [
+                255,
+                228,
+                100
+              ],
+              "opacity": 41
+            },
+            {
+              "position": 82,
+              "color": [
+                255,
+                228,
+                100
+              ],
+              "opacity": 11
+            },
+            {
+              "position": 100,
+              "color": [
+                255,
+                228,
+                100
+              ],
+              "opacity": 0
+            }
+          ]
+        }
+      },
+      "anchor": "top-left",
+      "x": 271,
+      "y": 1456
+    },
+    {
+      "name": "镰池和马",
+      "group": "署名",
+      "orientation": "vertical",
+      "text": "镰池和马",
+      "font": "MicrosoftYaHei-Bold",
+      "size": 107,
+      "color": [
+        15,
+        11,
+        11
+      ],
+      "effects": {
+        "stroke": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "size": 4,
+          "position": "outsetFrame"
+        },
+        "outerGlow": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "blur": 18,
+          "choke": 55,
+          "opacity": 100
+        }
+      },
+      "anchor": "top-left",
+      "x": 1794,
+      "y": 124
+    },
+    {
+      "name": "插画/灰村清孝",
+      "group": "署名",
+      "orientation": "vertical",
+      "text": "插画/灰村清孝",
+      "font": "MicrosoftYaHei-Bold",
+      "size": 59,
+      "color": [
+        15,
+        11,
+        11
+      ],
+      "spans": [
+        {
+          "from": 0,
+          "to": 3,
+          "size": 48,
+          "tracking": 90
+        },
+        {
+          "from": 3,
+          "to": 7,
+          "tracking": 105
+        }
+      ],
+      "effects": {
+        "stroke": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "size": 4,
+          "position": "outsetFrame"
+        },
+        "outerGlow": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "blur": 17,
+          "choke": 55,
+          "opacity": 100
+        }
+      },
+      "anchor": "top-left",
+      "x": 1721,
+      "y": 124
+    }
+  ]
+}

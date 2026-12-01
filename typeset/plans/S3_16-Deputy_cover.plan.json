@@ -1,0 +1,172 @@
+{
+  "img_name": "S3_16-Deputy_cover.jpg",
+  "series": "S3",
+  "vol": "S3_16",
+  "ref_canvas": [
+    2886,
+    4096
+  ],
+  "base_image": "inbox/S3_16-Deputy_cover.png",
+  "jp_ref": "$JP_CACHE/【S3_16】創約 とある魔術の禁書目録(16)/item/image/S3_16-kuchie-001.jpg",
+  "target_dpi": 72,
+  "jpg_quality": 10,
+  "pentagram_svg": "data/assets/pentagram_star_woven.svg",
+  "donor_clones": [
+    {
+      "psd_path": "inbox/S3_16-Deputy_cover-donor.psd",
+      "source_layer": "字",
+      "rename": "某魔法的禁书目录",
+      "group": "书名",
+      "target_w": 1378,
+      "anchor": "top-left",
+      "x": 140,
+      "y": 263,
+      "rasterize_before_scale": false
+    },
+    {
+      "psd_path": "inbox/S3_16-Deputy_cover-donor.psd",
+      "source_layer": "创约",
+      "group": "系列徽标",
+      "target_w": 389,
+      "anchor": "top-left",
+      "x": 159,
+      "y": 135,
+      "rasterize_before_scale": false
+    },
+    {
+      "psd_path": "inbox/S3_16-Deputy_cover-donor.psd",
+      "source_layer": "五芒星",
+      "group": "卷标",
+      "target_w": 557,
+      "anchor": "top-left",
+      "x": 886,
+      "y": 887,
+      "rasterize_before_scale": false
+    },
+    {
+      "psd_path": "inbox/S3_16-Deputy_cover-donor.psd",
+      "source_layer": "INDEX",
+      "group": "读音标志",
+      "target_w": 1130,
+      "anchor": "top-left",
+      "x": 243,
+      "y": 813,
+      "rasterize_before_scale": false
+    }
+  ],
+  "text_layers": [
+    {
+      "name": "16",
+      "group": "卷标",
+      "orientation": "horizontal",
+      "text": "16",
+      "font": "GaramondPremrPro-It",
+      "size": 486,
+      "tracking": -100,
+      "color": [
+        231,
+        0,
+        14
+      ],
+      "effects": {
+        "stroke": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "size": 7,
+          "position": "outsetFrame"
+        }
+      },
+      "anchor": "top-left",
+      "x": 977,
+      "y": 997
+    },
+    {
+      "name": "镰池和马",
+      "group": "署名",
+      "orientation": "horizontal",
+      "text": "镰池和马",
+      "font": "TTMingSongJ-W9-SemiBlack",
+      "size": 144,
+      "tracking": 50,
+      "color": [
+        17,
+        13,
+        12
+      ],
+      "effects": {
+        "stroke": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "size": 6,
+          "position": "outsetFrame"
+        },
+        "outerGlow": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "blur": 26,
+          "opacity": 100
+        }
+      },
+      "anchor": "top-left",
+      "x": 207,
+      "y": 992
+    },
+    {
+      "name": "插画/灰村清孝",
+      "group": "署名",
+      "orientation": "horizontal",
+      "text": "插画/灰村清孝",
+      "font": "TTMingSongJ-W9-SemiBlack",
+      "size": 76,
+      "tracking": 100,
+      "color": [
+        17,
+        13,
+        12
+      ],
+      "spans": [
+        {
+          "from": 0,
+          "to": 3,
+          "size": 66
+        },
+        {
+          "from": 3,
+          "to": 7
+        }
+      ],
+      "effects": {
+        "stroke": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "size": 4,
+          "position": "outsetFrame"
+        },
+        "outerGlow": {
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "blur": 24,
+          "opacity": 100
+        }
+      },
+      "anchor": "top-left",
+      "x": 207,
+      "y": 1182
+    }
+  ]
+}

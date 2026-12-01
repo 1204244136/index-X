@@ -1,0 +1,115 @@
+{
+  "img_name": "S1_XX-Illustrations1.jpg",
+  "series": "S1",
+  "vol": "S1_XX",
+  "base_image": "inbox/S1_XX-Illustrations1.jpg",
+  "jp_ref": "",
+  "target_dpi": 72,
+  "root_group": "嵌字",
+  "donor_clones": [
+    {
+      "psd_path": "$PSD_ROOT/【S1_18】某魔法的禁书目录 SS2/S1_18-Deputy_cover.psd",
+      "source_layer": "某魔法的禁书目录",
+      "group": "Logo",
+      "target_w": 400,
+      "anchor": "center",
+      "x": 560,
+      "y": 240,
+      "rasterize_before_scale": true
+    }
+  ],
+  "text_layers": [
+    {
+      "name": "对话1",
+      "group": "角色1",
+      "orientation": "vertical",
+      "text": "「我的『未元物质（Dark Matter）』并不适用于一般常识。」",
+      "font": "TTMingSongJ-W9-SemiBlack",
+      "size": 24,
+      "tracking": -15,
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "auto_gloss": true,
+      "gloss_size": 16,
+      "gloss_tracking": 0,
+      "paren_tsume": 0.78,
+      "open_trk": 10,
+      "close_trk": -70,
+      "vertical_smart_latin": true,
+      "anchor": "top-left",
+      "x": 140,
+      "y": 820
+    },
+    {
+      "name": "名称",
+      "group": "角色1",
+      "orientation": "vertical",
+      "text": "「SCHOOL」的首领——垣根帝督",
+      "spans": [
+        {
+          "from": 0,
+          "to": 12,
+          "font": "SourceHanSansCN-Regular",
+          "size": 20,
+          "tracking": 45,
+          "baselineDir": "rotated"
+        },
+        {
+          "from": 12,
+          "to": 13,
+          "font": "SourceHanSansCN-Regular",
+          "size": 20,
+          "tracking": -10,
+          "baselineDir": "rotated"
+        },
+        {
+          "from": 13,
+          "to": 14,
+          "font": "SourceHanSansCN-Regular",
+          "size": 20,
+          "tracking": 45,
+          "baselineDir": "rotated"
+        },
+        {
+          "from": 14,
+          "to": 19,
+          "font": "TTMingSongJ-W9-SemiBlack",
+          "size": 20,
+          "tracking": 45,
+          "baselineDir": "rotated"
+        }
+      ],
+      "anchor": "top-left",
+      "x": 96,
+      "y": 846
+    }
+  ],
+  "vector_frames": [
+    {
+      "name": "竖排",
+      "bind_text_layer": "名称",
+      "pad_x": 5,
+      "pad_y": 10,
+      "min_w": 30,
+      "fill_color": [
+        255,
+        255,
+        255
+      ],
+      "stroke_color": [
+        0,
+        0,
+        0
+      ],
+      "stroke_width": 2,
+      "opacity": 100
+    }
+  ],
+  "ref_canvas": [
+    1120,
+    1600
+  ]
+}
