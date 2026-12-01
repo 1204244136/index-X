@@ -486,5 +486,25 @@
         "reason": "恩底弥翁副封面主副标题是书名徽标，保留源字距并对齐日版徽标比例"
       }
     }
+  },
+  "jpg_export": {
+    "encoder": "jpegli",
+    "mode": "ssimulacra2",
+    "target_ssimulacra2": 80.0,
+    "distance": 1.8,
+    "min_distance": 0.25,
+    "max_distance": 5.0,
+    "search_steps": 7,
+    "ssim2_tolerance": 0.35,
+    "mozjpeg_quality": 88,
+    "min_quality": 60,
+    "max_quality": 98,
+    "subsampling": "444",
+    "progressive": true,
+    "optimize": true,
+    "adaptive": true,
+    "preserve_icc": true,
+    "strip_metadata": true,
+    "legacy_ps_quality": 10
   }
 }

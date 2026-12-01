@@ -1116,3 +1116,53 @@ function fitEnclosingVectorFrame(doc, textLayer, frameLayer, origTextBox, origFr
     safeTranslate(textLayer, newFB.cx - curT.cx, newFB.cy - curT.cy);
     return newFB;
 }
+
+// Export flattened 8-bit lossless ZIP TIFF (RGB or Grayscale) with embedded ICC profile
+// so Photoshop preserves Grayscale Dot Gain / sRGB profiles that PNGSaveOptions strips.
+function exportFlatLosslessTiff(doc, outFile, targetW, targetH) {
+    if (!outFile.parent.exists) outFile.parent.create();
+    var flatDoc = doc.duplicate("__lossless_tif__", true);
+    try {
+        flatDoc.flatten();
+        if (targetW && targetH) {
+            flatDoc.resizeImage(UnitValue(targetW, "px"), UnitValue(targetH, "px"), null, ResampleMethod.BICUBICSHARPER);
+        }
+        if (flatDoc.mode === DocumentMode.CMYK) {
+            flatDoc.changeMode(ChangeMode.RGB);
+        }
+        if (flatDoc.bitsPerChannel !== BitsPerChannelType.EIGHT) {
+            flatDoc.bitsPerChannel = BitsPerChannelType.EIGHT;
+        }
+        var tiffOpts = new TiffSaveOptions();
+        tiffOpts.imageCompression = TIFFEncoding.TIFFZIP;
+        tiffOpts.layers = false;
+        tiffOpts.embedColorProfile = true;
+        flatDoc.saveAs(outFile, tiffOpts, true, Extension.LOWERCASE);
+    } finally {
+        flatDoc.close(SaveOptions.DONOTSAVECHANGES);
+    }
+}
+
+// Backward-compatible wrapper alias
+function exportFlatLosslessPng(doc, outFile, targetW, targetH) {
+    return exportFlatLosslessTiff(doc, outFile, targetW, targetH);
+}
+
+// Legacy Photoshop JPEG export path (only used when --legacy-ps-jpg is explicitly requested).
+function exportFlatLegacyJpg(doc, outJpgFile, quality, targetW, targetH) {
+    if (!outJpgFile.parent.exists) outJpgFile.parent.create();
+    var jpgDoc = doc.duplicate("__legacy_jpg__", true);
+    try {
+        jpgDoc.flatten();
+        if (targetW && targetH) {
+            jpgDoc.resizeImage(UnitValue(targetW, "px"), UnitValue(targetH, "px"), null, ResampleMethod.BICUBICSHARPER);
+        }
+        var jpgOpts = new JPEGSaveOptions();
+        jpgOpts.quality = quality || 10;
+        jpgOpts.embedColorProfile = true;
+        jpgOpts.formatOptions = FormatOptions.STANDARDBASELINE;
+        jpgDoc.saveAs(outJpgFile, jpgOpts, true, Extension.LOWERCASE);
+    } finally {
+        jpgDoc.close(SaveOptions.DONOTSAVECHANGES);
+    }
+}

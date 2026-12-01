@@ -738,25 +738,21 @@ function main() {
         psdOpts.embedColorProfile = true;
         doc.saveAs(psdFile, psdOpts, true, Extension.LOWERCASE);
 
-        var jpgDoc = doc.duplicate("__compose_jpg__", true);
-        try {
-            jpgDoc.flatten();
-            if (COMPOSE_PLAN.target_w && COMPOSE_PLAN.target_h) {
-                jpgDoc.resizeImage(UnitValue(COMPOSE_PLAN.target_w, "px"), UnitValue(COMPOSE_PLAN.target_h, "px"), null, ResampleMethod.BICUBICSHARPER);
-            }
-            var jpgFile = File(COMPOSE_PLAN.out_jpg);
-            if (!jpgFile.parent.exists) jpgFile.parent.create();
-            var jpgOpts = new JPEGSaveOptions();
-            jpgOpts.quality = COMPOSE_PLAN.jpg_quality || 8;
-            jpgOpts.embedColorProfile = true;
-            jpgOpts.formatOptions = FormatOptions.STANDARDBASELINE;
-            jpgDoc.saveAs(jpgFile, jpgOpts, true, Extension.LOWERCASE);
-        } finally {
-            jpgDoc.close(SaveOptions.DONOTSAVECHANGES);
-        }
-
+        var exportMode = COMPOSE_PLAN.export_mode || "psd_composite";
+        var tw = COMPOSE_PLAN.target_w || null;
+        var th = COMPOSE_PLAN.target_h || null;
         reportLines.push("SAVED_PSD: " + COMPOSE_PLAN.out_psd);
-        reportLines.push("SAVED_JPG: " + COMPOSE_PLAN.out_jpg);
+        if (exportMode === "ps_jpg") {
+            exportFlatLegacyJpg(doc, File(COMPOSE_PLAN.out_jpg), COMPOSE_PLAN.jpg_quality || 10, tw, th);
+            reportLines.push("SAVED_JPG: " + COMPOSE_PLAN.out_jpg);
+        } else if (exportMode === "lossless_tiff" || exportMode === "lossless_png") {
+            var losslessPath = COMPOSE_PLAN.out_lossless || COMPOSE_PLAN.out_png;
+            if (!losslessPath) {
+                throw new Error("lossless_tiff 模式缺少 COMPOSE_PLAN.out_lossless");
+            }
+            exportFlatLosslessTiff(doc, File(losslessPath), tw, th);
+            reportLines.push("SAVED_LOSSLESS: " + losslessPath);
+        }
         if (COMPOSE_PLAN.render_report) {
             var rf = File(COMPOSE_PLAN.render_report);
             if (!rf.parent.exists) rf.parent.create();

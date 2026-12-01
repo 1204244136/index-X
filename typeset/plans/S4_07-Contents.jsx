@@ -90,16 +90,13 @@ var OUT_ROOT = Folder(cacheDir.fsName + "/batch_out");
         psdOpts.embedColorProfile = true;
         doc.saveAs(File(outSeriesDir.fsName + "/S4_07-Contents.psd"), psdOpts, true, Extension.LOWERCASE);
 
-        var jpgDoc = doc.duplicate("S4_07-Contents_jpg", true);
-        try {
-            jpgDoc.flatten();
-            var jpgOpts = new JPEGSaveOptions();
-            jpgOpts.quality = 10;
-            jpgOpts.embedColorProfile = true;
-            jpgOpts.formatOptions = FormatOptions.STANDARDBASELINE;
-            jpgDoc.saveAs(File(outSeriesDir.fsName + "/S4_07-Contents.jpg"), jpgOpts, true, Extension.LOWERCASE);
-        } finally {
-            jpgDoc.close(SaveOptions.DONOTSAVECHANGES);
+        var exportMode = (typeof S4_07_EXPORT_MODE !== "undefined" && S4_07_EXPORT_MODE) ? S4_07_EXPORT_MODE : "psd_composite";
+        if (exportMode === "ps_jpg") {
+            exportFlatLegacyJpg(doc, File(outSeriesDir.fsName + "/S4_07-Contents.jpg"), 10, null, null);
+        } else if (exportMode === "lossless_tiff" || exportMode === "lossless_png") {
+            var stagingDir = Folder(cacheDir.fsName + "/staging_lossless/S4");
+            if (!stagingDir.exists) stagingDir.create();
+            exportFlatLosslessTiff(doc, File(stagingDir.fsName + "/S4_07-Contents.tif"), null, null);
         }
 
         var rptDir = Folder(cacheDir.fsName + "/render_reports");

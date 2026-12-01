@@ -148,6 +148,7 @@ TTMING_MISSING_CHARS: set[str] = set(
 
 STANDALONE_HIDE_MAP: dict[str, str] = dict(_CFG["standalone_hide_map"])
 FONT_SIZE_STANDARDS: dict[str, Any] = dict(_CFG.get("font_size_standards", {}))
+JPG_EXPORT_DEFAULTS: dict[str, Any] = dict(_CFG.get("jpg_export", {}))
 
 _S3_ILLUSTRATION_DISPLAY_TEXT = {
     "S3_07-Illustrations1.jpg": {

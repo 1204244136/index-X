@@ -45,7 +45,11 @@ description: 无字底图自动嵌字工作流（无字底图 + EPUB/交稿文�
    $.evalFile(File("<INDEX_X_ROOT>/typeset/scripts/compose_from_plan.jsx"));
    return "DONE";
    ```
-   产物自动输出至 `.cache/typeset/batch_out/<Series>/` 与 `.cache/typeset/render_reports/`。
+   分层 PSD 写入 `.cache/typeset/batch_out/<Series>/`（含 `target_w`/`target_h` 缩放的方案另写无损 ZIP TIFF 至 `.cache/typeset/staging_lossless/<Series>/`）。
+3. 使用开源编码器直读 PSD 复合图（或缩放无损图）一步直出最终 JPG：
+   ```powershell
+   ./.venv-typeset/Scripts/python.exe typeset/scripts/workflow.py encode <IMG>
+   ```
 
 ---
 

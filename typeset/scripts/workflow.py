@@ -17,6 +17,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from config import AUDIT_DIR, CMP_DIR, EPUB_DIR, INDEX_X_ROOT, LAYOUTS_DIR, OUT_ROOT, TYPESET_ROOT  # noqa: E402
+from lib.jpg_compress import find_stale_staging_png  # noqa: E402
 from lib.rules import compile_rules_jsx, verify_jsx_boms  # noqa: E402
 
 
@@ -126,6 +127,17 @@ def cmd_verify(args: argparse.Namespace) -> int:
         return 1
 
     all_rendered = {p.name: p for p in OUT_ROOT.rglob("*.jpg") if "_stamps" not in p.parts} if OUT_ROOT.is_dir() else {}
+    stale_imgs = [
+        nm for nm in targets
+        if find_stale_staging_png(nm, all_rendered.get(nm)) is not None
+    ]
+    if stale_imgs:
+        print(
+            f"ERROR: 检测到 {len(stale_imgs)} 张图片已有更新的无损中间图但尚未编码最终 JPG：{stale_imgs[:10]}\n"
+            f"请先运行：`./.venv-typeset/Scripts/python.exe typeset/scripts/workflow.py encode {' '.join(stale_imgs[:5])}`",
+            file=sys.stderr,
+        )
+        return 2
     epub_index: dict[str, Path] = {}
     if EPUB_DIR.is_dir():
         for p in EPUB_DIR.rglob("*.jpg"):
@@ -237,6 +249,9 @@ def _delegate(script_name: str, extra: list[str]) -> int:
 
 _PASSTHROUGH_TARGETS: dict[str, tuple[str, list[str], str]] = {
     "export-layouts": ("export_layouts.py", [], "Export lightweight per-series layout recipes to typeset/data/layouts/"),
+    "check-env": ("compress_jpg.py", ["check-env"], "Probe optional JPEG compressor & SSIMULACRA2 availability"),
+    "encode": ("compress_jpg.py", ["encode"], "Encode PSD composite / lossless staging directly to optimized JPG"),
+    "benchmark": ("compress_jpg.py", ["benchmark"], "Compare batch_out/ new-pipeline JPGs against EPUB/"),
     "locate": ("patch_text.py", ["locate"], "Locate PSD text layers for Requirement 1"),
     "patch": ("patch_text.py", ["prepare"], "Prepare Requirement 1 in-place text patch payload"),
     "sync-diff": ("patch_text.py", ["sync-from-diff"], "Inspect main repo diff for impacted illustrations"),

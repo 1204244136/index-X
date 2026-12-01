@@ -140,20 +140,24 @@ function _runTextPatch() {
         var outPsdFile = File(TEXT_PATCH.out_psd);
         var outJpgFile = File(TEXT_PATCH.out_jpg);
         _ensureDir(outPsdFile.parent);
-        _ensureDir(outJpgFile.parent);
 
         var psdOpts = new PhotoshopSaveOptions();
         psdOpts.layers = true;
         psdOpts.embedColorProfile = true;
         doc.saveAs(outPsdFile, psdOpts, true);
 
-        var jpgDoc = doc.duplicate(TEXT_PATCH.out_stem + "_jpg", true);
-        try {
-            var jpgOpts = new JPEGSaveOptions();
-            jpgOpts.quality = 10;
-            jpgDoc.saveAs(outJpgFile, jpgOpts, true);
-        } finally {
-            jpgDoc.close(SaveOptions.DONOTSAVECHANGES);
+        var exportMode = TEXT_PATCH.export_mode || "psd_composite";
+        var savedOutLine = "SAVED_PSD: " + TEXT_PATCH.out_psd;
+        if (exportMode === "ps_jpg") {
+            exportFlatLegacyJpg(doc, outJpgFile, TEXT_PATCH.jpg_quality || 10, null, null);
+            savedOutLine = "SAVED_JPG: " + TEXT_PATCH.out_jpg;
+        } else if (exportMode === "lossless_tiff" || exportMode === "lossless_png") {
+            var losslessPath = TEXT_PATCH.out_lossless || TEXT_PATCH.out_png;
+            if (!losslessPath) {
+                throw new Error("lossless_tiff 模式缺少 TEXT_PATCH.out_lossless");
+            }
+            exportFlatLosslessTiff(doc, File(losslessPath), null, null);
+            savedOutLine = "SAVED_LOSSLESS: " + losslessPath;
         }
 
         if (TEXT_PATCH.report_path) {
@@ -161,7 +165,8 @@ function _runTextPatch() {
             _ensureDir(rf.parent);
             rf.encoding = "UTF-8";
             if (rf.open("w")) {
-                rf.writeln("IMG: " + TEXT_PATCH.img_name + " edits=" + appliedEdits);
+                rf.writeln("IMG: " + TEXT_PATCH.img_name + " edits=" + appliedEdits + " mode=" + exportMode);
+                rf.writeln(savedOutLine);
                 rf.writeln(reportLines.join("\n"));
                 rf.close();
             }

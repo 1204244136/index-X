@@ -22,11 +22,12 @@ from config import (  # noqa: E402
     OUT_ROOT,
     PSD_ROOT,
     RENDER_REPORTS_DIR,
+    STAGING_LOSSLESS_DIR,
     TYPESET_ROOT,
 )
 from lib.psd_binary import parse_psd_detailed  # noqa: E402
 from lib.psd_locate import resolve_psd  # noqa: E402
-from lib.rules import UTF8_BOM  # noqa: E402
+from lib.rules import JPG_EXPORT_DEFAULTS, UTF8_BOM  # noqa: E402
 
 
 def _configure_stdio() -> None:
@@ -249,8 +250,11 @@ def cmd_prepare(args: argparse.Namespace) -> int:
             return 2
 
     out_psd = (OUT_ROOT / series / f"{stem}.psd").as_posix()
+    out_lossless = (STAGING_LOSSLESS_DIR / series / f"{stem}.tif").as_posix()
     out_jpg = (OUT_ROOT / series / img_name).as_posix()
     report_path = (RENDER_REPORTS_DIR / f"{stem}.patch_report.txt").as_posix()
+    export_mode = "ps_jpg" if args.legacy_ps_jpg else "psd_composite"
+    ps_quality = int(args.ps_quality if args.ps_quality is not None else JPG_EXPORT_DEFAULTS.get("legacy_ps_quality", 10))
 
     payload = {
         "img_name": img_name,
@@ -258,7 +262,10 @@ def cmd_prepare(args: argparse.Namespace) -> int:
         "series": series,
         "psd_path": psd_path.as_posix(),
         "out_psd": out_psd,
+        "out_lossless": out_lossless,
         "out_jpg": out_jpg,
+        "export_mode": export_mode,
+        "jpg_quality": ps_quality,
         "report_path": report_path,
         "fit_frame": bool(args.fit_frame),
         "pad_x": args.pad_x,
@@ -274,10 +281,14 @@ def cmd_prepare(args: argparse.Namespace) -> int:
     print(f"Prepared patch : {ACTIVE_PATCH_JSX}")
     print(f"  source psd   : {psd_path}")
     print(f"  edits count  : {len(edits)}")
+    print(f"  export_mode  : {export_mode}")
     print(f"  out_psd      : {out_psd}")
     print(f"  out_jpg      : {out_jpg}")
-    print("\nRun via Photoshop ExtendScript:")
+    print("\n1) Run via Photoshop ExtendScript:")
     print(f'$.evalFile(File("{patch_jsx}"));\nreturn "DONE";')
+    if export_mode != "ps_jpg":
+        print("\n2) Then encode final JPG directly from saved PSD composite:")
+        print(f"./.venv-typeset/Scripts/python.exe typeset/scripts/workflow.py encode {img_name}")
     return 0
 
 
@@ -324,6 +335,8 @@ def build_parser() -> argparse.ArgumentParser:
     pp.add_argument("--fit-frame", action="store_true", help="Resize enclosing SOLIDFILL vector frame after edit")
     pp.add_argument("--pad-x", type=float, default=None, help="Optional horizontal symmetric frame padding (px)")
     pp.add_argument("--pad-y", type=float, default=None, help="Optional vertical symmetric frame padding (px)")
+    pp.add_argument("--legacy-ps-jpg", action="store_true", help="Export JPG directly via Photoshop JPEGSaveOptions instead of lossless PNG")
+    pp.add_argument("--ps-quality", type=int, default=None, help="Photoshop JPEG quality (0-12) when --legacy-ps-jpg is set")
 
     ps = sub.add_parser("sync-from-diff", help="Inspect main repo diff via check_illustration_mapping.py --diff")
     ps.add_argument("--diff", default="HEAD", help="Git ref to diff against (default: HEAD)")

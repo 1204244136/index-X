@@ -35,7 +35,11 @@ description: 台词或译名修改后的彩插原地同步工作流（EPUB 正�
    $.evalFile(File("<INDEX_X_ROOT>/typeset/patch_text.jsx"));
    return "DONE";
    ```
-   产物输出至 `.cache/typeset/batch_out/<Series>/`（不改写源 PSD）。
+   分层 PSD 写入 `.cache/typeset/batch_out/<Series>/`（不改写源 PSD，无需在 Photoshop 额外导图）。
+3. 使用开源编码器直读刚保存的分层 PSD 复合图一步直出最终 JPG（默认 `jpegli` 4:4:4 + `SSIMULACRA2` 控质；缺失依赖时明确报错，不静默降级）：
+   ```powershell
+   ./.venv-typeset/Scripts/python.exe typeset/scripts/workflow.py encode <IMG_NAME>
+   ```
 
 ---
 

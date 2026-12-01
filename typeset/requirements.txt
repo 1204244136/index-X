@@ -6,3 +6,4 @@ PyYAML>=6.0
 onnxruntime>=1.18
 rapidocr-onnxruntime>=1.3
 scipy>=1.12
+imagecodecs>=2026.1

@@ -20,10 +20,11 @@
 | `typeset/data/` | 单一排版规则源（`rules_config.json`）、全库轻量布局配方（`layouts/s1..s6.json`）、五芒星 SVG 资产（`assets/*.svg`） | 是 |
 | `typeset/plans/` | 无字底图排版方案模板（`schema_example.plan.json`、`S3_16-*.plan.json`、`S4_07-*`） | 是 |
 | `typeset/scripts/deploy.py` | 状态查看、上下文拉取、`EPUB/` 预览部署（受 `tools/edit_safety.py` 保护）与映射门禁 | 是 |
-| `typeset/scripts/workflow.py` & `lib/` | 统一 CLI 调度、公共规则编译（`rules.py`）、流式 PSD 解析（`psd_binary.py`）、懒定位（`psd_locate.py`）与画布缩放（`plan_scale.py`） | 是 |
+| `typeset/scripts/workflow.py` & `lib/` | 统一 CLI 调度、公共规则编译（`rules.py`）、流式 PSD 解析（`psd_binary.py`）、懒定位（`psd_locate.py`）、画布缩放（`plan_scale.py`）与开源 JPG 编码（`jpg_compress.py`） | 是 |
+| `typeset/scripts/compress_jpg.py` | 原生直读 PSD 第 5 段复合图（或无损中间图）并经开源 `jpegli`/`mozjpeg`（按 `SSIMULACRA2` 阈值控质）直出最终 JPG、环境探测与体积对比 | 是 |
 | `typeset/scripts/ocr_audit.py`、`align_jp_ref.py`、`make_compare_sheets.py` | 50% 日文叠图、三栏对比图（`1.原图 | 2.改之后 | 3.改之前`）、OCR 与竖排标点像素间隙审计 | 是 |
 | `typeset/inbox/` | 无字底图临时投放目录（仅说明入 Git，图片与 PSD 全忽略） | 仅说明 |
-| `.cache/typeset/` | 运行态输出：`batch_out/`、`compare_sheets/`、`audit/`、`active_plan.jsx`、`active_patch.jsx`、`local.json` | 否（`.gitignore`） |
+| `.cache/typeset/` | 运行态输出：`batch_out/`、`compare_sheets/`、`audit/`、`bin/`、`staging_lossless/`（可选缩放中间图）、`active_plan.jsx`、`active_patch.jsx`、`local.json` | 否（`.gitignore`） |
 
 ---
 
@@ -35,16 +36,18 @@ python typeset/scripts/workflow.py build
 python -m unittest discover -s typeset/scripts/tests -p "test_*.py" -v
 ```
 
-图像配准、三栏对比图与 OCR 审计使用独立虚拟环境 `.venv-typeset/`：
+图像配准、三栏对比图、OCR 审计与开源 JPEG 编码（`imagecodecs` 内置 `jpegli`/`mozjpeg`）使用独立虚拟环境 `.venv-typeset/`：
 ```powershell
 py -3.12 -m venv .venv-typeset
 ./.venv-typeset/Scripts/python.exe -m pip install -r typeset/requirements.txt
+./.venv-typeset/Scripts/python.exe typeset/scripts/workflow.py check-env
 ```
 
-外部工程源与模型路径优先级为：**环境变量 > `.cache/typeset/local.json` > 便携默认值**：
+外部工程源、二进制与模型路径优先级为：**环境变量 > `.cache/typeset/local.json` > 便携默认值**：
 - `INDEX_X_PSD_ROOT`（或 `local.json["psd_root"]`）：外部源 PSD 根目录，默认 `~/OneDrive/某系列/X系列/工程文件`；
 - `INDEX_X_TYPESET_ASSETS`（或 `local.json["assets_dir"]`）：外置非公开底图/模板目录，默认 `<PSD_ROOT>/_typeset_assets`；
-- `INDEX_X_NDLOCR_SRC`（或 `local.json["ndlocr_lite_src"]`）：可选本地 NDLOCR-Lite `src` 目录，未配置时 `probe` 可传入 `--engine rapidocr`。
+- `INDEX_X_NDLOCR_SRC`（或 `local.json["ndlocr_lite_src"]`）：可选本地 NDLOCR-Lite `src` 目录，未配置时 `probe` 可传入 `--engine rapidocr`；
+- `INDEX_X_SSIMULACRA2_BIN`（或 `local.json["ssimulacra2_bin"]`）：`ssimulacra2` 感知质量评估二进制路径，默认 `.cache/typeset/bin/ssimulacra2.exe`（可从 `libjxl` 官方 Release 提取；未安装时可显式传入 `--mode distance --distance 1.0` 或 `--legacy-ps-jpg`，脚本绝不静默降级）。
 
 ---
 
@@ -59,7 +62,7 @@ python typeset/scripts/workflow.py sync-diff --diff HEAD
 # 定位目标图片的可编辑文本图层（优先读源 PSD，无源 PSD 时自动回退 layouts/s*.json）
 python typeset/scripts/workflow.py locate --img S1_01-Illustrations1.jpg
 
-# 预检替换规则并生成 .cache/typeset/active_patch.jsx（涉及框内人名增减字时可追加 --fit-frame）
+# 预检替换规则并生成 .cache/typeset/active_patch.jsx（涉及框内人名增减字时可追加 --fit-frame；默认只保存分层 PSD 后由开源编码器直读复合图出 JPG，如需旧版 PS 直出可追加 --legacy-ps-jpg）
 python typeset/scripts/workflow.py patch --img S1_01-Illustrations1.jpg --replace "旧句" "新句"
 ```
 在 Photoshop 执行：
@@ -67,8 +70,9 @@ python typeset/scripts/workflow.py patch --img S1_01-Illustrations1.jpg --replac
 $.evalFile(File("<INDEX_X_ROOT>/typeset/patch_text.jsx"));
 return "DONE";
 ```
-执行后生成三栏对比图并核验：
+使用开源编码器直读 PSD 复合图一步直出最终 JPG（也可对外部源 PSD 直接运行 `encode --from-psd`；`verify`/`deploy` 会阻断尚未重新编码的陈旧成品）：
 ```powershell
+./.venv-typeset/Scripts/python.exe typeset/scripts/workflow.py encode S1_01-Illustrations1.jpg
 ./.venv-typeset/Scripts/python.exe typeset/scripts/workflow.py verify S1_01-Illustrations1.jpg --overlay
 ```
 
@@ -86,8 +90,9 @@ return "DONE";
 $.evalFile(File("<INDEX_X_ROOT>/typeset/scripts/compose_from_plan.jsx"));
 return "DONE";
 ```
-验证输出与三栏对比：
+编码最终 JPG 并验证输出与三栏对比：
 ```powershell
+./.venv-typeset/Scripts/python.exe typeset/scripts/workflow.py encode S3_17-Illustrations1.jpg
 ./.venv-typeset/Scripts/python.exe typeset/scripts/plan_runner.py verify typeset/plans/S3_17-Illustrations1.plan.json
 ```
 

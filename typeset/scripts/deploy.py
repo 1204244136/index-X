@@ -27,6 +27,7 @@ from config import (  # noqa: E402
     OUT_ROOT,
     PSD_ROOT,
 )
+from lib.jpg_compress import find_stale_staging_png  # noqa: E402
 from lib.psd_locate import PSD_OVERRIDE, resolve_onedrive_psd, resolve_psd  # noqa: E402
 
 if str(INDEX_X_TOOLS) not in sys.path:
@@ -524,6 +525,14 @@ def cmd_deploy(args: argparse.Namespace) -> int:
 
     for img_name in args.images:
         src_jpg = find_rendered_jpg(img_name)
+        stale_png = find_stale_staging_png(img_name, src_jpg)
+        if stale_png is not None:
+            print(
+                f"ERROR: 检测到 {img_name} 已有更新的无损中间图但尚未编码最终 JPG：{stale_png}\n"
+                f"请先运行：`./.venv-typeset/Scripts/python.exe typeset/scripts/workflow.py encode {img_name}`",
+                file=sys.stderr,
+            )
+            return 2
         if not src_jpg:
             print(f"ERROR: 未在 {OUT_ROOT} 找到已渲染 JPG：{img_name}", file=sys.stderr)
             return 2

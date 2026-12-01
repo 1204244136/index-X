@@ -28,6 +28,9 @@ INDEX_X_CONTENT_MAINT = INDEX_X_ROOT / "docs" / "agents" / "content-maintenance.
 # All runtime outputs & caches live under the main repo's gitignored .cache/typeset/
 CACHE_ROOT = INDEX_X_ROOT / ".cache" / "typeset"
 OUT_ROOT = CACHE_ROOT / "batch_out"
+STAGING_LOSSLESS_DIR = CACHE_ROOT / "staging_lossless"
+STAGING_PNG_DIR = STAGING_LOSSLESS_DIR
+BIN_DIR = CACHE_ROOT / "bin"
 CMP_DIR = CACHE_ROOT / "compare_sheets"
 AUDIT_DIR = CACHE_ROOT / "audit"
 SOURCE_PREVIEW_DIR = AUDIT_DIR / "source_previews"
@@ -78,6 +81,59 @@ NDLOCR_LITE_SRC: Path | None = _resolve_path(
     "ndlocr_lite_src",
     None,
 )
+
+_EXE_SUFFIX = ".exe" if os.name == "nt" else ""
+
+
+def resolve_tool_bin(
+    env_key: str,
+    cfg_key: str,
+    default_path: Path,
+    *,
+    local_cfg_path: Path | None = None,
+) -> Path:
+    """Resolve an external binary path by env var > local.json > default."""
+    env_val = os.environ.get(env_key, "").strip()
+    if env_val:
+        return Path(env_val).expanduser()
+    cfg = _LOCAL_CFG
+    if local_cfg_path is not None:
+        if local_cfg_path.is_file():
+            try:
+                raw = json.loads(local_cfg_path.read_text(encoding="utf-8"))
+                cfg = raw if isinstance(raw, dict) else {}
+            except Exception:
+                cfg = {}
+        else:
+            cfg = {}
+    cfg_val = str(cfg.get(cfg_key) or "").strip()
+    if cfg_val:
+        return Path(cfg_val).expanduser()
+    return default_path
+
+
+def get_ssimulacra2_bin(*, local_cfg_path: Path | None = None) -> Path:
+    """Resolve the SSIMULACRA2 executable path dynamically."""
+    return resolve_tool_bin(
+        "INDEX_X_SSIMULACRA2_BIN",
+        "ssimulacra2_bin",
+        BIN_DIR / f"ssimulacra2{_EXE_SUFFIX}",
+        local_cfg_path=local_cfg_path,
+    )
+
+
+def get_cjpegli_bin(*, local_cfg_path: Path | None = None) -> Path:
+    """Resolve the optional cjpegli executable path dynamically."""
+    return resolve_tool_bin(
+        "INDEX_X_CJPEGLI_BIN",
+        "cjpegli_bin",
+        BIN_DIR / f"cjpegli{_EXE_SUFFIX}",
+        local_cfg_path=local_cfg_path,
+    )
+
+
+SSIMULACRA2_BIN: Path = get_ssimulacra2_bin()
+CJPEGLI_BIN: Path = get_cjpegli_bin()
 
 SRC_PSD_DIR = CACHE_ROOT / "src_psds"
 

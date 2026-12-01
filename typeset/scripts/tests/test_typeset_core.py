@@ -133,6 +133,9 @@ class TypesetCoreTests(unittest.TestCase):
             (["probe", "--clean", "x.jpg", "--vol", "S3_16"], "plan_runner.py", ["probe", "--clean", "x.jpg", "--vol", "S3_16"]),
             (["context", "--vol", "S3_16", "--json"], "deploy.py", ["context", "--vol", "S3_16", "--json"]),
             (["gate", "--diff", "HEAD"], "deploy.py", ["gate", "--diff", "HEAD"]),
+            (["check-env", "--json"], "compress_jpg.py", ["check-env", "--json"]),
+            (["encode", "S1_01-Illustrations1.jpg"], "compress_jpg.py", ["encode", "S1_01-Illustrations1.jpg"]),
+            (["benchmark", "--vol", "S1_01"], "compress_jpg.py", ["benchmark", "--vol", "S1_01"]),
         ]
         for argv, expected_script, expected_args in cases:
             with self.subTest(argv=argv), mock.patch.object(workflow, "_delegate", return_value=0) as mocked:
