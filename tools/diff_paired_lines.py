@@ -37,7 +37,6 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import html
-import re
 import sys
 from pathlib import Path
 from typing import NamedTuple
@@ -56,155 +55,11 @@ from alignment_rules import (
     TEXTUAL_IMAGE_HEADERS,
     pairing_header_of,
 )
-from epub_ids import book_id, japanese_book_id
-
-try:
-    from xhtml_text import visible_text_of
-except ImportError:  # 以包方式导入时 tools/ 不在 sys.path
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from xhtml_text import visible_text_of
-
-from epub_ids import is_packaging_header
+from epub_ids import book_id, is_packaging_header, japanese_book_id
+from line_similarity import L1_MATCH_THRESHOLD, LineInfo, compute_similarity, parse_line
 from xhtml_structure import books_by_id
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-
-# ---------------------------------------------------------------------------
-# 文本与标签解析
-# ---------------------------------------------------------------------------
-
-KANJI_CHAR_RE = re.compile(r"[\u4e00-\u9fff0-9A-Za-z]")
-
-# 比较可见文本前必须先整段剥离 <rt> 注音。日文侧把读音放进 <rt>
-# （`<ruby>水<rt>みず</rt></ruby>`），中文侧放拼音或英文，两侧注音内容本就不同源；
-# 不剥离会把注音字数算进长度，把 `水瓶座`(3 字) 与 `水みず瓶がめ座ざ`(9 字) 判成
-# 长度比越界。规则唯一实现在 `xhtml_text.visible_text_of`，与
-# check_semantic_alignment 共用同一份实现。
-
-# 固定行模板的 L1-L3（XML 声明 / DOCTYPE / html+head+body 头部行）不是正文行。
-# 两侧 <title> 内容本就不同（日文填书名、中文留空），不排除会让每个文件的 L3
-# 恒被判成漂移。按内容形态识别而非按行号，序列比对回退时同样成立。
-TEMPLATE_XML_RE = re.compile(r"^\s*<\?xml\b", re.I)
-TEMPLATE_DOCTYPE_RE = re.compile(r"^\s*<!DOCTYPE\b", re.I)
-TEMPLATE_HTML_RE = re.compile(r"<html\b", re.I)
-
-class LineInfo(NamedTuple):
-    raw: str
-    text: str
-    char_set: set[str]
-    length: int
-    is_img: bool
-    is_h1: bool
-    is_h2: bool
-    is_br: bool
-    is_dialogue: bool
-    is_template: bool
-
-def parse_line(raw_line: str) -> LineInfo:
-    stripped = raw_line.strip()
-    # 内嵌字形（gaiji / height-2em）是**行内**语义标签，不是图片行。仓库契约与
-    # check_alignment.img_lines 都把这两类排除在「图片行」之外；若在此计入，
-    # 中日两侧任何一处字形还原方式不同（如日文用 <img class="gaiji">、中文直接
-    # 写字符）都会被误报成图片槽位错位。实测这类假阳性占结构冲突的绝大多数。
-    lowered = stripped.lower()
-    is_inline_glyph = "gaiji" in lowered or "height-2em" in lowered
-    is_img = bool(re.search(r"<(?:img|svg)\b|data-image-continuation=", stripped, re.I)) and not is_inline_glyph
-    is_h1 = bool(re.search(r"<h1\b", stripped, re.I))
-    is_h2 = bool(re.search(r"<h2\b", stripped, re.I))
-    is_br = bool(re.search(r"^\s*<br\s*/?>\s*$", stripped, re.I)) or stripped == ""
-    is_template = bool(
-        TEMPLATE_XML_RE.match(stripped)
-        or TEMPLATE_DOCTYPE_RE.match(stripped)
-        or TEMPLATE_HTML_RE.search(stripped)
-    )
-
-    # 剔除 HTML 标签获取可见文本；**先整段剥离 <rt> 注音**再取文本，否则日文读音
-    # 会混进可见文本与字符集，让长度比与重合率同时失真（实现见 xhtml_text.visible_text_of）。
-    visible_text = visible_text_of(stripped)
-    kanji_and_digits = set(KANJI_CHAR_RE.findall(visible_text))
-    is_dialogue = visible_text.startswith(("「", "“", '"', "『", "（", "("))
-
-    return LineInfo(
-        raw=stripped,
-        text=visible_text,
-        char_set=kanji_and_digits,
-        length=len(visible_text),
-        is_img=is_img,
-        is_h1=is_h1,
-        is_h2=is_h2,
-        is_br=is_br,
-        is_dialogue=is_dialogue,
-        is_template=is_template,
-    )
-
-# ---------------------------------------------------------------------------
-# 启发式相似度计算
-# ---------------------------------------------------------------------------
-
-def compute_similarity(jp: LineInfo, cn: LineInfo) -> float:
-    """计算中日单行相似度得分 [-1.0, 1.0]"""
-    # 1. 硬结构锚点判定
-    if jp.is_img and cn.is_img:
-        return 1.0
-    if jp.is_h1 and cn.is_h1:
-        return 1.0
-    if jp.is_h2 and cn.is_h2:
-        return 1.0
-    if jp.is_br and cn.is_br:
-        return 1.0
-
-    # 结构类型严重冲突惩罚
-    if any([
-        jp.is_img != cn.is_img,
-        jp.is_h1 != cn.is_h1,
-        jp.is_h2 != cn.is_h2,
-        jp.is_br != cn.is_br,
-    ]):
-        return -0.8
-
-    # 2. 固定行模板区（L1-L3：XML 声明 / DOCTYPE / html+head+body 头部行）。
-    #    两侧 <title> 内容本就不同源（日文填书名、中文留空），不排除会让**每个**
-    #    文件的 L3 恒判漂移（实测 739 条）。这不是译文差异，按等价处理。
-    #    刻意放在结构冲突判定**之后**：篇首插图并在这类头部行的 body 开头，
-    #    若一侧缺图，上面的图片锚点仍会正常报冲突，不被本捷径吞掉。
-    if jp.is_template and cn.is_template:
-        return 1.0
-
-    # 两侧均为空
-    if jp.length == 0 and cn.length == 0:
-        return 1.0
-    if jp.length == 0 or cn.length == 0:
-        return -0.5
-
-    # 两侧都没有实义字符（纯标点/省略号/符号行，如「……」对「…………」）。
-    # 行号配对已保证它们是同一行，而两侧都无 CJK/字母数字可比，省略号个数差异
-    # 属排印差异而非漏译或错位（实测 99 条）；无可比内容时按等价处理。
-    if not jp.char_set and not cn.char_set:
-        return 1.0
-
-    # 2. 对话状态匹配度
-    dialogue_match = 0.2 if (jp.is_dialogue == cn.is_dialogue) else -0.15
-
-    # 3. 汉字、数字、英文字符重合率（Jaccard）
-    token_sim = 0.0
-    if jp.char_set and cn.char_set:
-        intersection = len(jp.char_set & cn.char_set)
-        union = len(jp.char_set | cn.char_set)
-        token_sim = intersection / union if union > 0 else 0.0
-
-    # 4. 长度差异（剥离 <rt> 后按**绝对字数差**判定，不用纯比例）。
-    #    纯比例在短行上会被放大成噪声：`と、`(2 字) → `接着……`(4 字) 比例 2.0，
-    #    但只差 2 个字，属正常译法。实测旧口径 0.4~1.25 的命中里 51.6% 是
-    #    日文不足 10 字的短行，全是假阳性。改为「绝对差 > max(8, 0.6×日文字数)」：
-    #    短行给 8 字绝对宽容度，长行按 60% 相对宽容度，命中率 0.70%→0.57% 且
-    #    短行占比 51.6%→13.5%，同时长行的大段合并/拆分（差 100+ 字）更醒目。
-    diff = abs(cn.length - jp.length)
-    len_penalty = 0.0 if diff <= max(8.0, 0.6 * jp.length) else -0.2
-
-    # 比例只用于下面的**软**加分（越接近 0.8 越像同一句），不再作为越界判据。
-    ratio = cn.length / max(jp.length, 1)
-    score = dialogue_match + (0.5 * token_sim) + (0.3 * (1.0 - min(abs(ratio - 0.8), 1.0))) + len_penalty
-    return max(min(score, 1.0), -1.0)
 
 # ---------------------------------------------------------------------------
 # 全局对齐算法（Needleman-Wunsch）
@@ -239,7 +94,7 @@ def align_lines(jp_lines: list[LineInfo], cn_lines: list[LineInfo]) -> list[Alig
                 i,
                 jp,
                 cn,
-                "MATCH" if (sim := compute_similarity(jp, cn)) >= 0.15 else "DRIFT",
+                "MATCH" if (sim := compute_similarity(jp, cn)) >= L1_MATCH_THRESHOLD else "DRIFT",
                 sim,
             )
             for i, (jp, cn) in enumerate(zip(jp_lines, cn_lines), 1)
@@ -285,7 +140,7 @@ def _align_lines_nw(jp_lines: list[LineInfo], cn_lines: list[LineInfo]) -> list[
         op = backtrack[i][j]
         if op == 1 or (i > 0 and j > 0 and op == 0):
             sim = compute_similarity(jp_lines[i - 1], cn_lines[j - 1])
-            status = "MATCH" if sim >= 0.15 else "DRIFT"
+            status = "MATCH" if sim >= L1_MATCH_THRESHOLD else "DRIFT"
             pairs.append(AlignedPair(i, j, jp_lines[i - 1], cn_lines[j - 1], status, sim))
             i -= 1
             j -= 1

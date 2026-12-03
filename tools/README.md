@@ -169,7 +169,7 @@ python tools/check_alignment.py --jp-root .cache/epub-work/japanese-text --requi
 | C4 门禁与体检 | 只读阻断与诊断；不修内容 | 16 | strict 非零即阻断 |
 | C5 内容质量 | 字符级与语义级的内容改动；不决定译名取舍（走 skill） | 5 | 字符级规范化 0 命中 |
 | C6 检索与统计 | 只读检索与字数／页数换算；不作语义裁定 | 4 | 无（只读诊断） |
-| C0 共享内核 | 无 CLI 的共享规则与原子写入能力；不另建工作流入口 | 19 | 由调用方承担 |
+| C0 共享内核 | 无 CLI 的共享规则与原子写入能力；不另建工作流入口 | 20 | 由调用方承担 |
 
 ## C1 同步与发布
 
@@ -900,6 +900,7 @@ python tools/tests/run_tests.py
 | `epub_ids.py` | 无 CLI（共享模块） | 作品号、表头、内容序与文件角色解析；`is_packaging_header`（是否包装页，7 类）与 `is_list_packaging_header`（能否在 L5 写列表，4 类）**刻意分开** | 【无】 | `test_epub_ids.py` |
 | `epub_structure.py` | 无 CLI（共享模块） | 容器／OPF manifest-spine 事实／XML／资源引用采集、解析与检查 | 【无】 | `test_epub_structure.py`；调用方：`test_check_epub_health.py`、`test_package_cache_epubs.py`、`test_bw_preprocess.py` |
 | `file_transaction.py` | 无 CLI（共享模块） | 文件原子写入、既有目标快照回滚、完整产物批量暂存后替换 | 【无】 | `test_bw_preprocess.py`、`test_split_s5_epubs.py`、`test_import_output_boundaries.py` |
+| `line_similarity.py` | 无 CLI（共享模块） | 提取单行 XHTML 特征、计算两行启发式相似度，提供 L1 匹配阈值 | 【无】 | `test_diff_paired_lines.py`、`test_check_semantic_alignment.py` |
 | `image_signature.py` | 无 CLI（共享模块） | 图片 dHash 指纹与尺寸（Pillow 可选） | 【无】 | 无专用测试；由调用方验证 |
 | `import_plan.py` | 无 CLI（共享模块） | 导入计划的结构校验与逐条改动装配 | 【无】 | `test_import_tools.py` |
 | `notes_core.py` | 无 CLI（共享模块） | Note 解析和阅读顺序 | 【无】 | `test_docx_and_notes.py` |
@@ -922,6 +923,7 @@ python tools/tests/run_tests.py
 | `import_plan.py` | 导入计划的结构校验与逐条改动装配 | 裁定改动对错、写盘、发布方向 |
 | `image_signature.py` | 图片 dHash 指纹与尺寸（Pillow 可选） | 判定图片语义角色、写盘 |
 | `alignment_rules.py` | 有依据的配对、模板与语义归属例外 | 为消除错误扩大豁免 |
+| `line_similarity.py` | `diff_paired_lines.py` 与 `check_semantic_alignment.py` 共用的单行特征和 L1 评分 | 行序对齐与漂移报告归 `diff_paired_lines.py`，L2 模型与严格检查归 `check_semantic_alignment.py` |
 | `xhtml_template.py` | 固定模板纯重建 | 文件选择与历史标题语义迁移 |
 | `xhtml_slots.py` | 固定行模板 L1–L6 的槽位行号与名称常量（唯一来源）；译注页固定 h1 常量 `NOTE_H1`（唯一来源，`docx2epub.py` 与 `import_build_text.py` 共用） | 槽位判定策略：配对／分页／合并三类契约的宽严不同，留在各入口实现；译注页结构判据留在 `check_epub_health.find_note_structure_problems` |
 | `xhtml_structure.py` | 物理行类型、保守配对与页边界修复前提 | 语义拆合或猜测未确认偏移 |

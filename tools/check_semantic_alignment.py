@@ -31,7 +31,6 @@ import argparse
 import csv
 import fnmatch
 import os
-import re
 import subprocess
 import sys
 import time
@@ -76,130 +75,12 @@ from check_alignment import (
     pair_problems,
 )
 
-try:
-    from xhtml_text import visible_text_of
-except ImportError:  # 以包方式导入时 tools/ 不在 sys.path
-    sys.path.insert(0, str(TOOLS_DIR))
-    from xhtml_text import visible_text_of
+from line_similarity import (L1_MATCH_THRESHOLD, LineInfo as LineData,
+                             compute_similarity as compute_heuristic_sim, parse_line)
 
 
 class SemanticStructureError(ValueError):
     """The declared strict scope cannot form trustworthy paired inputs."""
-
-KANJI_CHAR_RE = re.compile(r"[\u4e00-\u9fff0-9A-Za-z]")
-
-TEMPLATE_XML_RE = re.compile(r"^\s*<\?xml\b", re.I)
-TEMPLATE_DOCTYPE_RE = re.compile(r"^\s*<!DOCTYPE\b", re.I)
-TEMPLATE_HTML_RE = re.compile(r"<html\b", re.I)
-IMG_RE = re.compile(r"<(?:img|svg)\b|data-image-continuation=", re.I)
-H1_RE = re.compile(r"<h1\b", re.I)
-H2_RE = re.compile(r"<h2\b", re.I)
-BR_LINE_RE = re.compile(r"^\s*<br\s*/?>\s*$", re.I)
-
-
-@dataclass
-class LineData:
-    raw: str
-    text: str
-    char_set: set[str]
-    length: int
-    is_img: bool
-    is_h1: bool
-    is_h2: bool
-    is_br: bool
-    is_dialogue: bool
-    is_template: bool
-
-
-def parse_line(raw_line: str) -> LineData:
-    stripped = raw_line.strip()
-    if not stripped:
-        return LineData(
-            raw="",
-            text="",
-            char_set=set(),
-            length=0,
-            is_img=False,
-            is_h1=False,
-            is_h2=False,
-            is_br=True,
-            is_dialogue=False,
-            is_template=False,
-        )
-    lowered = stripped.lower()
-    is_inline_glyph = "gaiji" in lowered or "height-2em" in lowered
-    is_img = (
-        not is_inline_glyph
-        and ("<img" in lowered or "<svg" in lowered or "data-image-continuation=" in lowered)
-        and bool(IMG_RE.search(stripped))
-    )
-    is_h1 = "<h1" in lowered and bool(H1_RE.search(stripped))
-    is_h2 = "<h2" in lowered and bool(H2_RE.search(stripped))
-    is_br = "<br" in lowered and bool(BR_LINE_RE.match(stripped))
-    is_template = "<" in stripped and (
-        ("<?xml" in lowered and bool(TEMPLATE_XML_RE.match(stripped)))
-        or ("<!doctype" in lowered and bool(TEMPLATE_DOCTYPE_RE.match(stripped)))
-        or ("<html" in lowered and bool(TEMPLATE_HTML_RE.search(stripped)))
-    )
-    # 先剥离 <rt> 注音再取可见文本（实现见 xhtml_text.visible_text_of，与 diff_paired_lines 共用）
-    visible_text = visible_text_of(stripped)
-    kanji_and_digits = set(KANJI_CHAR_RE.findall(visible_text))
-    is_dialogue = visible_text.startswith(("「", "“", '"', "『", "（", "("))
-
-    return LineData(
-        raw=stripped,
-        text=visible_text,
-        char_set=kanji_and_digits,
-        length=len(visible_text),
-        is_img=is_img,
-        is_h1=is_h1,
-        is_h2=is_h2,
-        is_br=is_br,
-        is_dialogue=is_dialogue,
-        is_template=is_template,
-    )
-
-
-def compute_heuristic_sim(jp: LineData, cn: LineData) -> float:
-    """Level 1 启发式相似度计算 [-1.0, 1.0]"""
-    if jp.is_img and cn.is_img:
-        return 1.0
-    if jp.is_h1 and cn.is_h1:
-        return 1.0
-    if jp.is_h2 and cn.is_h2:
-        return 1.0
-    if jp.is_br and cn.is_br:
-        return 1.0
-
-    if any([
-        jp.is_img != cn.is_img,
-        jp.is_h1 != cn.is_h1,
-        jp.is_h2 != cn.is_h2,
-        jp.is_br != cn.is_br,
-    ]):
-        return -0.8
-
-    if jp.is_template and cn.is_template:
-        return 1.0
-    if jp.length == 0 and cn.length == 0:
-        return 1.0
-    if jp.length == 0 or cn.length == 0:
-        return -0.5
-    if not jp.char_set and not cn.char_set:
-        return 1.0
-
-    dialogue_match = 0.2 if (jp.is_dialogue == cn.is_dialogue) else -0.15
-    token_sim = 0.0
-    if jp.char_set and cn.char_set:
-        intersection = len(jp.char_set & cn.char_set)
-        union = len(jp.char_set | cn.char_set)
-        token_sim = intersection / union if union > 0 else 0.0
-
-    diff = abs(cn.length - jp.length)
-    len_penalty = 0.0 if diff <= max(8.0, 0.6 * jp.length) else -0.2
-    ratio = cn.length / max(jp.length, 1)
-    score = dialogue_match + (0.5 * token_sim) + (0.3 * (1.0 - min(abs(ratio - 0.8), 1.0))) + len_penalty
-    return max(min(score, 1.0), -1.0)
 
 
 @dataclass
@@ -718,7 +599,7 @@ def _run_pipeline(
         tot = min(len(jl), len(cl))
         l1_drift = 0
         for i in range(tot):
-            if compute_heuristic_sim(jl[i], cl[i]) < 0.15:
+            if compute_heuristic_sim(jl[i], cl[i]) < L1_MATCH_THRESHOLD:
                 l1_drift += 1
 
         res = UnitSemanticResult(
