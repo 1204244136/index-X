@@ -328,7 +328,9 @@ python tools/bw_preprocess.py 显式分页目录 --dry-run
 python tools/bw_preprocess.py 显式章节目录 --merged --check
 ```
 
-默认预览，`--apply` 才写入；`.epub` 写入必须显式 `--out --staging`，保留源文件并产出预处理包。目录目标在 `EPUB/` 可直接 `--apply`；临时目录就地处理需 `--apply --staging`。`--rules` 指定规则表，`--unpacked`／`--unpacked-dir` 指定解包输出。完整参数由 `--help` 提供。
+默认预览，`--apply` 才写入；`.epub` 写入必须显式 `--out --staging`，保留源文件并产出预处理包。目录目标在 `EPUB/` 可直接 `--apply`；临时目录就地处理需 `--apply --staging`。`--rules` 指定规则表。`--unpacked` 额外生成解包目录，`--unpacked-dir` 指定其父目录。同一本的包和目录全部准备好后才替换目标，安装失败则一起回滚。完整参数由 `--help` 提供。
+
+批量写入先核对全部待产出的包名与目录，重名、目录相互包含或覆盖输入材料时，首本写入前即终止。默认跳过的画集不占用输出名。
 
 默认分页契约要求 L3 的 `main` 容器，供合并器定位正文；`--merged` 只适用于目录，按合并后契约验证，不能用分页契约检查已合并章节。`--check` 在内存模拟转换、重命名和资源更新；正常产出使用同一门禁，不只验证标题槽位。
 
@@ -375,6 +377,8 @@ python tools/docx2epub.py 交稿.docx --out 显式构建输出 --unpacked 显式
 ```
 
 默认预览；`--apply` 必须显式 `--out`，或 `--no-pack` 时显式 `--unpacked`；临时输出需 `--staging`。读交稿并生成 X 版 EPUB，恢复 ruby、Note 与模板。作品身份不足时显式 `--series`／`--volume`，可传 `--title`／`--author`／`--language`、`--css`、`--images-from`、`--cover`、重复 `--illustrations-before`／`--illustrations-after`。`--no-pack` 只生成解包产物，`--pattern` 筛选、`--quiet` 控制显示。有包输出复用 `package_book`，`--no-pack` 也执行资源／容器校验。推荐先转换到暂存并验证后再进入归档；交稿规范不在成品规范里反向要求。
+
+批量转换先按作品号和最终书名核对目标，重名或目录相互包含时，首本写入前即终止。输出目标须避开本批交稿及显式输入材料。同时请求 EPUB 与解包目录时，每本交稿只生成一份书目录，打包读取这份目录。两种产物一起就绪后再替换目标，安装失败则恢复该书的旧产物。
 
 两种交稿译注记号 `【译注：…】`／`（译注：…）` 混用时也按正文从左到右分配初始 ID，Note 列表遵循首次引用顺序。译注内已转义的文字与 ruby／强调标签直接作为行内 XML 写入 Note；同一规则用于分步正文导入。
 
@@ -893,7 +897,7 @@ python tools/tests/run_tests.py
 | `edit_safety.py` | 无 CLI（共享模块，含 argparse 辅助） | 写目标与显式暂存范围的限制 | 【无】 | `test_edit_safety.py` |
 | `epub_ids.py` | 无 CLI（共享模块） | 作品号、表头、内容序与文件角色解析；`is_packaging_header`（是否包装页，7 类）与 `is_list_packaging_header`（能否在 L5 写列表，4 类）**刻意分开** | 【无】 | `test_epub_ids.py` |
 | `epub_structure.py` | 无 CLI（共享模块） | 容器／OPF manifest-spine 事实／XML／资源引用采集、解析与检查 | 【无】 | `test_epub_structure.py`；调用方：`test_check_epub_health.py`、`test_package_cache_epubs.py`、`test_bw_preprocess.py` |
-| `file_transaction.py` | 无 CLI（共享模块） | 临时文件／临时目录与失败回滚 | 【无】 | 无专用测试；由调用方验证 |
+| `file_transaction.py` | 无 CLI（共享模块） | 文件原子写入、既有目标快照回滚、完整产物批量暂存后替换 | 【无】 | `test_bw_preprocess.py`、`test_split_s5_epubs.py`、`test_import_output_boundaries.py` |
 | `image_signature.py` | 无 CLI（共享模块） | 图片 dHash 指纹与尺寸（Pillow 可选） | 【无】 | 无专用测试；由调用方验证 |
 | `import_plan.py` | 无 CLI（共享模块） | 导入计划的结构校验与逐条改动装配 | 【无】 | `test_import_tools.py` |
 | `notes_core.py` | 无 CLI（共享模块） | Note 解析和阅读顺序 | 【无】 | `test_docx_and_notes.py` |

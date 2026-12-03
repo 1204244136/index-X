@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -8,6 +9,7 @@ import unittest
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from unittest.mock import patch
 
 
 TOOLS = Path(__file__).resolve().parents[1]
@@ -720,6 +722,89 @@ class ImageOnlySourceTests(unittest.TestCase):
 
 
 class FinalEpubContractTests(unittest.TestCase):
+    def test_cli_blocks_colliding_batch_outputs_before_writing(self):
+        for case in ("same-name", "nested"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                first, second = root / "one" / "same.epub", root / "two" / "same.epub"
+                unpacked = root / "unpacked"
+                packed = root / "packed"
+                if case == "nested":
+                    second = second.with_name("second.epub")
+                    packed = unpacked / "second.preprocessed" / "packed"
+                for index, path in enumerate((first, second)):
+                    path.parent.mkdir()
+                    write_epub(path, {"item/xhtml/p-001.xhtml": raw_page([f"<p>本文{index}</p>"])})
+                originals = {p: p.read_bytes() for p in (first, second)}
+                result = subprocess.run(
+                    [sys.executable, str(TOOLS / "bw_preprocess.py"), str(first), str(second),
+                     "--out", str(packed), "--unpacked", "--unpacked-dir", str(unpacked),
+                     "--apply", "--staging"],
+                    capture_output=True, text=True, encoding="utf-8")
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("[阻断]", result.stderr)
+                self.assertFalse(unpacked.exists())
+                self.assertFalse(packed.exists())
+                self.assertEqual(originals, {p: p.read_bytes() for p in originals})
+
+    def test_cli_skipped_artbook_does_not_reserve_a_text_books_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            artbook, novel = root / "illustrations" / "same.epub", root / "text" / "same.epub"
+            artbook.parent.mkdir()
+            novel.parent.mkdir()
+            write_epub(artbook, {"item/xhtml/p-001.xhtml": image_page(), "item/image/i-001.jpg": "jpg"})
+            write_epub(novel, {"item/xhtml/p-001.xhtml": raw_page(["<p>本文</p>"])})
+            result = subprocess.run(
+                [sys.executable, str(TOOLS / "bw_preprocess.py"), str(artbook), str(novel),
+                 "--out", str(root / "output"), "--apply", "--staging"],
+                capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("[跳过]", result.stdout)
+            with zipfile.ZipFile(root / "output" / "same.preprocessed.epub") as archive:
+                self.assertIn("本文", archive.read("item/xhtml/p-001.xhtml").decode())
+
+    def test_unpacked_failure_preserves_both_outputs_then_retry_succeeds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, output, tree = root / "source.epub", root / "out.epub", root / "book"
+            write_epub(source, {"item/xhtml/p-001.xhtml": raw_page(["<p>正文</p>"])})
+            output.write_bytes(b"old epub")
+            tree.mkdir()
+            (tree / "old.txt").write_bytes(b"old tree")
+            replace = os.replace
+
+            def fail_tree_install(src, dst):
+                if Path(dst) == tree and Path(src).name == tree.name:
+                    raise OSError("cannot install new tree")
+                return replace(src, dst)
+
+            with patch("file_transaction.os.replace", side_effect=fail_tree_install):
+                with self.assertRaisesRegex(OSError, "cannot install new tree"):
+                    process_epub(source, RULES, output, False, unpacked_dir=tree)
+            self.assertEqual(output.read_bytes(), b"old epub")
+            self.assertEqual((tree / "old.txt").read_bytes(), b"old tree")
+            self.assertEqual(set(root.iterdir()), {source, output, tree})
+
+            stats = process_epub(source, RULES, output, False, unpacked_dir=tree)
+            self.assertEqual(stats["issues"], [])
+            with zipfile.ZipFile(output) as archive:
+                unpacked = {p.relative_to(tree).as_posix(): p.read_bytes()
+                            for p in tree.rglob("*") if p.is_file()}
+                self.assertEqual(unpacked, {p: archive.read(p) for p in archive.namelist()
+                                            if not p.endswith("/")})
+
+    def test_invalid_unpacked_target_leaves_packed_output_untouched(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, output, tree = root / "source.epub", root / "out.epub", root / "book"
+            write_epub(source, {"item/xhtml/p-001.xhtml": raw_page(["<p>正文</p>"])})
+            tree.write_bytes(b"existing file")
+            with self.assertRaises(ValueError):
+                process_epub(source, RULES, output, False, unpacked_dir=tree)
+            self.assertFalse(output.exists())
+            self.assertEqual(tree.read_bytes(), b"existing file")
+
     def test_unknown_work_still_checks_a_complete_container_and_resources(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

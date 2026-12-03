@@ -45,12 +45,9 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import posixpath
 import re
-import shutil
 import sys
-import tempfile
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -64,6 +61,7 @@ from urllib.parse import unquote, urlsplit
 import merge_bw_pages
 from alignment_rules import JP_WRAPPER_RE
 from epub_structure import replace_reference_names
+from file_transaction import atomic_write_bytes, staged_outputs, validate_output_targets
 from path_safety import (
     UnsafeArchivePath,
     archive_member_destination,
@@ -835,12 +833,12 @@ def process_epub(epub_path: Path, rules: list[dict], out_path: Path,
     if stats["issues"]:
         stats["blocked"] = True
         return stats
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = None
-    try:
-        with tempfile.NamedTemporaryFile(prefix=".bw-preprocess-", dir=out_path.parent, delete=False) as handle:
-            temporary = Path(handle.name)
-        with zipfile.ZipFile(temporary, "w") as zout:
+    source = epub_path.resolve()
+    targets = [out_path] if unpacked_dir is None else [out_path, unpacked_dir]
+    if any(source.is_relative_to(target.resolve()) for target in targets):
+        raise ValueError(f"输出不能覆盖输入 EPUB：{epub_path}")
+    with staged_outputs(targets) as staged:
+        with zipfile.ZipFile(staged[out_path], "w") as zout:
             for info in infos:
                 data = entries[info.filename]
                 new_info = zipfile.ZipInfo(info.filename, date_time=info.date_time)
@@ -852,57 +850,20 @@ def process_epub(epub_path: Path, rules: list[dict], out_path: Path,
                 new_info.comment = info.comment
                 new_info.extra = info.extra
                 zout.writestr(new_info, data)
-        os.replace(temporary, out_path)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
-    if unpacked_dir:
-        _replace_unpacked_entries(entries, unpacked_dir)
+        if unpacked_dir is not None:
+            _write_unpacked_entries(entries, staged[unpacked_dir])
     return stats
 
 
-def _replace_unpacked_entries(entries: dict[str, bytes], destination: Path) -> None:
-    """Build all extracted files before replacing an existing staging book."""
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    if destination.exists() and not destination.is_dir():
-        raise ValueError(f"解包输出不是目录：{destination}")
-    stage = Path(tempfile.mkdtemp(prefix=".bw-unpacked-", dir=destination.parent))
-    backup = stage.with_name(stage.name + ".old")
-    backed_up = False
-    try:
-        for name, data in entries.items():
-            target = archive_member_destination(stage, name)
-            if name.endswith("/"):
-                target.mkdir(parents=True, exist_ok=True)
-            else:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(data)
-        if destination.exists():
-            os.replace(destination, backup)
-            backed_up = True
-        try:
-            os.replace(stage, destination)
-        except Exception:
-            if backed_up:
-                os.replace(backup, destination)
-            raise
-        if backed_up:
-            shutil.rmtree(backup)
-    finally:
-        if stage.exists():
-            shutil.rmtree(stage)
-
-
-def _atomic_write_bytes(destination: Path, data: bytes) -> None:
-    temporary = None
-    try:
-        with tempfile.NamedTemporaryFile(prefix=".bw-xhtml-", dir=destination.parent, delete=False) as handle:
-            temporary = Path(handle.name)
-            handle.write(data)
-        os.replace(temporary, destination)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+def _write_unpacked_entries(entries: dict[str, bytes], destination: Path) -> None:
+    destination.mkdir()
+    for name, data in entries.items():
+        target = archive_member_destination(destination, name)
+        if name.endswith("/"):
+            target.mkdir(parents=True, exist_ok=True)
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
 
 
 def process_dir(dir_path: Path, rules: list[dict], dry_run: bool,
@@ -945,11 +906,11 @@ def process_dir(dir_path: Path, rules: list[dict], dry_run: bool,
         written = []
         try:
             for path, data, original in changed:
-                _atomic_write_bytes(path, data)
+                atomic_write_bytes(path, data)
                 written.append((path, original))
         except Exception:
             for path, original in reversed(written):
-                _atomic_write_bytes(path, original)
+                atomic_write_bytes(path, original)
             raise
     return stats
 
@@ -1206,6 +1167,28 @@ def report_stats(label: str, stats: dict, dry_run: bool, check: bool,
             print(f"    …另有 {len(merge_notes) - 20} 条未列出")
 
 
+def _epub_outputs(source: Path, args: argparse.Namespace) -> tuple[str | None, Path, Path | None]:
+    book_id = args.book_id or infer_book_id(source.stem)
+    stem = f"【{book_id}】{clean_book_title(source.stem, book_id)}" if book_id else source.stem + ".preprocessed"
+    if args.out is not None and args.out.suffix.lower() == ".epub":
+        packed = args.out
+    else:
+        packed = (args.out or source.parent) / (stem + (".epub" if book_id else source.suffix))
+    unpacked = (args.unpacked_dir or packed.parent) / stem if args.unpacked else None
+    return book_id, packed, unpacked
+
+
+def _validate_epub_batch(targets: list[Path], inputs: list[Path]) -> None:
+    validate_output_targets(targets)
+    materials = {path.resolve() for path in inputs}
+    materials.update(path.parent.resolve() / path.name for path in inputs)
+    for target in targets:
+        resolved = require_edit_target(target, staging=True)
+        for material in materials:
+            if resolved.is_relative_to(material) or material.is_relative_to(resolved):
+                raise ValueError(f"输出目标与输入重叠：{target} / {material}")
+
+
 def main(argv: list[str] | None = None) -> int:
     configure_output()
     ap = argparse.ArgumentParser(
@@ -1272,35 +1255,43 @@ def main(argv: list[str] | None = None) -> int:
         print(f"加载已审计分页映射：{args.book_id.upper()}，正文分页 "
               f"{len(page_map) - wrapper_count}，包装分页 {wrapper_count}")
 
+    paths = [Path(raw) for raw in args.paths]
+    image_only = {}
+    epub_outputs = {}
+    targets = []
+    for path in paths:
+        if not path.is_file() or path.suffix.lower() != ".epub":
+            continue
+        if not args.force_image_only:
+            probe = probe_image_only(path)
+            if probe is not None:
+                image_only[path] = probe
+                continue
+        book_id, packed, unpacked = _epub_outputs(path, args)
+        epub_outputs[path] = book_id, packed, unpacked
+        targets.append(packed)
+        if unpacked is not None:
+            targets.append(unpacked)
+    if args.apply:
+        try:
+            _validate_epub_batch(targets, paths + [p for p in (args.rules, args.header_map) if p is not None])
+        except (ValueError, OSError) as exc:
+            print(f"[阻断] {exc}", file=sys.stderr)
+            return 1
+
     has_issues = False
-    for raw in args.paths:
+    for p in paths:
         stats = None
-        p = Path(raw)
         if not p.exists():
             print(f"[跳过] 不存在：{p}", file=sys.stderr)
             has_issues = True
             continue
 
-        # 画集/纯图册源在推断作品号与分配表头之前就整本跳过：它们没有正文文本页，
-        # 跑文本管线只会给整页图片套上模板、按书内位置分配内容序，产出无意义产物。
-        if (p.is_file() and p.suffix.lower() == ".epub"
-                and not args.force_image_only):
-            probe = probe_image_only(p)
-            if probe is not None:
-                print(f"[跳过] {p}：画集/纯图册源，bw 预处理不处理这类源")
-                for line in image_only_note(probe):
-                    print(f"  · {line}")
-                continue
-
-        # 若未显式传入 --book-id，尝试从文件名智能推导作品号
-        cur_book_id = args.book_id
-        cur_page_map = page_map
-        if cur_book_id is None and p.is_file():
-            inferred = infer_book_id(p.stem)
-            if inferred:
-                print(f"[{p.name}] 自动识别作品号：{inferred}")
-                cur_book_id = inferred
-                cur_page_map = load_header_map(cur_book_id, args.header_map)
+        if p in image_only:
+            print(f"[跳过] {p}：画集/纯图册源，bw 预处理不处理这类源")
+            for line in image_only_note(image_only[p]):
+                print(f"  · {line}")
+            continue
 
         if p.is_dir():
             label = f"目录 {p}{'' if not args.merged else '（合并后契约）'}"
@@ -1312,37 +1303,26 @@ def main(argv: list[str] | None = None) -> int:
                 stats = process_dir(p, rules, args.dry_run, merged=args.merged,
                                     force_image_only=args.force_image_only)
                 report_stats(label, stats, args.dry_run, False)
-        elif p.is_file() and p.suffix.lower() == ".epub":
+        elif p in epub_outputs:
+            cur_book_id, out, unpacked_dir = epub_outputs[p]
+            cur_page_map = page_map
+            if cur_book_id and not args.book_id:
+                print(f"[{p.name}] 自动识别作品号：{cur_book_id}")
+                cur_page_map = load_header_map(cur_book_id, args.header_map)
             if args.check:
                 stats = check_epub(p, rules, cur_book_id, cur_page_map,
                                    force_image_only=args.force_image_only)
                 report_stats(f"epub {p}", stats, False, True)
             else:
-                output_is_file = args.out is not None and args.out.suffix.lower() == ".epub"
-                target_dir = args.out.parent if output_is_file else (args.out or p.parent)
-                clean_title = clean_book_title(p.stem, cur_book_id)
-                if not output_is_file:
-                    if cur_book_id:
-                        out = target_dir / f"【{cur_book_id}】{clean_title}.epub"
-                    else:
-                        out = target_dir / (p.stem + ".preprocessed" + p.suffix)
-                else:
-                    out = args.out
-                if args.apply:
-                    require_edit_target(out, staging=True)
-                    if out.resolve() == p.resolve():
-                        print(f"[阻断] 输出不能覆盖输入 EPUB：{p}", file=sys.stderr)
-                        has_issues = True
-                        continue
-                unpacked_dir = None
-                if args.unpacked and not args.dry_run:
-                    unpacked_target_dir = args.unpacked_dir if args.unpacked_dir else target_dir
-                    unpacked_name = f"【{cur_book_id}】{clean_title}" if cur_book_id else (p.stem + ".preprocessed")
-                    unpacked_dir = unpacked_target_dir / unpacked_name
-                stats = process_epub(
-                    p, rules, out, args.dry_run, cur_book_id, cur_page_map,
-                    unpacked_dir=unpacked_dir,
-                    force_image_only=args.force_image_only)
+                try:
+                    stats = process_epub(
+                        p, rules, out, args.dry_run, cur_book_id, cur_page_map,
+                        unpacked_dir=unpacked_dir,
+                        force_image_only=args.force_image_only)
+                except (ValueError, OSError) as exc:
+                    print(f"[阻断] {p}：{exc}", file=sys.stderr)
+                    has_issues = True
+                    continue
                 out_label = str(out)
                 if unpacked_dir:
                     out_label += f" + 解包目录：{unpacked_dir}"

@@ -129,8 +129,9 @@ class SplitPreflightTests(unittest.TestCase):
                     self.assertEqual(splitter.artifact_contract_issues(entries, work), [])
                     self.assertIn(f"item/xhtml/{work}-01.xhtml", entries)
                 self.assertTrue((unpacked / epub.stem / "mimetype").is_file())
-            self.assertFalse(list(packed.glob(".split-s5-*")))
-            self.assertFalse(list(unpacked.glob(".split-s5-*")))
+            names = {f"【{work}】{title}" for work, title, _, _ in SPECS[0]["splits"]}
+            self.assertEqual({path.name for path in packed.iterdir()}, {f"{name}.epub" for name in names})
+            self.assertEqual({path.name for path in unpacked.iterdir()}, names)
 
     def test_output_roots_cannot_overlap_source_or_each_other(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -168,12 +169,12 @@ class SplitAtomicOutputTests(unittest.TestCase):
 
             def fail_install(source_path, destination_path):
                 nonlocal failed
-                if Path(source_path).name == "1" and not failed:
+                if Path(destination_path) == unpacked / plans[1].basename and not failed:
                     failed = True
                     raise OSError("simulated second book installation failure")
                 return actual_replace(source_path, destination_path)
 
-            with patch.object(splitter.os, "replace", side_effect=fail_install):
+            with patch.object(os, "replace", side_effect=fail_install):
                 with self.assertRaises(OSError):
                     splitter.apply_split_plans(plans, packed, unpacked)
             self.assertTrue(failed)

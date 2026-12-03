@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -88,7 +89,7 @@ class ImportOutputBoundaryTests(unittest.TestCase):
             second = directory / "p-002.xhtml"
             second.write_bytes(first.read_bytes())
             originals = {path: path.read_bytes() for path in (first, second)}
-            atomic_write = bw_preprocess._atomic_write_bytes
+            atomic_write = bw_preprocess.atomic_write_bytes
             failed = False
 
             def fail_second(destination, data):
@@ -102,7 +103,7 @@ class ImportOutputBoundaryTests(unittest.TestCase):
                 return data.replace(b"<p>", b'<p class="changed">'), True
 
             with patch.object(bw_preprocess, "transform_bytes", side_effect=transform), \
-                    patch.object(bw_preprocess, "_atomic_write_bytes", side_effect=fail_second):
+                    patch.object(bw_preprocess, "atomic_write_bytes", side_effect=fail_second):
                 with self.assertRaises(OSError):
                     bw_preprocess.process_dir(directory, [], False)
             self.assertTrue(failed)
@@ -182,14 +183,97 @@ class ImportOutputBoundaryTests(unittest.TestCase):
             root = Path(tmp)
             source = make_docx(root / "【S1_01】测试.docx")
             output, unpacked = root / "out", root / "unpacked"
-            self.assertEqual(docx2epub.main([str(source), "--out", str(output), "--unpacked", str(unpacked),
-                                          "--apply", "--staging"]), 0)
-            self.assertTrue((output / "【S1_01】测试.epub").is_file())
-            self.assertTrue((unpacked / "【S1_01】测试" / "mimetype").is_file())
+            with patch.object(docx2epub, "_write_files", wraps=docx2epub._write_files) as materialize, \
+                    patch.object(docx2epub, "validate_generated_book",
+                                 wraps=docx2epub.validate_generated_book) as validate:
+                self.assertEqual(docx2epub.main([str(source), "--out", str(output), "--unpacked", str(unpacked),
+                                                 "--apply", "--staging"]), 0)
+            self.assertEqual(materialize.call_count, 1)
+            self.assertEqual(validate.call_count, 1)
+            book_dir = unpacked / source.stem
+            with zipfile.ZipFile(output / (source.stem + ".epub")) as archive:
+                self.assertEqual({key: archive.read(key) for key in archive.namelist()},
+                                 {p.relative_to(book_dir).as_posix(): p.read_bytes()
+                                  for p in book_dir.rglob("*") if p.is_file()})
             no_pack = root / "no-pack"
             self.assertEqual(docx2epub.main([str(source), "--unpacked", str(no_pack), "--no-pack",
                                           "--apply", "--staging"]), 0)
             self.assertTrue((no_pack / "【S1_01】测试" / "mimetype").is_file())
+
+    def test_docx_second_install_failure_restores_both_existing_outputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = make_docx(root / "【S1_01】测试.docx")
+            output = root / "out"
+            book_dir = output / source.stem
+            book_dir.mkdir(parents=True)
+            (book_dir / "original").write_bytes(b"old directory")
+            epub = output / (source.stem + ".epub")
+            epub.write_bytes(b"old package")
+            replace = os.replace
+            failed = False
+
+            def fail_unpacked_install(src, dst):
+                nonlocal failed
+                if not failed and Path(dst) == book_dir:
+                    self.assertNotEqual(epub.read_bytes(), b"old package")
+                    failed = True
+                    raise OSError("injected unpacked install failure")
+                replace(src, dst)
+
+            with patch("file_transaction.os.replace", side_effect=fail_unpacked_install):
+                code = docx2epub.main([str(source), "--out", str(output), "--unpacked", str(output),
+                                       "--apply", "--staging"])
+            self.assertEqual(code, 1)
+            self.assertTrue(failed)
+            self.assertEqual(epub.read_bytes(), b"old package")
+            self.assertEqual(list(book_dir.iterdir()), [book_dir / "original"])
+            self.assertEqual((book_dir / "original").read_bytes(), b"old directory")
+            self.assertCountEqual(output.iterdir(), [epub, book_dir])
+
+    def test_docx_unpacked_output_preserves_material_inside_target(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = make_docx(root / "【S1_01】测试.docx")
+            book_dir = root / source.stem
+            book_dir.mkdir()
+            css = book_dir / "稿件.css"
+            css.write_bytes(b"body { color: red; }")
+            self.assertEqual(docx2epub.main([str(source), "--out", str(root), "--unpacked", str(root),
+                                             "--css", str(css), "--apply", "--staging"]), 1)
+            self.assertEqual(css.read_bytes(), b"body { color: red; }")
+            self.assertCountEqual(root.iterdir(), [source, book_dir])
+
+    def test_docx_batch_rejects_colliding_names_before_writing_any_book(self):
+        for second_name, options in (("【S1_01】甲", []), ("[S1_01]乙", ["--title", "甲"])):
+            with self.subTest(second_name=second_name), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "a").mkdir()
+                (root / "b").mkdir()
+                other = make_docx(root / "【S1_02】另一本.docx")
+                first = make_docx(root / "a" / "【S1_01】甲.docx", "第一份交稿")
+                second = make_docx(root / "b" / (second_name + ".docx"), "第二份交稿")
+                out = root / "out"
+                out.mkdir()
+                old = out / "【S1_01】甲.epub"
+                old.write_bytes(b"old package")
+                code = docx2epub.main([str(other), str(first), str(second), "--out", str(out),
+                                       "--unpacked", str(out), "--apply", "--staging", *options])
+                self.assertEqual(code, 1)
+                self.assertEqual(list(out.iterdir()), [old])
+                self.assertEqual(old.read_bytes(), b"old package")
+
+    def test_docx_batch_title_override_keeps_distinct_work_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for stem in ("【S1_01】甲", "[S1_02]乙"):
+                make_docx(root / (stem + ".docx"))
+            out = root / "out"
+            code = docx2epub.main([str(root), "--title", "共名", "--unpacked", str(out),
+                                   "--no-pack", "--apply", "--staging"])
+            self.assertEqual(code, 0)
+            self.assertEqual({p.name for p in out.iterdir()}, {"【S1_01】共名", "【S1_02】共名"})
+            self.assertTrue(all((p / "mimetype").is_file() for p in out.iterdir()))
 
     def test_historical_docx_name_is_still_accepted(self):
         """交稿名属**外部材料**：历史半角写法仍要能解析表头，但产物名一律全角。"""

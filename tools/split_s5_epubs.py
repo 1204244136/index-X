@@ -28,11 +28,8 @@
 from __future__ import annotations
 
 import argparse
-import os
 import re
-import shutil
 import sys
-import tempfile
 import zipfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -48,6 +45,7 @@ if __package__:
 else:
     from cli_output import configure_output
 from edit_safety import require_edit_target  # noqa: E402
+from file_transaction import staged_outputs  # noqa: E402
 from epub_structure import (  # noqa: E402
     CSS_URL_RE, artifact_contract_issues, container_contract_issues,
     epub_zip_issues, resolve_reference,
@@ -271,61 +269,24 @@ def validate_outputs(src_dir: Path, packed: Path, unpacked: Path) -> None:
 
 
 def apply_split_plans(plans: list[SplitPlan], packed: Path, unpacked: Path) -> None:
-    '''Stage the whole batch, then replace destinations with rollback on failure.'''
+    """Install every packed and unpacked book in one staged batch."""
     for root in (packed, unpacked):
         require_edit_target(root, staging=True)
-        root.mkdir(parents=True, exist_ok=True)
-    stage_roots = [Path(tempfile.mkdtemp(prefix=".split-s5-", dir=root)) for root in (packed, unpacked)]
-    replacements: list[dict] = []
-    preserve_stages = False
-    try:
-        for index, plan in enumerate(plans):
-            epub = stage_roots[0] / f"{index}.epub"
-            with zipfile.ZipFile(epub, "w") as archive:
+    outputs = [(packed / f"{plan.basename}.epub", unpacked / plan.basename) for plan in plans]
+    with staged_outputs(target for pair in outputs for target in pair) as staged:
+        for plan, (epub, directory) in zip(plans, outputs):
+            with zipfile.ZipFile(staged[epub], "w") as archive:
                 for info in _zip_infos(plan.entries):
                     archive.writestr(info, plan.entries[info.filename])
-            directory = stage_roots[1] / str(index)
-            directory.mkdir()
+            book_dir = staged[directory]
+            book_dir.mkdir()
             for name, data in plan.entries.items():
-                destination = archive_member_destination(directory, name)
+                destination = archive_member_destination(book_dir, name)
                 if name.endswith("/"):
                     destination.mkdir(parents=True, exist_ok=True)
                 else:
                     destination.parent.mkdir(parents=True, exist_ok=True)
                     destination.write_bytes(data)
-            for staged, target, backup in (
-                (epub, packed / f"{plan.basename}.epub", stage_roots[0] / f"{index}.old"),
-                (directory, unpacked / plan.basename, stage_roots[1] / f"{index}.old"),
-            ):
-                replacements.append({"staged": staged, "target": target, "backup": backup,
-                                     "installed": False, "backed_up": False})
-        for item in replacements:
-            if item["target"].exists():
-                os.replace(item["target"], item["backup"])
-                item["backed_up"] = True
-            os.replace(item["staged"], item["target"])
-            item["installed"] = True
-    except Exception:
-        rollback_errors = []
-        for item in reversed(replacements):
-            try:
-                if item["installed"]:
-                    if item["target"].is_dir():
-                        shutil.rmtree(item["target"])
-                    else:
-                        item["target"].unlink()
-                if item["backed_up"]:
-                    os.replace(item["backup"], item["target"])
-            except OSError as exc:
-                rollback_errors.append(str(exc))
-        if rollback_errors:
-            preserve_stages = True
-            raise RuntimeError(f"输出替换与回滚失败；旧产物保留于 {stage_roots}: {rollback_errors}")
-        raise
-    finally:
-        if not preserve_stages:
-            for root in stage_roots:
-                shutil.rmtree(root)
 
 
 def split_and_process_s5(

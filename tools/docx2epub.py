@@ -37,15 +37,15 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import hashlib
-import os
 import posixpath
 import re
-import shutil
 import sys
 import tempfile
 import uuid
 import zipfile
 import xml.etree.ElementTree as ET
+from contextlib import ExitStack
+from dataclasses import dataclass
 from pathlib import Path
 
 if __package__:
@@ -58,8 +58,9 @@ from docx_source import (RUBY_RE, esc, esc_ruby, extract_notes, is_body_style,
                          is_heading_style, is_number, read_docx)
 from edit_safety import add_edit_mode, require_edit_target
 from epub_structure import artifact_contract_issues, container_contract_issues, image_media_type
+from file_transaction import staged_outputs, validate_output_targets
 from package_cache_epubs import package_book, validate_book
-from path_safety import archive_member_destination
+from path_safety import archive_member_destination, validate_archive_member_name
 from xhtml_slots import NOTE_H1
 from title_rules import audit_title_contract, heading_label, normalize_chapter_main
 
@@ -839,78 +840,83 @@ def _write_files(book: dict, dest_dir: Path) -> None:
             target.write_bytes(content.encode("utf-8"))
 
 
-def write_unpacked(book: dict, dest_dir: Path) -> None:
-    """Validate a temporary complete book before replacing an unpacked output."""
+def _write_outputs(book: dict, epub_path: Path | None, unpacked: Path | None) -> int:
+    """Materialize one book and install its requested outputs together."""
+    targets = [path for path in (epub_path, unpacked) if path is not None]
+    if not targets:
+        raise ValueError("至少需要一个输出目标")
     validate_generated_book(book)
-    dest_dir.parent.mkdir(parents=True, exist_ok=True)
-    stage = Path(tempfile.mkdtemp(prefix=".docx2epub-", dir=dest_dir.parent))
-    backup = stage.with_name(stage.name + ".old")
-    backed_up = False
-    try:
-        _write_files(book, stage)
-        validate_book(stage)
-        if dest_dir.exists():
-            os.replace(dest_dir, backup)
-            backed_up = True
-        try:
-            os.replace(stage, dest_dir)
-        except Exception:
-            if backed_up:
-                os.replace(backup, dest_dir)
-            raise
-        if backed_up:
-            shutil.rmtree(backup)
-    finally:
-        if stage.exists():
-            shutil.rmtree(stage)
+    with staged_outputs(targets) as staged, ExitStack() as scratch:
+        if unpacked is not None:
+            book_dir = staged[unpacked]
+        else:
+            temp = scratch.enter_context(tempfile.TemporaryDirectory(prefix="docx2epub-"))
+            book_dir = archive_member_destination(Path(temp), book["stem"])
+        _write_files(book, book_dir)
+        if epub_path is not None:
+            return package_book(book_dir, staged[epub_path])
+        validate_book(book_dir)
+        return 0
+
+
+def write_unpacked(book: dict, dest_dir: Path) -> None:
+    """Validate the complete book before replacing an unpacked output."""
+    _write_outputs(book, None, dest_dir)
 
 
 def write_epub(book: dict, dest_path: Path) -> int:
     """Use the shared container/resource gate and atomic EPUB packager."""
-    validate_generated_book(book)
-    with tempfile.TemporaryDirectory(prefix="docx2epub-") as tmp:
-        stage = Path(tmp) / book["stem"]
-        _write_files(book, stage)
-        return package_book(stage, dest_path)
+    return _write_outputs(book, dest_path, None)
 
 
 # ---------------------------------------------------------------------------
 # 单本处理
 # ---------------------------------------------------------------------------
 
-def process_one(docx_path: Path, args: argparse.Namespace) -> int:
-    try:
-        return _process_one(docx_path, args)
-    except Exception as exc:
-        print(f"[失败] {docx_path}：{exc}", file=sys.stderr)
-        return 1
+@dataclass(frozen=True)
+class BookOutput:
+    header: str
+    stem: str
+    epub: Path | None
+    unpacked: Path | None
 
 
-def _process_one(docx_path: Path, args: argparse.Namespace) -> int:
-    label = str(docx_path)
+def book_output(docx_path: Path, args: argparse.Namespace) -> BookOutput:
     stem = docx_path.stem
-    out_dir = (args.out if args.out else docx_path.parent).resolve()
-
-    # 表头与书名：文件名 【S4_06】某书(6).docx -> header=S4_06, title=某书(6)
-    # 支持 S6 日期表头 【S6_22.06.10】xxx.docx -> header=S6_22.06.10
-    # 交稿名属**外部材料**：历史写法 `[S4_06]某书(6).docx` 也认（`historical_work_id`），
-    # 但产出的书目录名一律用全角【】。
     parsed_header = historical_work_id(stem)
     if parsed_header:
         header = parsed_header
         title = (re.sub(r"^[\[【][^\]】]+[\]】]", "", stem, count=1) or stem).strip()
     else:
         if not (args.series and args.volume):
-            print(f"[跳过] {label}：文件名不含 【S..】 表头，请用 --series/--volume 指定",
-                  file=sys.stderr)
-            return 1
+            raise ValueError("文件名不含 【S..】 表头，请用 --series/--volume 指定")
         header = f"{args.series}_{args.volume}"
         title = stem
     header = header.upper()
     if book_id(f"【{header}】") != header:
         raise ValueError(f"无效作品号：{header}")
+    out_stem = f"【{header}】{args.title or title or stem}"
+    if validate_archive_member_name(out_stem).name != out_stem:
+        raise ValueError(f"书目录名不能含路径分隔符：{out_stem}")
+    out_dir = (args.out or docx_path.parent).resolve()
+    return BookOutput(header, out_stem, None if args.no_pack else out_dir / (out_stem + ".epub"),
+                      args.unpacked.resolve() / out_stem if args.unpacked else None)
 
-    title = args.title or title
+
+def process_one(docx_path: Path, args: argparse.Namespace, *, batch_inputs: tuple[Path, ...] = (),
+                output: BookOutput | None = None) -> int:
+    try:
+        return _process_one(docx_path, args, output or book_output(docx_path, args), batch_inputs)
+    except Exception as exc:
+        print(f"[失败] {docx_path}：{exc}", file=sys.stderr)
+        return 1
+
+
+def _process_one(docx_path: Path, args: argparse.Namespace, output: BookOutput,
+                 batch_inputs: tuple[Path, ...]) -> int:
+    label = str(docx_path)
+    header = output.header
+    out_stem = output.stem
     creator = args.author or ""
     try:
         paragraphs, rel_map, media, core = parse_docx(docx_path)
@@ -996,8 +1002,8 @@ def _process_one(docx_path: Path, args: argparse.Namespace) -> int:
         tree = ET.fromstring(rendered)
         titles = [e for e in tree.iter() if e.tag.rsplit("}", 1)[-1] == "h1"]
         h2s = [heading_label(e) for e in tree.iter() if e.tag.rsplit("}", 1)[-1] == "h2"]
-        label = heading_label(titles[0]) if titles else ch["title"]
-        entries.append((fname, ch.get("nav_title", label), h2s))
+        chapter_label = heading_label(titles[0]) if titles else ch["title"]
+        entries.append((fname, ch.get("nav_title", chapter_label), h2s))
         text_files[fname] = extract_notes(rendered, notes, header)
 
     # 封面/彩页（docx 内嵌 + 源/用户提供）
@@ -1044,8 +1050,6 @@ def _process_one(docx_path: Path, args: argparse.Namespace) -> int:
     # 语言与元数据
     sample = "".join(blk["text"] for blk in paragraphs)
     language = args.language or detect_language(sample)
-    book_name = title or stem
-    out_stem = f"【{header}】{book_name}"
     uid = str(uuid.uuid4())
     meta = {"title": out_stem, "creator": creator or core.get("creator", ""),
             "language": language, "uuid": uid}
@@ -1067,31 +1071,27 @@ def _process_one(docx_path: Path, args: argparse.Namespace) -> int:
         "opf": render_opf(meta, text_file_order, sorted(image_bytes), cover_name, uid),
     }
     book["files"] = build_book_files(book)
-    validate_generated_book(book)
-
-    # 输出
-    if not args.no_pack:
-        epub_path = out_dir / f"{out_stem}.epub"
-        require_edit_target(epub_path, staging=args.staging)
-        try:
-            size = write_epub(book, epub_path)
-        except OSError as exc:
-            print(f"[失败] {label}：{exc}", file=sys.stderr)
-            return 1
-        if not args.quiet:
-            print(f"[{label}] -> {epub_path}（{size:,} bytes）")
-    if args.unpacked:
-        dest = args.unpacked.resolve() / out_stem
-        require_edit_target(dest, staging=args.staging)
-        try:
-            write_unpacked(book, dest)
-        except OSError as exc:
-            print(f"[失败] {label}：{exc}", file=sys.stderr)
-            return 1
-        if not args.quiet:
-            print(f"[{label}] 解包目录 -> {dest}")
-
+    epub_path, unpacked = output.epub, output.unpacked
+    materials = [*(batch_inputs or (docx_path,)), args.css, args.cover, args.images_from,
+                 *(args.illustrations_before or []), *(args.illustrations_after or [])]
+    for target in (epub_path, unpacked):
+        if target is None:
+            continue
+        resolved = require_edit_target(target, staging=args.staging)
+        for path in materials:
+            if path is None:
+                continue
+            source = Path(path)
+            if ((source.parent.resolve() / source.name).is_relative_to(resolved)
+                    or source.resolve().is_relative_to(resolved)
+                    or (target.is_file() and source.exists() and target.samefile(source))):
+                raise ValueError(f"输出目标会覆盖输入材料：{target} / {source}")
+    size = _write_outputs(book, epub_path, unpacked)
     if not args.quiet:
+        if epub_path is not None:
+            print(f"[{label}] -> {epub_path}（{size:,} bytes）")
+        if unpacked is not None:
+            print(f"[{label}] 解包目录 -> {unpacked}")
         print(f"        XHTML {len(text_files)} 个，图片 {len(image_bytes)} 张，"
               f"ruby 还原 {ruby_count} 处，丢弃 {len(dropped)} 段")
     return 0
@@ -1165,14 +1165,27 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as exc:
             ap.error(str(exc))
 
-    inputs = expand_inputs(args.paths, args.pattern)
+    inputs = tuple(expand_inputs(args.paths, args.pattern))
     if not inputs:
         print("没有匹配到任何输入", file=sys.stderr)
         return 1
 
     ok = failed = 0
+    jobs = []
     for docx in inputs:
-        if process_one(docx, args) == 0:
+        try:
+            jobs.append((docx, book_output(docx, args)))
+        except (OSError, ValueError) as exc:
+            print(f"[失败] {docx}：{exc}", file=sys.stderr)
+            failed += 1
+    try:
+        validate_output_targets(target for _, out in jobs
+                                for target in (out.epub, out.unpacked) if target is not None)
+    except (OSError, ValueError) as exc:
+        print(f"[失败] 批量输出目标无效：{exc}", file=sys.stderr)
+        return 1
+    for docx, output in jobs:
+        if process_one(docx, args, batch_inputs=inputs, output=output) == 0:
             ok += 1
         else:
             failed += 1
