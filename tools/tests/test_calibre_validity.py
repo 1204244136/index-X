@@ -431,7 +431,7 @@ class MainEntryTests(unittest.TestCase):
             process.returncode = 0
             return process
 
-        with patch.dict(os.environ, {"CALIBRE_CONFIG_DIRECTORY": "personal-config"}), \
+        with patch.object(os, "environ", {**os.environ, "CALIBRE_CONFIG_DIRECTORY": "personal-config"}), \
                 patch("check_epub_validity.worker_command", return_value=["python"]), \
                 patch("check_epub_validity.subprocess.Popen", side_effect=launch):
             run_checks_parallel([Target(Path("a.epub"), "epub"), Target(Path("b.epub"), "epub")],

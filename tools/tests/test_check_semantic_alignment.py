@@ -330,7 +330,7 @@ class SemanticCliEnvironmentTests(unittest.TestCase):
         self.assertTrue(pipeline.call_args.kwargs["strict"])
 
     def test_explicit_missing_python_is_nonzero(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {}, clear=True):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(os, "environ", {}):
             root = Path(tmp)
             add_unit(root, "S1_01", 1)
             missing = root / "missing-python"
@@ -339,7 +339,7 @@ class SemanticCliEnvironmentTests(unittest.TestCase):
     def test_environment_failure_never_falls_back_to_l1(self):
         args = argparse.Namespace(vector=True, auto_audit=False, strict=True, l1_only=False,
                                   top=None, vector_python=None, betweenlines_dir=None)
-        with patch.dict(os.environ, {}, clear=True), \
+        with patch.object(os, "environ", {}), \
                 patch.object(semantic, "vector_dependencies_available", return_value=False), \
                 patch.object(semantic, "vector_python_candidates", return_value=[]):
             self.assertEqual(semantic.ensure_vector_environment(args, ["--strict"]), 2)
@@ -350,12 +350,12 @@ class SemanticCliEnvironmentTests(unittest.TestCase):
             executable.touch()
             args = argparse.Namespace(vector=True, auto_audit=False, strict=True, l1_only=False,
                                       top=None, vector_python=executable, betweenlines_dir=None)
-            with patch.dict(os.environ, {}, clear=True), \
+            with patch.object(os, "environ", {}), \
                     patch.object(semantic, "vector_dependencies_available", return_value=False), \
                     patch.object(semantic.subprocess, "run", return_value=subprocess.CompletedProcess([], 7)) as run:
                 self.assertEqual(semantic.ensure_vector_environment(args, ["--strict"]), 7)
                 self.assertEqual(run.call_args.kwargs["env"][semantic.VECTOR_REEXEC_MARKER], "1")
-            with patch.dict(os.environ, {semantic.VECTOR_REEXEC_MARKER: "1"}, clear=True), \
+            with patch.object(os, "environ", {semantic.VECTOR_REEXEC_MARKER: "1"}), \
                     patch.object(semantic, "vector_dependencies_available", return_value=False), \
                     patch.object(semantic.subprocess, "run") as run:
                 self.assertEqual(semantic.ensure_vector_environment(args, ["--strict"]), 2)
@@ -363,27 +363,27 @@ class SemanticCliEnvironmentTests(unittest.TestCase):
 
     def test_project_environments_and_legacy_explicit_configuration(self):
         args = argparse.Namespace(vector_python=None, betweenlines_dir=None)
-        with patch.dict(os.environ, {}, clear=True), patch.object(semantic, "ROOT_DIR", Path("/workspace/index-X")):
+        with patch.object(os, "environ", {}), patch.object(semantic, "ROOT_DIR", Path("/workspace/index-X")):
             self.assertEqual(semantic.vector_python_candidates(args), [
                 Path("/workspace/index-X/.venv-vector/Scripts/python.exe"),
                 Path("/workspace/index-X/.venv-vector/bin/python"),
                 Path("/workspace/index-X/.venv/Scripts/python.exe"),
                 Path("/workspace/index-X/.venv/bin/python"),
             ])
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"BETWEENLINES_DIR": tmp}, clear=True):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(os, "environ", {"BETWEENLINES_DIR": tmp}):
             self.assertEqual(semantic.vector_python_candidates(args)[0], Path(tmp).resolve() / ".venv/Scripts/python.exe")
 
     def test_cli_directory_overrides_environment_python(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
-                "INDEX_X_VECTOR_PYTHON": "wrong-python", "BETWEENLINES_PYTHON": "also-wrong"}, clear=True):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(os, "environ", {
+                "INDEX_X_VECTOR_PYTHON": "wrong-python", "BETWEENLINES_PYTHON": "also-wrong"}):
             args = argparse.Namespace(vector_python=None, betweenlines_dir=Path(tmp))
             self.assertEqual(semantic.vector_python_candidates(args)[0], Path(tmp).resolve() / ".venv/Scripts/python.exe")
 
     def test_neutral_environment_variable_overrides_legacy_configuration(self):
         args = argparse.Namespace(vector_python=None, betweenlines_dir=None)
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
+        with tempfile.TemporaryDirectory() as tmp, patch.object(os, "environ", {
                 "INDEX_X_VECTOR_PYTHON": tmp, "BETWEENLINES_PYTHON": "wrong-python",
-                "BETWEENLINES_DIR": "wrong-directory"}, clear=True):
+                "BETWEENLINES_DIR": "wrong-directory"}):
             self.assertEqual(semantic.vector_python_candidates(args), [Path(tmp).absolute()])
 
     def test_explicit_python_keeps_virtualenv_symlink(self):
@@ -399,14 +399,14 @@ class SemanticCliEnvironmentTests(unittest.TestCase):
     def test_current_ready_environment_runs_without_delegation(self):
         args = argparse.Namespace(vector=True, auto_audit=False, strict=False, l1_only=False,
                                   top=None, vector_python=None, betweenlines_dir=None)
-        with patch.dict(os.environ, {}, clear=True), \
+        with patch.object(os, "environ", {}), \
                 patch.object(semantic, "vector_dependencies_available", return_value=True), \
                 patch.object(semantic.subprocess, "run") as run:
             self.assertIsNone(semantic.ensure_vector_environment(args, ["--vector"]))
             run.assert_not_called()
 
     def test_missing_explicit_directory_does_not_use_current_ready_environment(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {}, clear=True):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(os, "environ", {}):
             args = argparse.Namespace(vector=True, auto_audit=False, strict=False, l1_only=False,
                                       top=None, vector_python=None, betweenlines_dir=Path(tmp) / "missing")
             with patch.object(semantic, "vector_dependencies_available", return_value=True), \
@@ -424,7 +424,7 @@ class SemanticCliEnvironmentTests(unittest.TestCase):
             candidates.assert_not_called()
 
     def test_local_vector_environment_is_selected_before_base_environment(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {}, clear=True), \
+        with tempfile.TemporaryDirectory() as tmp, patch.object(os, "environ", {}), \
                 patch.object(semantic, "ROOT_DIR", Path(tmp)), \
                 patch.object(semantic, "vector_dependencies_available", return_value=False), \
                 patch.object(semantic.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:

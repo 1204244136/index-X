@@ -184,7 +184,7 @@ class EditTargetTests(unittest.TestCase):
 
     def test_configured_onedrive_path_is_rejected(self):
         cloud = Path(self.tmp.name) / "cloud-with-custom-name"
-        with patch.dict(os.environ, {"OneDrive": str(cloud)}):
+        with patch.object(os, "environ", {**os.environ, "OneDrive": str(cloud)}):
             with self.assertRaises(edit_safety.EditSafetyError):
                 edit_safety.require_edit_target(cloud / "book", staging=True)
 

@@ -873,12 +873,13 @@ python tools/epub_composition_metrics.py <目录或epub> [--csv OUT.csv] [--page
 
 ## C0 共享内核
 
-无 CLI 的共享规则与原子写入能力。**同一规则只维护一份实现**，模块不另建工作流入口、不承担入口编排或语义裁定。修改共享模块或其调用方后运行对应矩阵测试及：
+无 CLI 的共享规则与原子写入能力。**同一规则只维护一份实现**，模块不另建工作流入口、不承担入口编排或语义裁定。修改共享模块或其调用方后，先运行成员表中的定向测试，再用仓库并发入口跑一遍全套：
 
 ```powershell
 python tools/tests/run_tests.py
-python -m unittest discover -s tools/tests -p "test_*.py" -v
 ```
+
+需要单进程复现时，可改用 `python -m unittest discover -s tools/tests -p "test_*.py" -v`。
 
 同一批次的文件写入使用 `file_transaction.py` 的临时文件／临时目录和失败回滚：`normalize_single.py` 的目录模式、`normalize_paired.py`、`reorder_notes.py`、发布入口的单书镜像与 `sync_file_changes()` 在捕获到写入异常时恢复本批次原始字节。发布流程的每本书以书目录为事务边界；多本书之间不组成一个跨目录事务，成功书籍可以提交、失败书籍保留变更等待重试。进程被强制终止或文件系统本身拒绝回滚时，工具只能保留恢复副本并报告，不能宣称断电级事务。
 

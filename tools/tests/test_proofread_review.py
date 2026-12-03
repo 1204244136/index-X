@@ -168,8 +168,9 @@ class WorktreeCollectionTests(unittest.TestCase):
             root = Path(directory)
 
             def git(*args):
-                return subprocess.run(["git", *args], cwd=root, check=True,
-                                      capture_output=True)
+                result = subprocess.run(["git", *args], cwd=root, capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stderr.decode("utf-8", "replace"))
+                return result
 
             git("init", "-q")
             text_dir = root / "EPUB"
