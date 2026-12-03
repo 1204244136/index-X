@@ -18,6 +18,7 @@ INDEX_X_ROOT = TYPESET_ROOT.parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+from lib.es3_literal import to_es3_literal  # noqa: E402
 from lib.plan_scale import scale_plan_to_canvas  # noqa: E402
 from lib.psd_locate import PSD_OVERRIDE, resolve_psd  # noqa: E402
 from lib.rules import verify_jsx_boms  # noqa: E402
@@ -30,6 +31,20 @@ _SENSITIVE_PATTERNS = re.compile(
 
 
 class TypesetCoreTests(unittest.TestCase):
+    def test_plan_literal_preserves_special_characters_and_photoshop_returns(self) -> None:
+        text = '甲\r\n乙\n丙\r丁\t"\\\x00\u2028\u2029\ud800'
+        literal = to_es3_literal(text)
+        self.assertEqual(literal, r'"甲\r乙\r丙\r丁\t\"\\\u0000\u2028\u2029\ud800"')
+        self.assertEqual(json.loads(literal), text.replace("\r\n", "\r").replace("\n", "\r"))
+
+    def test_plan_literal_preserves_nested_layout_and_quotes_non_identifier_keys(self) -> None:
+        self.assertEqual(to_es3_literal({
+            "layers": [{"text": ["甲", 12, 0.5, True, False]}, None],
+            "key\n": {}, "日\u2028文": [],
+        }), '{\n    layers: [\n        {\n'
+            '            text: ["甲", 12, 0.5, true, false]\n        },\n        null\n    ],\n'
+            '    "key\\r": {},\n    "日\\u2028文": []\n}')
+
     def test_all_jsx_have_utf8_bom(self) -> None:
         missing = verify_jsx_boms(fix=False, repo_root=TYPESET_ROOT)
         self.assertEqual(missing, [], f"JSX files missing UTF-8 BOM: {missing}")

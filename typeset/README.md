@@ -26,6 +26,8 @@
 | `typeset/inbox/` | 无字底图临时投放目录（仅说明入 Git，图片与 PSD 全忽略） | 仅说明 |
 | `.cache/typeset/` | 运行态输出：`batch_out/`、`compare_sheets/`、`audit/`、`bin/`、`staging_lossless/`（可选缩放中间图）、`active_plan.jsx`、`active_patch.jsx`、`local.json` | 否（`.gitignore`） |
 
+`patch` 与 `prepare` 共用 `lib/es3_literal.py` 将参数写成 ExtendScript 字面量。文本中的 CRLF、LF、CR 均编译为 Photoshop 段落回车；Unicode 行分隔符（U+2028）和段落分隔符（U+2029）以转义形式保留原值。`lib/rules.py` 独立以 ASCII JSON 编译排版规则。
+
 ---
 
 ## 运行环境与配置

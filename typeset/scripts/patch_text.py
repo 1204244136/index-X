@@ -25,6 +25,7 @@ from config import (  # noqa: E402
     STAGING_LOSSLESS_DIR,
     TYPESET_ROOT,
 )
+from lib.es3_literal import to_es3_literal as _to_es3_literal  # noqa: E402
 from lib.psd_binary import parse_psd_detailed  # noqa: E402
 from lib.psd_locate import resolve_psd  # noqa: E402
 from lib.rules import JPG_EXPORT_DEFAULTS, UTF8_BOM  # noqa: E402
@@ -44,57 +45,6 @@ def _infer_series(img_name: str) -> str:
     if stem.lower().startswith("s6."):
         return "S6"
     return stem.split("_")[0].upper()
-
-
-def _es3_string(s: str) -> str:
-    s = s.replace("\r\n", "\r").replace("\n", "\r")
-    out = ['"']
-    for ch in s:
-        o = ord(ch)
-        if ch == '"':
-            out.append('\\"')
-        elif ch == "\\":
-            out.append("\\\\")
-        elif ch == "\r":
-            out.append("\\r")
-        elif ch == "\t":
-            out.append("\\t")
-        elif o < 0x20:
-            out.append(f"\\u{o:04x}")
-        else:
-            out.append(ch)
-    out.append('"')
-    return "".join(out)
-
-
-def _to_es3_literal(obj: Any, indent: int = 0) -> str:
-    pad = "    " * indent
-    if obj is None:
-        return "null"
-    if isinstance(obj, bool):
-        return "true" if obj else "false"
-    if isinstance(obj, (int, float)):
-        return repr(obj)
-    if isinstance(obj, str):
-        return _es3_string(obj)
-    if isinstance(obj, list):
-        if not obj:
-            return "[]"
-        if all(isinstance(x, (int, float, bool, str)) for x in obj) and len(obj) <= 6:
-            return "[" + ", ".join(_to_es3_literal(x) for x in obj) + "]"
-        items = [f"{pad}    {_to_es3_literal(x, indent + 1)}" for x in obj]
-        return "[\n" + ",\n".join(items) + f"\n{pad}]"
-    if isinstance(obj, dict):
-        if not obj:
-            return "{}"
-        items = [
-            f"{pad}    {k}: {_to_es3_literal(v, indent + 1)}"
-            if re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", str(k))
-            else f"{pad}    {_es3_string(str(k))}: {_to_es3_literal(v, indent + 1)}"
-            for k, v in obj.items()
-        ]
-        return "{\n" + ",\n".join(items) + f"\n{pad}}}"
-    raise TypeError(f"Unsupported type for ES3 literal: {type(obj)}")
 
 
 def _load_layout_layers(img_name: str) -> tuple[str, dict[str, Any] | None]:

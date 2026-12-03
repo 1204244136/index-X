@@ -30,6 +30,7 @@ from config import (  # noqa: E402
     TYPESET_ROOT,
 )
 from align_jp_ref import find_best_jp_for_clean, render_overlay  # noqa: E402
+from lib.es3_literal import to_es3_literal  # noqa: E402
 from lib.jpg_compress import find_stale_staging_png  # noqa: E402
 from lib.plan_scale import scale_plan_to_canvas  # noqa: E402
 from lib.rules import JPG_EXPORT_DEFAULTS, UTF8_BOM  # noqa: E402
@@ -73,59 +74,6 @@ def _resolve_repo_path(p_str: str) -> Path:
         if ext_cand.exists():
             return ext_cand
     return cand
-
-
-def _es3_string(s: str) -> str:
-    """Serialize string to pure ExtendScript ES3 string literal with normalized \\r linebreaks."""
-    s = s.replace("\r\n", "\r").replace("\n", "\r")
-    out = ['"']
-    for ch in s:
-        o = ord(ch)
-        if ch == '"':
-            out.append('\\"')
-        elif ch == "\\":
-            out.append("\\\\")
-        elif ch == "\r":
-            out.append("\\r")
-        elif ch == "\t":
-            out.append("\\t")
-        elif o < 0x20:
-            out.append(f"\\u{o:04x}")
-        else:
-            out.append(ch)
-    out.append('"')
-    return "".join(out)
-
-
-def to_es3_literal(obj, indent: int = 0) -> str:
-    """Convert Python JSON data structure cleanly into valid ExtendScript ES3 source."""
-    pad = "    " * indent
-    if obj is None:
-        return "null"
-    if isinstance(obj, bool):
-        return "true" if obj else "false"
-    if isinstance(obj, (int, float)):
-        return repr(obj)
-    if isinstance(obj, str):
-        return _es3_string(obj)
-    if isinstance(obj, list):
-        if not obj:
-            return "[]"
-        if all(isinstance(x, (int, float, bool, str)) for x in obj) and len(obj) <= 6:
-            return "[" + ", ".join(to_es3_literal(x) for x in obj) + "]"
-        items = [f"{pad}    {to_es3_literal(x, indent + 1)}" for x in obj]
-        return "[\n" + ",\n".join(items) + f"\n{pad}]"
-    if isinstance(obj, dict):
-        if not obj:
-            return "{}"
-        items = [
-            f"{pad}    {k}: {to_es3_literal(v, indent + 1)}"
-            if re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", str(k))
-            else f"{pad}    {_es3_string(str(k))}: {to_es3_literal(v, indent + 1)}"
-            for k, v in obj.items()
-        ]
-        return "{\n" + ",\n".join(items) + f"\n{pad}}}"
-    raise TypeError(f"Unsupported type for ES3 literal: {type(obj)}")
 
 
 def load_and_normalize_plan(plan_path: Path, *, auto_scale: bool = True, legacy_ps_jpg: bool = False) -> dict:
