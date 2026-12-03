@@ -40,7 +40,7 @@ else:
     from cli_output import configure_output
 from publish_preflight import validate_publication  # noqa: E402
 from file_transaction import rollback_paths  # noqa: E402
-from manifest import scan_cache, load_manifest, save_manifest  # noqa: E402
+from manifest import load_manifest, merge_book_records, save_manifest, scan_cache  # noqa: E402
 from package_cache_epubs import package_book, PackageError  # noqa: E402
 from sync_lock import SyncLockBusy, cache_lock  # noqa: E402
 from sync_core import (  # noqa: E402
@@ -53,7 +53,6 @@ from sync_core import (  # noqa: E402
     missing_baseline_sides,
     remove_pull_state_record,
     sync_file_changes,
-    update_manifest_for_book,
     upload_book,
 )
 
@@ -110,7 +109,7 @@ def retire_removed_book(
       如 S5 外典合订卷已拆分为独立作品）；
     - pull-state 记录同步移除。
     外部目标先校验；归档、外部 EPUB 与 pull-state 的删除共用回滚边界。
-    成功返回后，清单基线随 update_manifest_for_book 自动清掉该书记录，
+    成功返回后，批次清单会移除该书记录，
     变更列表不再反复出现。
     """
     side, book = book_key.split("/", 1)
@@ -302,7 +301,7 @@ def _publish(args: argparse.Namespace) -> int:
     baseline = load_manifest(cache)
     # --force changes detection, not the already-published records of books
     # outside this invocation's scope.
-    manifest_files = dict(baseline or {})
+    published_baseline = baseline or {}
     if baseline is None:
         if args.force:
             print("警告: 未找到清单，--force 模式将处理所有文件。", file=sys.stderr)
@@ -439,7 +438,7 @@ def _publish(args: argparse.Namespace) -> int:
 
     # Publish each changed book
     print("\n== 发布 ==")
-    successful: list[str] = []
+    successful: set[str] = set()
     failed: list[tuple[str, str]] = []
 
     for book_key in sorted(changes.keys()):
@@ -454,7 +453,7 @@ def _publish(args: argparse.Namespace) -> int:
             full_mirror=args.force,
         )
         if success:
-            successful.append(book_key)
+            successful.add(book_key)
         else:
             failed.append((book_key, msg))
             print(f"  [失败] {msg}", file=sys.stderr)
@@ -462,9 +461,7 @@ def _publish(args: argparse.Namespace) -> int:
     # Update manifest for successful books only (failed books stay "changed")
     if successful:
         print("\n== 更新清单 ==")
-        for book_key in successful:
-            update_manifest_for_book(manifest_files, book_key, current)
-        save_manifest(cache, manifest_files)
+        save_manifest(cache, merge_book_records(published_baseline, current, successful))
         print(f"  已更新 {len(successful)} 本书的清单记录。")
 
     # Summary

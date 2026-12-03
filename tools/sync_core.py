@@ -10,6 +10,7 @@ import zipfile
 from pathlib import Path
 
 from file_transaction import atomic_write_bytes, rollback_paths
+from manifest import parse_book_path
 from path_safety import is_extract_artifact
 from sync_lock import cache_lock
 
@@ -120,13 +121,6 @@ def _remove_pull_state_record(cache_root: Path, book_key: str) -> bool:
     if removed:
         atomic_write_bytes(state_path, "".join(f"{line}\n" for line in kept).encode("utf-8"))
     return removed
-
-
-def parse_book_path(rel_path: str) -> tuple[str, str, str] | None:
-    parts = rel_path.split("/", 2)
-    if len(parts) < 3:
-        return None
-    return parts[0], parts[1], parts[2]
 
 
 def missing_baseline_sides(
@@ -346,17 +340,3 @@ def sync_file_changes(
     finally:
         if not backup.exists():
             shutil.rmtree(staging, ignore_errors=True)
-
-
-def update_manifest_for_book(
-    manifest: dict[str, str], book_key: str, current: dict[str, str]
-) -> None:
-    prefix = book_key + "/"
-    for path in list(manifest):
-        if path.startswith(prefix):
-            del manifest[path]
-    manifest.update(
-        (path, hash_value)
-        for path, hash_value in current.items()
-        if path.startswith(prefix)
-    )

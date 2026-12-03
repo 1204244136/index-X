@@ -157,6 +157,26 @@ def load_manifest(cache_root: Path) -> dict[str, str] | None:
     return data.get("files", {})
 
 
+def parse_book_path(rel_path: str) -> tuple[str, str, str] | None:
+    parts = rel_path.split("/", 2)
+    if len(parts) < 3:
+        return None
+    return parts[0], parts[1], parts[2]
+
+
+def merge_book_records(
+    baseline: dict[str, str], current: dict[str, str], selected: set[str]
+) -> dict[str, str]:
+    """Replace the selected books' records with their current file hashes."""
+    def in_scope(path: str) -> bool:
+        parts = parse_book_path(path)
+        return parts is not None and f"{parts[0]}/{parts[1]}" in selected
+
+    result = {path: digest for path, digest in baseline.items() if not in_scope(path)}
+    result.update((path, digest) for path, digest in current.items() if in_scope(path))
+    return result
+
+
 def update_manifest_books(
     cache_root: Path, book_keys: list[str], files: dict[str, str]
 ) -> None:
@@ -168,10 +188,9 @@ def update_manifest_books(
     for key in book_keys:
         if not _BOOK_KEY_RE.fullmatch(key) or key.endswith(("/.", "/..")):
             raise ValueError(f"非法书籍键：{key}")
-        prefix = key.rstrip("/") + "/"
-        for path in list(files):
-            if path.startswith(prefix):
-                del files[path]
+    selected = set(book_keys)
+    current = {}
+    for key in sorted(selected):
         book_dir = cache_root / key
         if not book_dir.is_dir():
             continue
@@ -183,7 +202,10 @@ def update_manifest_books(
             if is_extract_artifact(path, root=cache_root):
                 continue
             rel = path.relative_to(cache_root).as_posix()
-            files[rel] = compute_hash(path)
+            current[rel] = compute_hash(path)
+    updated = merge_book_records(files, current, selected)
+    files.clear()
+    files.update(updated)
 
 
 def main() -> int:
@@ -216,6 +238,9 @@ def main() -> int:
                 count, path = save_manifest(cache)
     except SyncLockBusy as exc:
         print(f"[阻断] {exc}", file=sys.stderr)
+        return 1
+    except ValueError as exc:
+        print(f"[错误] {exc}", file=sys.stderr)
         return 1
     print(f"清单：{path}（{count} 个文件）")
     return 0

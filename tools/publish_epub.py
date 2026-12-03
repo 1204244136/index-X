@@ -39,7 +39,7 @@ else:
     from cli_output import configure_output
 from publish_preflight import validate_publication  # noqa: E402
 from file_transaction import rollback_paths  # noqa: E402
-from manifest import load_manifest, save_manifest, scan_cache, scan_epub  # noqa: E402
+from manifest import load_manifest, merge_book_records, save_manifest, scan_cache, scan_epub  # noqa: E402
 from package_cache_epubs import package_book, PackageError  # noqa: E402
 from sync_lock import SyncLockBusy, cache_lock  # noqa: E402
 from sync_core import (  # noqa: E402
@@ -50,7 +50,6 @@ from sync_core import (  # noqa: E402
     find_conflicts,
     missing_baseline_sides,
     sync_file_changes,
-    update_manifest_for_book,
     upload_book,
 )
 
@@ -187,7 +186,7 @@ def _publish(args: argparse.Namespace) -> int:
     # Baseline = manifest.json, which records the last-published cache/EPUB state.
     baseline = load_manifest(cache)
     # A forced rebuild must retain the published baseline of unselected books.
-    manifest_files = dict(baseline or {})
+    published_baseline = baseline or {}
     if baseline is None:
         if args.force:
             print("警告: 未找到清单，--force 模式将把 EPUB/ 全部视为变更。", file=sys.stderr)
@@ -333,7 +332,7 @@ def _publish(args: argparse.Namespace) -> int:
         return 1
 
     print("\n== 发布（EPUB/ -> OneDrive + 缓存）==")
-    successful: list[str] = []
+    successful: set[str] = set()
     failed: list[tuple[str, str]] = [
         (book_key, "缓存存在未发布修改，已跳过") for book_key in sorted(conflicted)
     ]
@@ -349,7 +348,7 @@ def _publish(args: argparse.Namespace) -> int:
             full_mirror=args.force or args.overwrite_cache,
         )
         if success:
-            successful.append(book_key)
+            successful.add(book_key)
         else:
             failed.append((book_key, msg))
             print(f"  [失败] {msg}", file=sys.stderr)
@@ -358,9 +357,7 @@ def _publish(args: argparse.Namespace) -> int:
     # "changed" and are retried on the next run.
     if successful:
         print("\n== 更新清单 ==")
-        for book_key in successful:
-            update_manifest_for_book(manifest_files, book_key, current)
-        save_manifest(cache, manifest_files)
+        save_manifest(cache, merge_book_records(published_baseline, current, successful))
         print(f"  已更新 {len(successful)} 本书的清单记录。")
 
     print("\n== 完成 ==")

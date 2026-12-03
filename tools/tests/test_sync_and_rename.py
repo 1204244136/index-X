@@ -616,9 +616,17 @@ class PlaceholderTests(unittest.TestCase):
     def test_update_manifest_books_rejects_traversal_and_invalid_side(self):
         from manifest import update_manifest_books
         with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            selected = root / "chinese-text/book"
+            selected.mkdir(parents=True)
+            (selected / "chapter").write_bytes(b"new")
             for bad in ("chinese-text/..", "other-side/book", "chinese-text/a/b"):
-                with self.assertRaises(ValueError):
-                    update_manifest_books(Path(tmp), [bad], {})
+                records = {"chinese-text/book/chapter": "previous"}
+                with self.subTest(bad=bad), patch("manifest.compute_hash") as digest:
+                    with self.assertRaises(ValueError):
+                        update_manifest_books(root, ["chinese-text/book", bad], records)
+                    digest.assert_not_called()
+                    self.assertEqual(records, {"chinese-text/book/chapter": "previous"})
 
 
 if __name__ == "__main__":
