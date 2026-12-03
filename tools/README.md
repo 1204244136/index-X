@@ -270,6 +270,8 @@ python tools/package_cache_epubs.py --source EPUB --output output/epubs --patter
 
 发布 CI 先运行并发工具测试（`run_tests.py`）与文档合同检查（`check_project_docs.py`），再执行共享发布预检（`publish_preflight.py --source EPUB`，覆盖单侧体检与容器／XML／资源）后打包；没有日文源的 CI 明确只做单侧检查。calibre 是本地补充合法性校验，不是云端必需运行时。自动规范化 CI 的提交与工作站回流边界见 AGENTS（预案 P7）。
 
+发布资产按同一份系列表生成合集和单行本下载说明。全量合集包含 S0，番外合集包含 S5、S6。合集内保留完整书名，独立下载使用作品号短名。短名重复或被既有文件占用时，工作流在生成合集和改名前停止。
+
 ## C2 导入与交稿往返
 
 管「源 → 成品」的构建：交稿 docx ＋素材 → EPUB 成品，以及 BW 分页源 → 章节文件、S5 合订卷拆分、成品 ↔ 交稿往返。不管成品的后续结构修复（C3）与规范检查（C4）。流程见两个 skill：日文源侧 [bw-source-import skill](../.agents/skills/bw-source-import/SKILL.md)（源 → 日文工作源），交稿侧 [volume-import skill](../.agents/skills/volume-import/SKILL.md)（交稿 → 成品）；本簇只写命令合同。
