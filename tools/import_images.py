@@ -48,16 +48,13 @@ def suggest(args) -> int:
         return 2
     lines = [f"素材 {len(sources)} 张 / 日文原图 {len(targets)} 张"
              + ("" if pillow_available() else "（未安装 Pillow，只能按尺寸与文件名给低置信建议）")]
+    target_hashes = [(target, dhash(target)) for target in targets]
     for path in sources:
         size = dimensions(path)
         source_hash = dhash(path)
-        ranked = sorted(((hamming(source_hash, dhash(target)), target) for target in targets),
-                        key=lambda item: (item[0] < 0, item[0]))
-        best = ranked[0] if ranked else None
-        if best is None:
-            lines.append(f"{path.name}\t未知\t指纹不可用")
-            continue
-        distance, match = best
+        distances = ((hamming(source_hash, target_hash), target)
+                     for target, target_hash in target_hashes)
+        distance, match = min(distances, key=lambda item: (item[0] < 0, item[0]))
         confidence = "低" if distance < 0 else ("高" if distance <= 6 else ("中" if distance <= 16 else "低"))
         archive_name = f"{args.work}-{match.name}" if args.work and not match.name.startswith(f"{args.work}-") else match.name
         lines.append(f"{path.name}\t{size}\t->\t{archive_name}\t距离 {distance}（{confidence}）")

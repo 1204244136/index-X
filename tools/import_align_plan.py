@@ -514,12 +514,18 @@ def report_inputs(plan: dict, docx: Path, jp_dir: Path) -> tuple[list[Path], lis
     return files, directories
 
 
-def build(jp_dir: Path, plan: dict, docx: Path, report_path: Path | None):
+def _read_chapters(docx: Path) -> list[dict]:
+    paragraphs, _, _, _ = read_docx(docx, collapse_whitespace=False)
+    return split_chapters(paragraphs)
+
+
+def build(jp_dir: Path, plan: dict, docx: Path, report_path: Path | None, *,
+          chapters: list[dict] | None = None):
     if report_path:
         files, directories = report_inputs(plan, docx, jp_dir)
         report_path = require_report_target(report_path, protected_files=files, protected_dirs=directories)
-    paragraphs, _, _, _ = read_docx(docx, collapse_whitespace=False)
-    chapters = split_chapters(paragraphs)
+    if chapters is None:
+        chapters = _read_chapters(docx)
     plan_chapters = plan["chapters"]
     if len(chapters) != len(plan_chapters):
         raise PlanError(f"交稿章数 {len(chapters)} 与计划章数 {len(plan_chapters)} 不一致")
@@ -548,9 +554,10 @@ def build(jp_dir: Path, plan: dict, docx: Path, report_path: Path | None):
     return report, odd_total, deltas
 
 
-def skeleton(docx: Path, work_id: str, book_dir: str, jp_root: Path, jp_dir: Path) -> dict:
-    paragraphs, _, _, _ = read_docx(docx, collapse_whitespace=False)
-    chapters = split_chapters(paragraphs)
+def skeleton(docx: Path, work_id: str, book_dir: str, jp_root: Path, jp_dir: Path, *,
+             chapters: list[dict] | None = None) -> dict:
+    if chapters is None:
+        chapters = _read_chapters(docx)
     index = header_index(jp_dir)
     jp_files = sorted(index.items(), key=lambda item: (content_sequence(item[0]) or 0, item[0]))
     if len(chapters) != len(jp_files):
@@ -622,10 +629,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     try:
+        chapters = None
         if args.plan:
             plan = load_plan(args.plan)
         else:
-            plan = skeleton(args.docx, args.work, args.book_dir, args.jp_root, jp_dir)
+            chapters = _read_chapters(args.docx)
+            plan = skeleton(args.docx, args.work, args.book_dir, args.jp_root, jp_dir, chapters=chapters)
         files, directories = report_inputs(plan, args.docx, jp_dir)
         if args.plan:
             files.append(args.plan)
@@ -636,7 +645,7 @@ def main(argv: list[str] | None = None) -> int:
                 protected_dirs=[*directories, *(other for key, other in outputs.items() if key != name)])
             for name, path in outputs.items()
         }
-        report, odd, deltas = build(jp_dir, plan, args.docx, None)
+        report, odd, deltas = build(jp_dir, plan, args.docx, None, chapters=chapters)
     except (ValueError, OSError) as exc:
         print(f"[阻断] {exc}", file=sys.stderr)
         return 2

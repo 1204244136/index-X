@@ -710,6 +710,28 @@ class AlignAndImageEdgeTests(unittest.TestCase):
             ])
             self.assertEqual(code, 1)
 
+    def test_image_suggestions_hash_each_input_once_and_preserve_tied_matches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src, jp = root / "src", root / "jp"
+            src.mkdir()
+            jp.mkdir()
+            hashes = {src / "a.png": 0, src / "b.png": 3, jp / "0-bad.png": None,
+                      jp / "1-first.png": 1, jp / "2-tied.png": 2, jp / "3-best.png": 3}
+            for path in hashes:
+                path.write_bytes(PNG_1PX)
+            out = root / "map.txt"
+            with patch.object(import_images, "dhash", side_effect=hashes.__getitem__) as fingerprint, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                code = import_images.main(["suggest", "--src", str(src), "--jp-dir", str(jp),
+                                           "--work", "S4_04", "--out", str(out)])
+            self.assertEqual(code, 0)
+            self.assertCountEqual([call.args[0] for call in fingerprint.call_args_list], hashes)
+            rows = out.read_text(encoding="utf-8").splitlines()[1:]
+            self.assertEqual([row.split("\t")[3:] for row in rows], [
+                ["S4_04-1-first.png", "距离 1（高）"], ["S4_04-3-best.png", "距离 0（高）"],
+            ])
+
     def test_import_images_suggest_negative_distance_is_low_and_protected_out_blocks(self):
         import argparse
         with tempfile.TemporaryDirectory() as tmp:

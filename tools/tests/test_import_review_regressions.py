@@ -238,6 +238,24 @@ class ImportAnalysisSafetyTests(unittest.TestCase):
     def align_args(self, docx, jp):
         return [str(docx), "--work", "S1_01", "--book-dir", "【S1_01】测试", "--jp-dir", str(jp)]
 
+    def test_alignment_plan_and_report_use_one_docx_parse_per_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            docx, jp, _, _ = make_inputs(root, two_chapters=True)
+            out, report = root / "generated.json", root / "gaps.txt"
+            args = self.align_args(docx, jp) + ["--jp-root", str(root), "--report", str(report)]
+            expected_plan = import_align_plan.skeleton(docx, "S1_01", "【S1_01】测试", root, jp)
+            expected_lines, _, _ = import_align_plan.build(jp, expected_plan, docx, None)
+            for options in (["--out", str(out)], ["--plan", str(out)]):
+                with self.subTest(options=options), \
+                        patch.object(import_align_plan, "read_docx", wraps=import_align_plan.read_docx) as read, \
+                        patch.object(import_align_plan, "split_chapters", wraps=import_align_plan.split_chapters) as split:
+                    self.assertEqual(self.run_command(import_align_plan.main, args + options), 0)
+                    read.assert_called_once_with(docx, collapse_whitespace=False)
+                    split.assert_called_once()
+                    self.assertEqual(json.loads(out.read_text(encoding="utf-8")), expected_plan)
+                    self.assertEqual(report.read_text(encoding="utf-8"), "\n".join(expected_lines) + "\n")
+
     def test_outline_outputs_cannot_overwrite_docx_or_each_other(self):
         for option in ("--out", "--summary"):
             with self.subTest(option=option), tempfile.TemporaryDirectory() as tmp:
