@@ -27,6 +27,19 @@
 
 本节供智能体选择工具、配置输入并判断实际执行覆盖。面向使用者的资料定位、恢复和受阻说明按 [智能体资料访问流程](../docs/agents/reference-access.md) 执行；使用者／维护者的上游资料清单也由该文维护。普通中文查询与打包无需外部内容，原文工作源及缓存是生成物，按任务准备后再调用对应入口。
 
+若不需要完整提交历史或仅需运行文本侧工具，可按需求选择浅克隆或免图片稀疏检出（打包 EPUB 或图片校验仍需完整检出 `EPUB/**/Images/*`）：
+
+```bash
+# 仅获取最新快照（含完整图片，可正常打包与体检）
+git clone --depth 1 https://github.com/1204244136/index-X.git
+
+# 仅查正文／跑文本工具（跳过图片资源）
+git clone --filter=blob:none --no-checkout https://github.com/1204244136/index-X.git
+cd index-X
+git sparse-checkout set --no-cone '/*' '!/EPUB/**/Images/*'
+git checkout
+```
+
 软件按入口准备：表格读取使用 openpyxl、图片工具使用 Pillow，相应转换与补充校验使用 calibre；L2 语义检查需要 PyTorch、SentenceTransformers 及对应模型。BetweenLines 本身不是本仓库基础运行前提，只有使用其 AI 校对流程时才另行部署并配置实际采用的档案、预设和接口。外部分发与现有工作状态的初始化／保全按 C1 合同执行。
 
 ### 创建与核验独立环境

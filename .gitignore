@@ -15,4 +15,6 @@ typeset/inbox/*.webp
 typeset/inbox/*.psd
 typeset/**/*.psd
 *.log
+*.epub
+output/
 

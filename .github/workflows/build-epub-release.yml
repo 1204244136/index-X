@@ -29,8 +29,6 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
-        with:
-          fetch-tags: true
 
       - name: Prepare release metadata
         env:
@@ -60,16 +58,29 @@ jobs:
           FORCE_RELEASE: ${{ inputs.force_release }}
         run: |
           set -euo pipefail
+          REMOTE_TAGS=$(git ls-remote --tags origin)
           if [ "${FORCE_RELEASE}" != "true" ]; then
-            PUBLISHED_TAGS=$(git tag --points-at "${GITHUB_SHA}" | grep -E '^20[0-9]{2}\.[0-9]{2}\.[0-9]{2}$' || true)
+            PUBLISHED_TAGS=$(printf '%s\n' "${REMOTE_TAGS}" | awk -v sha="${GITHUB_SHA}" '
+              $1 == sha && $2 ~ /^refs\/tags\/20[0-9]{2}\.[0-9]{2}\.[0-9]{2}(\^\{\})?$/ {
+                tag = $2
+                sub(/^refs\/tags\//, "", tag)
+                sub(/\^\{\}$/, "", tag)
+                if (!seen[tag]++) print tag
+              }
+            ')
             if [ -n "${PUBLISHED_TAGS}" ]; then
               echo "当前提交已由 $(echo "${PUBLISHED_TAGS}" | tr '\n' ' ')发布，跳过本次重复发布。"
               echo "skip=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
           fi
-          if git rev-parse -q --verify "refs/tags/${RELEASE_TAG}^{commit}" >/dev/null; then
-            echo "标签 ${RELEASE_TAG} 已存在（$(git rev-parse --short "refs/tags/${RELEASE_TAG}^{commit}")），按同日补充发布更新。"
+          EXISTING_TAG_SHA=$(printf '%s\n' "${REMOTE_TAGS}" | awk -v ref="refs/tags/${RELEASE_TAG}" '
+            $2 == ref "^{}" { peeled = $1 }
+            $2 == ref { direct = $1 }
+            END { print (peeled != "" ? peeled : direct) }
+          ')
+          if [ -n "${EXISTING_TAG_SHA}" ]; then
+            echo "标签 ${RELEASE_TAG} 已存在（${EXISTING_TAG_SHA:0:8}），按同日补充发布更新。"
           fi
           echo "skip=false" >> "$GITHUB_OUTPUT"
 

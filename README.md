@@ -65,6 +65,19 @@ GitHub Releases 每日定时打包整合版与单行本归档，并按**计划�
 
 除阅读 EPUB 成品外，可向智能体提出中文检索、成品检查、本地打包或原文核对请求。中文功能无需额外挂载资料；原文查询由智能体先定位已有来源，必要时从完整 BW 提取包生成工作源，并说明实际核验范围与仍缺的材料。
 
+若仅需本地使用最新成品或检索正文，建议采用轻量化克隆以减少下载体积：
+
+```bash
+# 仅获取最新快照（含完整图片资源）
+git clone --depth 1 https://github.com/1204244136/index-X.git
+
+# 仅检索正文或运行文本检查（跳过图片资源）
+git clone --filter=blob:none --no-checkout https://github.com/1204244136/index-X.git
+cd index-X
+git sparse-checkout set --no-cone '/*' '!/EPUB/**/Images/*'
+git checkout
+```
+
 智能体的处理流程和按角色准备资料的清单见 [资料访问与受阻说明](docs/agents/reference-access.md)，工具参数与执行边界见 [工具合同](tools/README.md#克隆后的运行环境)。
 
 ## 支持
