@@ -45,6 +45,20 @@ class TypesetCoreTests(unittest.TestCase):
             '            text: ["甲", 12, 0.5, true, false]\n        },\n        null\n    ],\n'
             '    "key\\r": {},\n    "日\\u2028文": []\n}')
 
+    def test_plan_literal_quotes_es3_reserved_word_keys(self) -> None:
+        literal = to_es3_literal({
+            "old": "甲",
+            "new": "乙",
+            "default": 1,
+            "class": "x",
+            "null": None,
+            "true": True,
+        })
+        self.assertEqual(
+            literal,
+            '{\n    old: "甲",\n    "new": "乙",\n    "default": 1,\n    "class": "x",\n    "null": null,\n    "true": true\n}',
+        )
+
     def test_all_jsx_have_utf8_bom(self) -> None:
         missing = verify_jsx_boms(fix=False, repo_root=TYPESET_ROOT)
         self.assertEqual(missing, [], f"JSX files missing UTF-8 BOM: {missing}")
