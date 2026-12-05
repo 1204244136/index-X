@@ -252,6 +252,10 @@ class IsSuspectTests(unittest.TestCase):
     def test_cjk_neighbour_is_suspect(self):
         self.assertTrue(is_suspect("超絶者達", 0, "超絶者"))
 
+    def test_latin_neighbour_is_suspect(self):
+        self.assertTrue(is_suspect("Turn_a_New_Leaf.", 0, "Tu"))
+        self.assertFalse(is_suspect("『Tu』", 1, "Tu"))
+
 
 class CompareTests(unittest.TestCase):
     """核心判定：每个分支都要有一个能触发它的最小反例。
@@ -1194,6 +1198,19 @@ class SettledScopeTests(unittest.TestCase):
         recs, _s, _sh = compare(self.ENTRY, {"S1_01": "テスト"}, {"S1_01": "无关内容"},
                                 None, None, settled)
         self.assertEqual(recs[0]["status"], "pending_ruling")
+
+    def test_multi_book_scope_tuple(self):
+        settled = {"テスト": {"note": "多卷普通词", "scope": ("S1_01", "S2_02"), "status": "settled"}}
+        recs, _s, _sh = compare(
+            self.ENTRY,
+            {"S1_01": "テスト", "S2_02": "テスト", "S3_03": "テスト"},
+            {"S1_01": "无关", "S2_02": "无关", "S3_03": "无关"},
+            None,
+            None,
+            settled,
+        )
+        by_book = {r["book"]: r["status"] for r in recs}
+        self.assertEqual(by_book, {"S1_01": "settled", "S2_02": "settled", "S3_03": "missing"})
 
 
 class RulingAxisAndAnchorTests(unittest.TestCase):

@@ -82,6 +82,7 @@ WS_RE = re.compile(r"[\s\u3000]+")
 BOOK_RE = re.compile(r"^【([^】]+)】")
 KANA_RE = re.compile(r"[\u3041-\u3096\u30a1-\u30fa\u30fc]")
 CJK_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
+ASCII_ALPHA_RE = re.compile(r"[A-Za-z]")
 BRACKET_CHARS = "【】「」『』"
 BODY_OPEN = re.compile(r"<(?:[\w.-]+:)?body\b[^>]*>", re.I)
 BODY_CLOSE = re.compile(r"</(?:[\w.-]+:)?body\s*>", re.I)
@@ -325,11 +326,26 @@ def context_of(text: str, idx: int, anchor: str, width: int = 30) -> str:
 
 
 def is_suspect(text: str, idx: int, anchor: str) -> bool:
-    """命中处前后若是假名或汉字，可能是更长词的一部分。"""
+    """命中处前后若是假名或汉字，或英文锚点紧邻拉丁字母，可能是更长词的一部分。"""
     before = text[idx - 1] if idx > 0 else ""
     after = text[idx + len(anchor)] if idx + len(anchor) < len(text) else ""
-    return bool(KANA_RE.match(before) or KANA_RE.match(after)
-                or CJK_RE.match(before) or CJK_RE.match(after))
+    if (KANA_RE.match(before) or KANA_RE.match(after)
+            or CJK_RE.match(before) or CJK_RE.match(after)):
+        return True
+    if anchor and (
+        (ASCII_ALPHA_RE.match(anchor[0]) and ASCII_ALPHA_RE.match(before))
+        or (ASCII_ALPHA_RE.match(anchor[-1]) and ASCII_ALPHA_RE.match(after))
+    ):
+        return True
+    return False
+
+
+def _in_settled_scope(scope: object, bid: str) -> bool:
+    if not scope:
+        return True
+    if isinstance(scope, str):
+        return scope == bid
+    return bid in scope
 
 
 def load_table(path: Path, sheet: str | None, ori_col: str, trans_col: str,
@@ -767,8 +783,7 @@ def compare(entries: list[dict[str, str]], jp_books: dict[str, str],
             # 登记该锚点后才失效、改按裁定判定。
             pending_settled = isinstance(settled, dict) and settled.get("status") == "待裁定"
             if settled is not None and not (pending_settled and ori in rulings) and (
-                    not isinstance(settled, dict) or not settled.get("scope")
-                    or settled.get("scope") == bid):
+                    not isinstance(settled, dict) or _in_settled_scope(settled.get("scope"), bid)):
                 settled_status = (STATUS_PENDING_RULING
                                   if isinstance(settled, dict) and settled.get("status") == "待裁定"
                                   else STATUS_SETTLED)
