@@ -16,7 +16,7 @@
 - **原文刻意留白与悬念**：
   - 作者刻意省略的行为主体或宾语严禁擅自补全，保持留白。
 - **术语与专名规范核验**：
-  - 查验 [译名裁定总表](../../../../docs/translation-name-rulings.md)、[译名选取规范](../../../../docs/translation-name-selection-spec.md)（§一 已定名单、§四 防日语中转直译）与 [角色说话习惯表](../../../../docs/character-speech-habits.csv)（核对角色固定自称、口癖与编号起句，避免擅加多余前缀或丢失口癖）。
+  - 查验 [译名裁定总表](../../../../docs/translation-name-rulings.md)、[译名选取规范](../../../../docs/translation-name-selection-spec.md)（§一 已定名单、§四 防日语中转直译）、[翻译规范](../../../../docs/translation-spec.md)（五.14 口癖避险边界：仅同卷出现带口癖角色且无法快速分辨说话人时避险）与 [角色说话习惯表](../../../../docs/character-speech-habits.csv)（核对角色固定自称、口癖与编号起句，避免擅加多余前缀或丢失口癖）。
 
 ## 二、标准三步执行流（严禁手写脚本或盲搜）
 
