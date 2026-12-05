@@ -611,7 +611,7 @@ python tools/check_epub_health.py --root EPUB --strict
 python tools/check_epub_health.py --only css-layout --tsv 显式报告.tsv
 ```
 
-汇总既有项目规则，检查 XML、ruby、正文原子块、标题、加粗、悬空引用、图片资源、CSS 分页保护、**译注页结构**与**成品构成**；资源检查覆盖全部 CSS url／@import、SVG 和导航引用。主 `style.css` 检查完整布局声明，辅助 CSS 只阻断 html／body 非零左右边距，不能要求每份字体 CSS 重复主样式，不另立规则。`--pattern` 筛书、`--only` 选项、`--top` 控制样例、`--jobs` 控制多书并发进程数（`0` 为自动并发，`1` 为单进程）、`--json`／`--tsv` 显式报告。strict 有 error 非零；每项必须有负向测试。
+汇总既有项目规则，检查 XML、ruby（含 `</rt>` 尾随文本、基文括号配对及 `</ruby>` 后多余标点前空格）、残留 HTML 注释（`html-comment`，error 级接入发布预检）、正文原子块、标题、加粗（仅检表示傍点的 `<b>`，不动真加粗 `<strong>`）、悬空引用、图片资源、CSS 分页保护、**译注页结构**与**成品构成**；资源检查覆盖全部 CSS url／@import、SVG 和导航引用。主 `style.css` 检查完整布局声明，辅助 CSS 只阻断 html／body 非零左右边距，不能要求每份字体 CSS 重复主样式，不另立规则。`--pattern` 筛书、`--only` 选项、`--top` 控制样例、`--jobs` 控制多书并发进程数（`0` 为自动并发，`1` 为单进程）、`--json`／`--tsv` 显式报告。strict 有 error 非零；每项必须有负向测试。
 
 默认中文输入为 `EPUB/`。输入根无效、筛选无匹配书籍、读取或报告写入失败返回 2；真实检查得到的 error 级发现仍按 strict 返回 1。
 
@@ -619,7 +619,7 @@ python tools/check_epub_health.py --only css-layout --tsv 显式报告.tsv
 
 `title-style` 检查中文默认标题样式、分层角色／字号与引用 CSS、序终章间距（标题须写作「序　章／终　章」，非标题叙述／包装文本不得混入该排版空格，散字排版除外）、彩页及特典集合标题；`title-catalog` 检查 nav/NCX 的纯文本标签与 h1/h2/h3 投影及两套目录的目标／标签／顺序一致性。未知结构／样式与目录差异为 error，并通过共享 `audit_book` 进入本地发布和 CI 预检；不自动修复、不推断层数，非标题目标只由资源／锚点检查验证跳转。规范正文见 [结构规范](../docs/epub-structure-spec.md) 三和 [成品构成规范](../docs/epub-artifact-spec.md) 四。
 
-`note-structure` 只对 `*-Note.xhtml` 判定，覆盖外壳（XML 声明引号、`<head>` 与 `<link>` 间距、空 `<title>`）、L4 固定 h1、L5 容器必须是 `<ul>`、`<li>` 属性顺序与完整性（含 `noteN` ID 格式）、缩进、行内标签白名单，规范见 [EPUB 结构规范](../docs/epub-structure-spec.md)「译注页（Note）结构规约」。ID 唯一性、引用完整性及条目物理顺序由 `check_note_order.py` 检查；数字连续性和数值排序均不要求。`S0_00-Note.xhtml` 第 7 行的说明型条目是登记在案的唯一豁免。
+`note-structure` 只对 `*-Note.xhtml` 判定，覆盖外壳（XML 声明引号、`<head>` 与 `<link>` 间距、空 `<title>`）、L4 固定 h1、L5 容器必须是 `<ul>`、`<li>` 属性顺序与完整性（含 `noteN` ID 格式）、同文件重复条目正文检测、缩进、行内标签白名单，规范见 [EPUB 结构规范](../docs/epub-structure-spec.md)「译注页（Note）结构规约」。ID 唯一性、引用完整性及条目物理顺序由 `check_note_order.py` 检查；数字连续性和数值排序均不要求。`S0_00-Note.xhtml` 第 7 行的说明型条目是登记在案的唯一豁免。
 
 ### 图片对应核对
 

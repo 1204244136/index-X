@@ -195,7 +195,8 @@ def split_bold_punct(line: str):
     """把行内 `<b>` 段中的标点移到加粗外，返回 (新行, 命中山列表)。
 
     标点一到即在该处闭合 `</b>`、写出标点、另起 `<b>`；`<rt>` 注音内容与
-    XML 实体、作品号、缩写点整体保留，不参与切分。
+    XML 实体、作品号、缩写点整体保留，不参与切分。只处理表示日文傍点的
+    `<b>`，保留表示真加粗（源自日文 `<span class="gfont">`）的 `<strong>`。
     """
     if "<b" not in line and "<B" not in line:
         return line, []

@@ -683,7 +683,7 @@ def check_text(line, fkind, *, errors_only=False):
 
 
 def check_ruby(line, fkind):
-    """ruby 注音检查（基于原始行）。"""
+    """ruby 注音检查（基于原始行；正文与后记的 <rt> 不得残留日文假名）。"""
     if "<r" not in line:
         return []
     hits = []
@@ -695,7 +695,7 @@ def check_ruby(line, fkind):
         content = m.group(1)
         if not content.strip():
             hits.append(("P10", "info", "注音 <rt> 内容为空。", short(strip_tags(line), 50)))
-        elif fkind == "content" and KANA_RE.search(content):
+        elif fkind in ("content", "after") and KANA_RE.search(content):
             hits.append(("P10", "warning",
                          "注音 <rt> 含日文假名（%s），按规范日文注音应译为汉语（若为原文引用可忽略）。" % short(content, 20),
                          short(strip_tags(line), 50)))

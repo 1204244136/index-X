@@ -25,7 +25,8 @@
   bold-punct `<b>` 段内含标点（复用 `text_norm.split_bold_punct`，与每日 CI 同源）
   bold-empty 空 `<b>` 段
   bold-pair  `<b>` 开闭标签数量不一致
-  ruby       `<ruby>` 缺 `<rt>` 注音 / ruby 开闭不配对
+  ruby       `<ruby>` 缺 `<rt>` 注音、开闭不配对、`</rt>` 后残余文本、基文括号不配对或 `</ruby>` 后紧接标点空格
+  html-comment XHTML 正文含残留 HTML 注释（`<!--...-->`）
   seq-00     非法内容序 `-00`
   dup-header 同一本书内同侧重复表头
   seq-gap    同一作品内内容序缺号
@@ -129,6 +130,15 @@ RUBY_BLOCK_RE = re.compile(r"<ruby\b[^>]*>(.*?)</ruby\s*>", re.S | re.I)
 RUBY_OPEN_RE = re.compile(r"<ruby\b", re.I)
 RUBY_CLOSE_RE = re.compile(r"</ruby\s*>", re.I)
 RT_OPEN_RE = re.compile(r"<rt\b", re.I)
+RT_CLOSE_SPLIT_RE = re.compile(r"</rt\s*>", re.I)
+RP_BLOCK_RE = re.compile(r"<rp\b[^>]*>.*?</rp\s*>", re.S | re.I)
+RUBY_NON_BASE_RE = re.compile(
+    r"<rt\b[^>]*>.*?</rt\s*>|<rp\b[^>]*>.*?</rp\s*>|<!--.*?-->",
+    re.S | re.I,
+)
+RUBY_END_SPACE_PUNCT_RE = re.compile(r"</ruby\s*>[ \t]+[」』，。？！、；：）》]")
+RUBY_BRACKET_PAIRS = (("「", "」"), ("『", "』"), ("（", "）"), ("(", ")"))
+HTML_COMMENT_RE = re.compile(r"<!--.*?-->")
 WHITESPACE_RE = re.compile(r"\s+")
 B_OPEN_RE = re.compile(r"<b\b", re.I)
 B_CLOSE_RE = re.compile(r"</b\s*>", re.I)
@@ -147,7 +157,9 @@ NOTE_TITLE_RE = re.compile(r"<title>(.*?)</title>")
 NOTE_OL_RE = re.compile(r"^\s*<ol\b")
 NOTE_UL_RE = re.compile(r"^\s*<ul\b")
 NOTE_LI_RE = re.compile(r"^(\s*)<li\b([^>]*)>")
+NOTE_LI_FULL_RE = re.compile(r"^\s*<li\b[^>]*>(.*)</li>\s*$")
 NOTE_ID_RE = re.compile(r'\bid\s*=\s*"note\d+"')
+NOTE_ID_VALUE_RE = re.compile(r'\bid\s*=\s*"(note\d+)"')
 NOTE_ANY_TAG_RE = re.compile(r"<(/?)([a-zA-Z][\w:.-]*)")
 DANGLING_SOURCE_SUFFIXES = frozenset({".xhtml", ".html", ".opf", ".ncx", ".xml", ".svg", ".css"})
 DANGLING_FRAGMENT_SUFFIXES = frozenset({".xhtml", ".html", ".svg"})
@@ -155,7 +167,7 @@ XML_PARSE_SUFFIXES = frozenset({".xhtml", ".html", ".opf", ".ncx", ".xml", ".svg
 
 CHECK_ORDER = (
     "XML", "template", "bold-punct", "bold-empty", "bold-pair",
-    "ruby", "seq-00", "dup-header", "seq-gap", "img-prefix", "dangling",
+    "ruby", "html-comment", "seq-00", "dup-header", "seq-gap", "img-prefix", "dangling",
     "css-layout", "note-structure", "title-style", "title-catalog",
     "dir-name", "metadata-title", "packaging-required", "nav-structure",
     "toc-entry", "ncx-doctitle", "ncx-uid", "identifier-unique",
@@ -166,7 +178,8 @@ CHECK_DESC = {
     "bold-punct": "`<b>` 段内含标点",
     "bold-empty": "空 `<b>` 段",
     "bold-pair": "`<b>` 开闭标签数量不一致",
-    "ruby": "`<ruby>` 缺 `<rt>` 注音或开闭不配对",
+    "ruby": "`<ruby>` 缺 `<rt>`、开闭或标签边界错误",
+    "html-comment": "XHTML 正文含残留 HTML 注释",
     "seq-00": "非法内容序 -00",
     "dup-header": "同书内重复表头",
     "seq-gap": "同作品内容序缺号",
@@ -187,7 +200,8 @@ CHECK_DESC = {
 }
 SEVERITY = {
     "XML": "error", "template": "error", "bold-punct": "error",
-    "bold-empty": "warning", "bold-pair": "error", "ruby": "error", "seq-00": "error",
+    "bold-empty": "warning", "bold-pair": "error", "ruby": "error",
+    "html-comment": "error", "seq-00": "error",
     "dup-header": "error", "seq-gap": "warning", "img-prefix": "error",
     "dangling": "error", "css-layout": "error",
     # 译注页结构与 template/XML/ruby 同为阻断项。
@@ -318,10 +332,10 @@ def check_xml_refs(path: Path, lines: list[str]) -> str | None:
 
 
 def find_ruby_problems(lines: list[str]) -> list[tuple[int, str]]:
-    """`<ruby>` 必须有 `<rt>` 注音，且同文件内开闭标签数量一致。
+    """`<ruby>` 结构与标签边界检查；内容层（如 `<rt>` 残留假名）由 `check_translation_spec.py` 的 P10 报告。
 
-    只查结构，不判注音内容对不对——「日文注音是否该译成汉语」属内容层，
-    由 `check_translation_spec.py` 的 P10 报告，不在这里重复判定。
+    检查：缺 `<rt>`、`<ruby>`/`</ruby>` 数量不配对、`</rt>` 后残留非 `<rp>` 文本、
+    基文括号未闭合、以及 `</ruby>` 后紧跟空格再接闭合引号或中文标点。
     """
     out: list[tuple[int, str]] = []
     opens = closes = 0
@@ -331,11 +345,45 @@ def find_ruby_problems(lines: list[str]) -> list[tuple[int, str]]:
         opens += len(RUBY_OPEN_RE.findall(line))
         closes += len(RUBY_CLOSE_RE.findall(line))
         for m in RUBY_BLOCK_RE.finditer(line):
-            if not RT_OPEN_RE.search(m.group(1)):
+            inner = m.group(1)
+            if not RT_OPEN_RE.search(inner):
                 out.append((lineno, "`<ruby>` 缺 `<rt>` 注音：%s"
                             % WHITESPACE_RE.sub(" ", m.group(0))[:80]))
+                continue
+            rt_parts = RT_CLOSE_SPLIT_RE.split(inner)
+            if len(rt_parts) > 1:
+                tail = HTML_TAG_RE.sub("", RP_BLOCK_RE.sub("", rt_parts[-1])).strip()
+                if tail:
+                    out.append((lineno, "`</rt>` 后仍有未闭合文本 %r：%s"
+                                % (tail[:20], WHITESPACE_RE.sub(" ", m.group(0))[:80])))
+            base_text = HTML_TAG_RE.sub("", RUBY_NON_BASE_RE.sub("", inner))
+            for op, cl in RUBY_BRACKET_PAIRS:
+                if base_text.count(op) != base_text.count(cl):
+                    out.append((lineno, "`<ruby>` 基文括号 `%s%s` 不配对：%s"
+                                % (op, cl, WHITESPACE_RE.sub(" ", m.group(0))[:80])))
+                    break
+        for m in RUBY_END_SPACE_PUNCT_RE.finditer(line):
+            out.append((lineno, "`</ruby>` 后紧邻多余空格与中文标点：%s" % m.group(0)))
     if opens != closes:
         out.append((0, "`<ruby>` %d 个 / `</ruby>` %d 个" % (opens, closes)))
+    return out
+
+
+def find_html_comments(lines: list[str]) -> list[tuple[int, str]]:
+    """检查 XHTML 正文中残留的 HTML 注释（`<!--...-->`）。"""
+    out: list[tuple[int, str]] = []
+    for lineno, line in enumerate(lines, 1):
+        if "<!--" not in line and "-->" not in line:
+            continue
+        matches = HTML_COMMENT_RE.findall(line)
+        if matches:
+            for item in matches:
+                out.append((lineno, item))
+        else:
+            pos = line.find("<!--")
+            if pos == -1:
+                pos = line.find("-->")
+            out.append((lineno, line[pos:pos + 60]))
     return out
 
 
@@ -896,6 +944,7 @@ def find_note_structure_problems(lines: list[str], name: str) -> list[tuple[int,
     # 说明型条目：`docs/epub-structure-spec.md` 登记的唯一合法实例——S0_00-Note.xhtml 第 7 行
     # 「阅读器不支持弹注」提示，无 id、无 epub:type、不参与注释引用与重排。
     bare_ok = name == "S0_00-Note.xhtml"
+    seen_bodies: dict[str, tuple[int, str]] = {}
     for i, line in enumerate(lines[5:], start=6):
         m = NOTE_LI_RE.match(line)
         if not m:
@@ -911,8 +960,20 @@ def find_note_structure_problems(lines: list[str], name: str) -> list[tuple[int,
             problems.append((i, "`<li>` 属性顺序为 `id` 在前，规范要求 `epub:type=\"footnote\"` 在前"))
         if 'epub:type="footnote"' not in attrs:
             problems.append((i, "`<li>` 缺 `epub:type=\"footnote\"`"))
-        if not NOTE_ID_RE.search(attrs):
+        id_match = NOTE_ID_VALUE_RE.search(attrs)
+        if not id_match:
             problems.append((i, "`<li>` 缺 `id=\"noteN\"`"))
+        full_match = NOTE_LI_FULL_RE.match(line)
+        if id_match and full_match:
+            body_key = full_match.group(1).strip()
+            cur_id = id_match.group(1)
+            if body_key:
+                if body_key in seen_bodies:
+                    prev_line, prev_id = seen_bodies[body_key]
+                    problems.append((i, "条目正文与第 %d 行（`%s`）完全重复：`%s`"
+                                     % (prev_line, prev_id, cur_id)))
+                else:
+                    seen_bodies[body_key] = (i, cur_id)
 
     for i, line in enumerate(lines, start=1):
         for _slash, tag in NOTE_ANY_TAG_RE.findall(line):
@@ -995,7 +1056,10 @@ def audit_book(
                 add(check, "-", 0, msg)
 
     need_line_checks = any(
-        want(c) for c in ("XML", "template", "bold-punct", "bold-pair", "bold-empty", "ruby", "note-structure")
+        want(c) for c in (
+            "XML", "template", "bold-punct", "bold-pair", "bold-empty",
+            "ruby", "html-comment", "note-structure",
+        )
     )
     if need_line_checks:
         for rel in snapshot.xhtml_rels:
@@ -1032,6 +1096,9 @@ def audit_book(
             if want("ruby"):
                 for lineno, msg in find_ruby_problems(lines):
                     add("ruby", rel, lineno, msg)
+            if want("html-comment"):
+                for lineno, snippet in find_html_comments(lines):
+                    add("html-comment", rel, lineno, "残留 HTML 注释：%s" % snippet[:80])
             if want("note-structure") and name.endswith("-Note.xhtml"):
                 for lineno, msg in find_note_structure_problems(lines, name):
                     add("note-structure", rel, lineno, msg)

@@ -525,5 +525,18 @@ class P24PredicateConvergenceTests(unittest.TestCase):
                 self.assertEqual(cts.main(), 2)
 
 
+class AfterwordsRubyTests(unittest.TestCase):
+    """后记（Afterwords）<rt> 内残留日文假名应触发 P10，而不误报正文插画师署名。"""
+
+    def test_afterwords_rt_kana_flagged_by_check_ruby(self):
+        hits = cts.check_ruby('<p>改动一个假名变成<ruby>鬼熊<rt>オニグマ</rt></ruby>。</p>', "after")
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0][0], "P10")
+        self.assertEqual(hits[0][1], "warning")
+
+    def test_afterwords_clean_ruby_not_flagged(self):
+        self.assertEqual(cts.check_ruby('<p><ruby>鬼熊<rt>Oniguma</rt></ruby>。</p>', "after"), [])
+
+
 if __name__ == "__main__":
     unittest.main()

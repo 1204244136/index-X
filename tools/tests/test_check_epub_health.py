@@ -644,6 +644,52 @@ class HealthCheckNegativeTests(unittest.TestCase):
         findings, *_ = audit_book(renamed, {"metadata-title", "packaging-required", "toc-entry", "ncx-doctitle", "ncx-uid"})
         self.assertEqual(findings, [])
 
+    def test_ruby_tail_text_unpaired_brackets_and_trailing_space(self):
+        hit_tail = self.assert_detects("ruby", "S1_01", {
+            "OEBPS/Text/S1_01-01_Chapter1.xhtml": body("<p>「<ruby>黄金<rt>魔法</rt>」</ruby>。</p>"),
+        })
+        self.assertIn("`</rt>` 后仍有未闭合文本", hit_tail[5])
+
+        hit_paren = self.assert_detects("ruby", "S1_01", {
+            "OEBPS/Text/S1_01-01_Chapter1.xhtml": body("<p><ruby>『司教之杖<rt>x</rt></ruby>』。</p>"),
+        })
+        self.assertIn("基文括号 `『』` 不配对", hit_paren[5])
+
+        hit_space = self.assert_detects("ruby", "S1_01", {
+            "OEBPS/Text/S1_01-01_Chapter1.xhtml": body("<p>「<ruby>心理掌握<rt>Mental Out</rt></ruby> 」。</p>"),
+        })
+        self.assertIn("`</ruby>` 后紧邻多余空格", hit_space[5])
+
+        self.assertEqual(
+            check_epub_health.find_ruby_problems(
+                ["<p><ruby>驱动铠<rp>（</rp><rt>Powered Suit</rt><rp>）</rp></ruby>。</p>"]
+            ),
+            [],
+        )
+
+    def test_html_comment_detected_in_text_xhtml(self):
+        hit = self.assert_detects("html-comment", "S1_01", {
+            "OEBPS/Text/S1_01-01_Chapter1.xhtml": body("<p>十万三千册的书<!--分隔-->库。</p>"),
+        })
+        self.assertIn("<!--分隔-->", hit[5])
+
+    def test_duplicate_note_body_detected_in_note_structure(self):
+        note_lines = [
+            "<?xml version='1.0' encoding='utf-8'?>",
+            "<!DOCTYPE html>",
+            '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">'
+            '<head><link href="../Styles/style.css" rel="stylesheet" type="text/css"/><title></title></head><body>',
+            "<h1>译注</h1>",
+            "<ul>",
+            '<li epub:type="footnote" id="note1">水母。</li>',
+            '<li epub:type="footnote" id="note2">水母。</li>',
+            "</ul></body></html>",
+        ]
+        problems = check_epub_health.find_note_structure_problems(note_lines, "S1_01-Note.xhtml")
+        self.assertEqual(len(problems), 1)
+        self.assertEqual(problems[0][0], 7)
+        self.assertIn("完全重复", problems[0][1])
+
 
 class OpfSpineReadingTests(unittest.TestCase):
     def test_xml_quotes_namespaces_entities_and_attribute_spacing(self):
