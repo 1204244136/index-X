@@ -282,6 +282,58 @@ class PreflightTests(unittest.TestCase):
             ok2 = validate_publication(cn_root, illustration_doc=doc)
         self.assertTrue(ok2, err_buf2.getvalue())
 
+    def test_only_books_invalid_format_exits_2_without_validating_books(self):
+        cn = self.root / "EPUB"
+        make_book(cn / "【S1_01】中文X", layout=True)
+        for bad in ("【S1_01】中文X", "bad/【S1_01】中文X", "   ", " , "):
+            with self.subTest(bad=bad):
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    code = main(["--source", str(cn), "--only-books", bad])
+                self.assertEqual(code, 2)
+                self.assertEqual(out.getvalue(), "")
+                self.assertIn("--only-books", err.getvalue())
+
+    def test_only_books_accepts_side_shorthand_and_strips_spaces(self):
+        cn, jp = self.root / "EPUB", self.root / "jp"
+        make_book(cn / "【S1_01】中文X", layout=True)
+        make_book(jp / "【S1_01】日文")
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = main([
+                "--source", str(cn),
+                "--jp-root", str(jp),
+                "--only-books", " chinese/【S1_01】中文X , ",
+            ])
+        self.assertEqual(code, 0, err.getvalue())
+        self.assertIn("发布预检：2 本", out.getvalue())
+
+    def test_wrong_book_name_or_bare_name_with_same_work_id_does_not_validate_existing_book(self):
+        cn, jp = self.root / "EPUB", self.root / "jp"
+        make_book(cn / "【S1_01】中文X", layout=True)
+        make_book(jp / "【S1_01】日文")
+        for key in ("chinese-text/【S1_01】不存在的同名ID", "【S1_01】中文X"):
+            with self.subTest(key=key):
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    ok = validate_publication(cn, jp, book_keys=[key])
+                self.assertFalse(ok)
+                self.assertIn("发布预检：0 本", out.getvalue())
+                self.assertIn(f"显式请求的书籍不存在，未执行发布验证：{key}", err.getvalue())
+
+    def test_valid_selected_book_pulls_paired_opposite_side(self):
+        cn, jp = self.root / "EPUB", self.root / "jp"
+        make_book(cn / "【S1_01】中文X", layout=True)
+        make_book(jp / "【S1_01】日文")
+        for key in ("chinese-text/【S1_01】中文X", "japanese-text/【S1_01】日文"):
+            with self.subTest(key=key):
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    ok = validate_publication(cn, jp, book_keys=[key], require_reference=True)
+                self.assertTrue(ok, err.getvalue())
+                self.assertIn("发布预检：2 本", out.getvalue())
+                self.assertIn("完整覆盖", out.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

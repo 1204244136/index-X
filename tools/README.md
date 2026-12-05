@@ -243,7 +243,7 @@ python tools/publish_preflight.py --source EPUB --only-books chinese-text/某书
 python tools/publish_preflight.py --source EPUB --calibre
 ```
 
-`--source` 为中文候选根；`--jp-root` 是可选只读日文参考，省略时仅检查中文。CLI 显式指定日文根时要求所选适用范围的参考完整，缺目录为 2，缺书／正文或无法可靠配对为 1。输出实际覆盖与未核验原因，不把空目录记作双语通过。当检查目标为实库 `EPUB/`、缓存 `chinese-text/` 或显式传入 `--illustration-doc` 时，预检按所选书籍范围同步执行插图文字映射阻断检查（校验中文行位／原句／重嵌清单及可用日文参考，失配即阻断并打印 `【插图文本联动提醒】`）。`--only-books` 以逗号分隔的 `side/book` 限定书籍，逐项核对请求范围，不存在项不能被其它已找到的书掩盖；内部 `allow_removed=True` 保留同步器的删除路径。`--jobs` 控制单本检查的并发进程数（`0` 为自动并发，`1` 为单进程）。`--calibre` 显式启用全 source 的补充校验，不与 `--only-books` 合用；任一硬错误非零。内部 `validate_publication(cn_root, jp_root=None, book_keys=None, *, allow_removed=False, require_reference=False, jobs=None, illustration_doc=None)` 返回 bool；同步器默认允许合法的单侧作品，但须报告仅单侧／部分／完整覆盖，调用方可用 `require_reference=True` 要求参考完整。
+`--source` 为中文候选根；`--jp-root` 是可选只读日文参考，省略时仅检查中文。CLI 显式指定日文根时要求所选适用范围的参考完整，缺目录为 2，缺书／正文或无法可靠配对为 1。输出实际覆盖与未核验原因，不把空目录记作双语通过。当检查目标为实库 `EPUB/`、缓存 `chinese-text/` 或显式传入 `--illustration-doc` 时，预检按所选书籍范围同步执行插图文字映射阻断检查（校验中文行位／原句／重嵌清单及可用日文参考，失配即阻断并打印 `【插图文本联动提醒】`）。`--only-books` 以逗号分隔的 `side/书目录` 限定书籍（接受 `chinese-text`／`japanese-text` 及 `chinese`／`japanese` 简写；缺 `side/` 前缀、未知前缀或空值返回 2），逐项核对请求范围：请求侧按精确书键命中，再按命中作品号联动对侧参考，不存在项或同作品号错书名既不会触发同侧误验证也不会被其它已找到的书掩盖；内部 `allow_removed=True` 保留同步器的删除路径。`--jobs` 控制单本检查的并发进程数（`0` 为自动并发，`1` 为单进程）。`--calibre` 显式启用全 source 的补充校验，不与 `--only-books` 合用；任一硬错误非零。内部 `validate_publication(cn_root, jp_root=None, book_keys=None, *, allow_removed=False, require_reference=False, jobs=None, illustration_doc=None)` 返回 bool；同步器默认允许合法的单侧作品，但须报告仅单侧／部分／完整覆盖，调用方可用 `require_reference=True` 要求参考完整。
 
 跨书 UUID 唯一性将所选中文候选与整个中文根比较；所选书与范围外书重复也阻断，范围外书相互重复不阻断无关选书。
 

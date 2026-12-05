@@ -36,6 +36,37 @@ from epub_ids import book_id
 from notes_core import NOTEFILE_RE
 from package_cache_epubs import PackageError, validate_book
 
+_SIDE_PREFIXES: dict[str, str] = {
+    "chinese-text": "chinese-text",
+    "japanese-text": "japanese-text",
+    "chinese": "chinese-text",
+    "japanese": "japanese-text",
+}
+
+
+def parse_only_books(raw: str) -> list[str]:
+    """解析逗号分隔的 `side/书目录`，归一化侧前缀并拒绝缺前缀或空值。"""
+    keys: list[str] = []
+    seen: set[str] = set()
+    for item in raw.split(","):
+        entry = item.strip()
+        if not entry:
+            continue
+        side, sep, book = entry.partition("/")
+        if not sep or not book.strip():
+            raise ValueError(f"项缺少 'side/书目录' 结构：{entry!r}")
+        prefix = _SIDE_PREFIXES.get(side.strip())
+        if prefix is None:
+            allowed = "／".join(_SIDE_PREFIXES)
+            raise ValueError(f"side 前缀 {side.strip()!r} 无法识别（可用：{allowed}）：{entry!r}")
+        normalized = f"{prefix}/{book.strip()}"
+        if normalized not in seen:
+            seen.add(normalized)
+            keys.append(normalized)
+    if not keys:
+        raise ValueError("不能为空")
+    return keys
+
 
 def _validate_single_book(task: tuple[str, str, Path, bool]) -> list[str]:
     side, key, book, has_jp_root = task
@@ -80,28 +111,44 @@ def validate_publication(cn_root: Path, jp_root: Path | None = None,
     roots = {"chinese-text": cn_root, "japanese-text": jp_root}
     problems: list[str] = []
     work_ids: set[str] = set()
-    requested_ids = ({book_id(key.split("/", 1)[-1]) for key in selected}
-                     if selected is not None else None)
     checked = 0
     cn_books: list[Path] = []
-    all_cn_books: list[Path] = []
-    found_selected: set[str] = set()
     book_tasks: list[tuple[str, str, Path, bool]] = []
     has_jp_root = jp_root is not None
+    side_books: dict[str, list[Path]] = {}
+    existing_by_key: dict[str, tuple[str, Path]] = {}
     for side, root in roots.items():
         if root is None or not root.is_dir():
             continue
-        seen: set[str] = set()
         books = sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".extract-"))
-        if side == "chinese-text":
-            all_cn_books = books
+        side_books[side] = books
+        for book in books:
+            existing_by_key[f"{side}/{book.name}"] = (side, book)
+    all_cn_books = side_books.get("chinese-text", [])
+
+    # 显式选书只在请求侧按精确 `side/书目录` 命中，并按作品号联动对侧参考；
+    # 未命中的键（含同作品号错书名或缺 `side/` 前缀）不触发同侧宽松匹配。
+    found_selected: set[str] = set()
+    pull_on_side: dict[str, set[str]] = {"chinese-text": set(), "japanese-text": set()}
+    if selected is not None:
+        for key in selected:
+            match = existing_by_key.get(key)
+            if match is None:
+                continue
+            found_selected.add(key)
+            matched_side, matched_book = match
+            matched_wid = book_id(matched_book.name)
+            if matched_wid:
+                other_side = "japanese-text" if matched_side == "chinese-text" else "chinese-text"
+                pull_on_side[other_side].add(matched_wid)
+
+    for side, books in side_books.items():
+        seen: set[str] = set()
         for book in books:
             key = f"{side}/{book.name}"
-            if selected is not None and key not in selected and book_id(book.name) not in requested_ids:
-                continue
-            if selected is not None and key in selected:
-                found_selected.add(key)
             wid = book_id(book.name)
+            if selected is not None and key not in found_selected and (not wid or wid not in pull_on_side[side]):
+                continue
             if not wid or wid in seen:
                 problems.append(f"{key}: 缺少或重复作品号")
                 continue
@@ -212,12 +259,7 @@ def validate_publication(cn_root: Path, jp_root: Path | None = None,
         if cn_root.resolve() in auto_roots:
             eff_illu_doc = DEFAULT_ILLUSTRATION_DOC
     if eff_illu_doc is not None and checked > 0:
-        selected_names = {Path(k).name for k in book_keys} if book_keys is not None else None
-        selected_ids = {
-            book_id(p.name)
-            for p in cn_root.iterdir()
-            if p.is_dir() and book_id(p.name) and (selected_names is None or p.name in selected_names)
-        }
+        selected_ids = {book_id(book.name) for book in cn_books if book_id(book.name)}
         if selected_ids:
             has_jp_ref = jp_root is not None and jp_root.is_dir()
             _ic, illu_probs, illu_errs = check_illustration_mapping(
@@ -263,7 +305,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="发布前只读预检，任一硬失败即阻断")
     parser.add_argument("--source", type=Path, default=Path(__file__).resolve().parents[1] / "EPUB")
     parser.add_argument("--jp-root", type=Path, help="完整双语预检的日文参考；缺省仅检查中文成品")
-    parser.add_argument("--only-books", help="逗号分隔 side/book，同步入口内部使用")
+    parser.add_argument("--only-books", help="逗号分隔 side/书目录（支持 chinese-text/japanese-text 及 chinese/japanese 简写）")
     parser.add_argument("--jobs", type=_positive_int, default=None,
                         help="单侧单本检查并行进程数（默认自动：至少 8 本书时启用多进程）")
     parser.add_argument("--calibre", action="store_true", help="追加 calibre 完整结构校验，需要本机安装")
@@ -276,7 +318,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.jp_root is not None and not args.jp_root.is_dir():
         print(f"日文参考目录不存在：{args.jp_root}；请指定已解包的日文工作源。", file=sys.stderr)
         return 2
-    keys = args.only_books.split(",") if args.only_books else None
+    keys: list[str] | None = None
+    if args.only_books is not None:
+        try:
+            keys = parse_only_books(args.only_books)
+        except ValueError as exc:
+            print(f"错误: --only-books {exc}（正确写法：chinese-text/书目录）", file=sys.stderr)
+            return 2
     if not validate_publication(
         args.source,
         args.jp_root,
