@@ -148,7 +148,7 @@ python tools/check_term_anchors.py --book <作品号> --strict       # 术语锚
 python tools/check_illustration_mapping.py                        # 双向核对插图映射表、重嵌清单与 EPUB/ 正文原句
 python tools/check_illustration_mapping.py --diff <基线>          # 检出命中插图正文／目录彩图标题的改动范围
 python tools/check_alignment.py --strict        # 行模板 / 中日行数 / h2 / 图片行
-python tools/check_epub_health.py --strict      # 单侧结构（XML / ruby / 加粗 / 悬空引用）
+python tools/check_epub_health.py --strict      # 单侧结构（XML / ruby / 加粗 / 残留 HTML 注释 / 悬空引用）
 ```
 
 - **插图文本联动与额外提醒**：若 `proofread_review.py` 检出 `illustration_text` 风险标记（含规范级）或 `check_illustration_mapping.py --diff` 命中插图正文／目录彩图标题／插图资源，Lead 必须在更新 `docs/illustration-text-mapping.md` 对应正文行号／原句后，在最终回复末尾向用户额外显著提醒受影响的中文插图；**未命中清单时保持静默，不额外说明“无需改图”。**

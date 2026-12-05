@@ -122,7 +122,7 @@ python tools/check_term_anchors.py --book <作品号> --strict        # 裁定�
 python tools/check_illustration_mapping.py                        # 双向核对插图映射表与 EPUB/ 原句／清单自洽
 python tools/check_illustration_mapping.py --diff HEAD            # 扫描本次替换是否命中插图对应正文／目录标题
 python tools/check_alignment.py --strict        # 中日行数 / 模板 / h2 / 图片行
-python tools/check_epub_health.py --strict      # 单侧结构（XML、ruby、加粗、悬空引用等）
+python tools/check_epub_health.py --strict      # 单侧结构（XML、ruby、加粗、残留 HTML 注释、悬空引用等）
 python tools/check_translation_spec.py          # 涉及标点／注音／单位／日期时跑；报告在 .cache/epub-work/
 python tools/check_project_docs.py              # 改过裁定表／说话习惯表后必跑；0 条（含「裁定表不记日期」）
 python tools/check_speech_habits.py             # 改过说话习惯表或裁定表 §六 后必跑
