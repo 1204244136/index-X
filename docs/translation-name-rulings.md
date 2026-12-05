@@ -319,6 +319,8 @@ X 版与灰机 Wiki 译名表之间**人为制定的固有差异**：取舍而�
 | <ruby>破滅の枝<rt>レーヴァテイン</rt></ruby> | <ruby>破灭之枝<rt>雷瓦汀</rt></ruby> | 表侧「<ruby>破灭之枝<rt>Laevatain</rt></ruby>」 | 中文注音：基文一致，仅注音改为汉译 |  |
 | <ruby>戦乱の剣<rt>ダインスレーヴ</rt></ruby> | <ruby>战乱之剑<rt>丹因斯莱夫</rt></ruby> | 表侧「<ruby>战乱之剑<rt>Dáinsleif</rt></ruby>」 | 中文注音：基文一致，仅注音改为汉译 |  |
 | <ruby>万象の金<rt>ドラウプニル</rt></ruby> | <ruby>万象之金<rt>德罗普尼尔</rt></ruby> | 表侧「<ruby>万象之金<rt>Draupnir</rt></ruby>」 | 中文注音：基文一致，仅注音改为汉译 |  |
+| <ruby>封の足枷<rt>ドローミ</rt></ruby> | <ruby>封印脚镣<rt>德罗米</rt></ruby> | 表侧「<ruby>封印脚镣<rt>Dromi</rt></ruby>」 | 中文注音：基文一致，仅注音改为汉译（北欧神话束缚芬里尔之锁 Drómi，与 `德罗普尼尔` 同源音译口径）；源作逐字分解 `<ruby>封<rt>ド</rt></ruby>…` |  |
+| <ruby>月輪神馬<rt>フリムファクシ</rt></ruby> | <ruby>月轮神马<rt>赫利姆法克西</rt></ruby> | 表侧「<ruby>月轮神马<rt>Hrímfaxi</rt></ruby>」 | 中文注音：基文一致，仅注音改为汉译（北欧神话夜神之马 Hrímfaxi，与 `S2_08-08` 裸译「赫利姆法克西」统一）；源另有大字写法 `フリムフアクシ` |  |
 | <ruby>黒小人<rt>ドヴェルグ</rt></ruby>／`ドヴエルグ` | <ruby>黑侏儒<rt>矮人</rt></ruby> | 表侧「<ruby>黑侏儒<rt>Dvergr</rt></ruby>」 | 中文注音：基文一致，仅注音改为汉译；日文另有 `ドヴエルグ` 写法 |  |
 | `アルカロイド` | 安碱 | 表侧「Alkaloid」 | 原创词：neta 安卓操作系统 Android |  |
 | `ウォー&セーフティ社` | 战争与安全公司 | 表侧「War & Safety公司」 | 原创词：neta 史密斯&威森公司 Smith & Wesson |  |
