@@ -54,6 +54,20 @@ class ScanPairTests(unittest.TestCase):
         hits, _, _ = scan_pair(jp, cn)
         self.assertEqual(hits, [])
 
+    def test_unclosed_outer_quote_with_inner_quote_not_flagged(self):
+        """外层「未闭合、末尾落于内层『』的戛然而止句不误判为闭合短语截断。"""
+        jp = ["<p>「なら、『プレデターオクトパス』を奪って</p>"]
+        cn = ["<p>「那就是抢走『嗜血章鱼』</p>"]
+        hits, _, _ = scan_pair(jp, cn)
+        self.assertEqual(hits, [])
+
+    def test_unclosed_outer_double_quote_with_inner_single_quote_not_flagged(self):
+        """外层『未闭合、末尾落于内层「」的戛然而止句不误判为闭合短语截断。"""
+        jp = ["<p>『なら、「プレデターオクトパス」を奪って</p>"]
+        cn = ["<p>『那就是抢走「嗜血章鱼」</p>"]
+        hits, _, _ = scan_pair(jp, cn)
+        self.assertEqual(hits, [])
+
     def test_ruby_counts_separate_term_readings(self):
         """片假名读音计入日文术语行；平假名读音不计。"""
         jp = [

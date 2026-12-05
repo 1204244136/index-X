@@ -60,7 +60,7 @@ SENTENCE_MARKS = frozenset("。？！…、，,.—―‐~～㊟♪☆★ \t\u30
 RUBY_MIN_TERM_LINES = 10
 RUBY_COVERAGE_FLOOR = 0.15
 
-QUOTE_RE = re.compile(r"^[「『]([^」』]+)[」』]$")
+QUOTE_RE = re.compile(r"^(?:「([^「」]+)」|『([^『』]+)』)$")
 TAG_RE = re.compile(r"<[^>]+>")
 RUBY_RE = re.compile(r"<ruby\b[^>]*>(.*?)<rt\b[^>]*>(.*?)</rt\s*></ruby\s*>", re.I | re.S)
 RUBY_OPEN_RE = re.compile(r"<ruby\b", re.I)
@@ -126,13 +126,13 @@ def scan_pair(jp_lines: list[str], cn_lines: list[str]) -> tuple[list[tuple[int,
         ):
             jp_term_lines += 1
 
-        if ("「" not in cn and "『" not in cn) or ("」" not in cn and "』" not in cn):
+        if not (("「" in cn and "」" in cn) or ("『" in cn and "』" in cn)):
             continue
         cn_text = visible_text_of(cn)
         quoted = QUOTE_RE.match(cn_text)
         if not quoted:
             continue
-        inner = quoted.group(1)
+        inner = quoted.group(1) or quoted.group(2)
         if len(inner) > TRUNCATION_MAX_INNER or (set(inner) & SENTENCE_MARKS):
             continue
         jp_text = visible_text_of(jp)
