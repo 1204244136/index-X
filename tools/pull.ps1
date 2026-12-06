@@ -48,6 +48,7 @@ if (-not $WhatIf) {
 # Incremental pull records OneDrive epub state (mtime ticks + size) per book.
 # Books whose state did not change are skipped; -Force re-extracts everything.
 $StateFileName = 'pull-state.tsv'
+$script:EpubTextExtensions = @('.xhtml', '.html', '.xml', '.opf', '.ncx', '.css', '.svg')
 
 function Get-FullPath([string]$Path) {
     return [System.IO.Path]::GetFullPath($Path)
@@ -102,9 +103,63 @@ function Get-BookHashes([string]$Directory) {
     return $hashes
 }
 
+function ConvertTo-LfBytes([byte[]]$Bytes) {
+    $out = [System.Collections.Generic.List[byte]]::new($Bytes.Length)
+    for ($i = 0; $i -lt $Bytes.Length; $i++) {
+        if ($Bytes[$i] -eq 0x0D -and ($i + 1) -lt $Bytes.Length -and $Bytes[$i + 1] -eq 0x0A) {
+            continue
+        }
+        $out.Add($Bytes[$i])
+    }
+    return ,$out.ToArray()
+}
+
+function Test-TextEolEquivalent(
+    [string]$LocalFile,
+    $IncomingSource,
+    [string]$EntryName
+) {
+    $ext = [System.IO.Path]::GetExtension($EntryName).ToLowerInvariant()
+    if ($script:EpubTextExtensions -notcontains $ext) { return $false }
+    if (-not (Test-Path -LiteralPath $LocalFile -PathType Leaf)) { return $false }
+
+    [byte[]]$incomingRaw = $null
+    if ($IncomingSource -is [System.IO.Compression.ZipArchive]) {
+        $entry = $IncomingSource.GetEntry($EntryName)
+        if ($null -eq $entry) { return $false }
+        $entryStream = $entry.Open()
+        $ms = [System.IO.MemoryStream]::new()
+        try {
+            $entryStream.CopyTo($ms)
+            $incomingRaw = $ms.ToArray()
+        }
+        finally {
+            $ms.Dispose()
+            $entryStream.Dispose()
+        }
+    }
+    elseif ($IncomingSource -is [string] -and -not [string]::IsNullOrWhiteSpace($IncomingSource)) {
+        $incomingFile = Join-Path $IncomingSource $EntryName
+        if (-not (Test-Path -LiteralPath $incomingFile -PathType Leaf)) { return $false }
+        $incomingRaw = [System.IO.File]::ReadAllBytes($incomingFile)
+    }
+    else {
+        return $false
+    }
+
+    $localLf = ConvertTo-LfBytes ([System.IO.File]::ReadAllBytes($LocalFile))
+    $incomingLf = ConvertTo-LfBytes $incomingRaw
+
+    if ($localLf.Length -ne $incomingLf.Length) { return $false }
+    for ($i = 0; $i -lt $localLf.Length; $i++) {
+        if ($localLf[$i] -ne $incomingLf[$i]) { return $false }
+    }
+    return $true
+}
+
 function Assert-LocalChangesPreserved(
     [string]$Directory, [string]$BookKey, [hashtable]$Incoming,
-    [hashtable]$Baseline, [string]$Label
+    [hashtable]$Baseline, [string]$Label, $IncomingSource
 ) {
     if ($OverwriteCache -and $Label -eq '缓存') { return }
     # A missing directory is an uninitialized copy, not an intentional deletion.
@@ -121,6 +176,7 @@ function Assert-LocalChangesPreserved(
     foreach ($path in @($local.Keys) + @($previous.Keys) | Sort-Object -Unique) {
         if ($local[$path] -eq $previous[$path]) { continue }
         if ($local[$path] -eq $Incoming[$path]) { continue }
+        if (Test-TextEolEquivalent (Join-Path $Directory $path) $IncomingSource $path) { continue }
         $conflicts += $path
     }
     if ($conflicts.Count -gt 0) {
@@ -141,13 +197,13 @@ function Assert-PullSafe([System.IO.FileInfo]$EpubFile, [string]$BookKey, [strin
             }
             finally { $sha.Dispose(); $stream.Dispose() }
         }
+        Assert-LocalChangesPreserved $Destination $BookKey $incoming $baseline '缓存' $zip
+        if ($SyncToEpub -and $BookKey.StartsWith('chinese-text/')) {
+            $bookName = $BookKey.Substring('chinese-text/'.Length)
+            Assert-LocalChangesPreserved (Join-Path (Get-FullPath $EpubDirectory) $bookName) $BookKey $incoming $baseline '归档' $zip
+        }
     }
     finally { $zip.Dispose() }
-    Assert-LocalChangesPreserved $Destination $BookKey $incoming $baseline '缓存'
-    if ($SyncToEpub -and $BookKey.StartsWith('chinese-text/')) {
-        $bookName = $BookKey.Substring('chinese-text/'.Length)
-        Assert-LocalChangesPreserved (Join-Path (Get-FullPath $EpubDirectory) $bookName) $BookKey $incoming $baseline '归档'
-    }
 }
 
 function Extract-Epub([System.IO.FileInfo]$EpubFile, [string]$Destination, [string]$BookKey, [switch]$Preview) {
@@ -191,10 +247,10 @@ function Extract-Epub([System.IO.FileInfo]$EpubFile, [string]$Destination, [stri
         # Recheck the actual extracted bytes, in case the external ZIP changed
         # after batch preflight and before it was opened for extraction.
         $incoming = Get-BookHashes $temporary
-        Assert-LocalChangesPreserved $destinationFullPath $BookKey $incoming $baseline '缓存'
+        Assert-LocalChangesPreserved $destinationFullPath $BookKey $incoming $baseline '缓存' $temporary
         if ($SyncToEpub -and $BookKey.StartsWith('chinese-text/')) {
             $bookName = $BookKey.Substring('chinese-text/'.Length)
-            Assert-LocalChangesPreserved (Join-Path (Get-FullPath $EpubDirectory) $bookName) $BookKey $incoming $baseline '归档'
+            Assert-LocalChangesPreserved (Join-Path (Get-FullPath $EpubDirectory) $bookName) $BookKey $incoming $baseline '归档' $temporary
         }
         $backup = Join-Path $parent ('.extract-backup-' + [guid]::NewGuid().ToString('N'))
         $hadExisting = Test-Path -LiteralPath $destinationFullPath

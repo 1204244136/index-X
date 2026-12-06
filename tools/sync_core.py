@@ -25,6 +25,7 @@ ONEDRIVE_DEFAULTS = {
 
 SIDE_DIRECTORIES = ("chinese-text", "japanese-text")
 SIDE_LABELS = {"chinese-text": "中文", "japanese-text": "日文"}
+EPUB_TEXT_SUFFIXES = frozenset({".xhtml", ".html", ".xml", ".opf", ".ncx", ".css", ".svg"})
 
 
 def read_pull_state(cache_root: Path) -> dict[str, tuple[str, str]]:
@@ -147,25 +148,32 @@ def missing_baseline_sides(
     return missing
 
 
-def onedrive_book_matches_cache(epub_path: Path, book_dir: Path) -> bool | None:
-    """OneDrive 的 `.epub` 解包后是否与缓存里同一本书逐字节相同。
+def _hash_book_bytes(rel_path: str, data: bytes, *, ignore_text_eol: bool) -> str:
+    if ignore_text_eol and Path(rel_path).suffix.lower() in EPUB_TEXT_SUFFIXES:
+        data = data.replace(b"\r\n", b"\n")
+    return hashlib.sha256(data).hexdigest()
 
-    用来区分两种「缓存有未发布修改 + OneDrive 已外部更新」的状态：
 
-    * 真分叉——缓存里还有 OneDrive 那份 `.epub` 不包含的本地改动，必须人工选边；
-    * 未走完的拉取——缓存内容就是新拉进来的 OneDrive 内容，解压成功但清单基线
-      与 `pull-state` 没推进（如 `-SyncToEpub` 的下游门禁失败），此时没有任何会
-      被覆盖掉的本地改动，补跑一次流程 A 即可。
+def onedrive_book_matches_dir(
+    epub_path: Path,
+    book_dir: Path,
+    *,
+    ignore_text_eol: bool = False,
+) -> bool | None:
+    """OneDrive 的 `.epub` 解包后是否与目标书目录内容等价。
 
-    读不了包（文件缺失、不是合法 ZIP）时返回 `None`：不可判定，调用方仍按人工
-    决断处理。
+    `ignore_text_eol=True` 时仅对 `.gitattributes` 规定的 EPUB 文本后缀忽略
+    CRLF/LF 差异；`mimetype` 与图片等二进制资源始终按原始字节严格比对。
+    读不了包（文件缺失、不是合法 ZIP）时返回 `None`。
     """
     if not epub_path.is_file() or not book_dir.is_dir():
         return None
     try:
         with zipfile.ZipFile(epub_path) as archive:
             packed = {
-                info.filename: hashlib.sha256(archive.read(info)).hexdigest()
+                info.filename: _hash_book_bytes(
+                    info.filename, archive.read(info), ignore_text_eol=ignore_text_eol,
+                )
                 for info in archive.infolist()
                 if not info.is_dir() and info.filename
             }
@@ -175,9 +183,23 @@ def onedrive_book_matches_cache(epub_path: Path, book_dir: Path) -> bool | None:
     for path in book_dir.rglob("*"):
         if not path.is_file() or is_extract_artifact(path, root=book_dir):
             continue
-        current[path.relative_to(book_dir).as_posix()] = hashlib.sha256(
-            path.read_bytes()).hexdigest()
+        rel_path = path.relative_to(book_dir).as_posix()
+        current[rel_path] = _hash_book_bytes(
+            rel_path, path.read_bytes(), ignore_text_eol=ignore_text_eol,
+        )
     return packed == current
+
+
+def onedrive_book_matches_cache(
+    epub_path: Path,
+    book_dir: Path,
+    *,
+    ignore_text_eol: bool = False,
+) -> bool | None:
+    """OneDrive 的 `.epub` 解包后是否与缓存里同一本书内容等价。"""
+    return onedrive_book_matches_dir(
+        epub_path, book_dir, ignore_text_eol=ignore_text_eol,
+    )
 
 
 def detect_changes(

@@ -880,6 +880,116 @@ class ConfiguredTargetIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(plan_bad.status, "blocked")
 
+    def _package_book_with_eol(self, src_dir: Path, dest_epub: Path, *, crlf_to_lf: bool = True) -> None:
+        import zipfile
+        with zipfile.ZipFile(dest_epub, "w") as archive:
+            for path in sorted(src_dir.rglob("*")):
+                if not path.is_file():
+                    continue
+                rel = path.relative_to(src_dir).as_posix()
+                data = path.read_bytes()
+                if crlf_to_lf and path.suffix.lower() in {".xhtml", ".html", ".xml", ".opf", ".ncx", ".css", ".svg"}:
+                    data = data.replace(b"\r\n", b"\n")
+                archive.writestr(rel, data)
+
+    def test_synced_externally_ignores_eol_and_only_runs_pull(self):
+        fx = Fixture(Path(self._tmp.name) / "synced-ext")
+        fx.onedrive_cn.mkdir()
+        fx.onedrive_jp.mkdir()
+        chapter_rel = Path("OEBPS/Text/S1_01-01_Chapter.xhtml")
+        lf_bytes = Fixture.xhtml("<p>双端已同步正文</p>").replace("\r\n", "\n").encode("utf-8")
+        crlf_bytes = lf_bytes.replace(b"\n", b"\r\n")
+        (fx.epub / BOOK_CN / chapter_rel).write_bytes(crlf_bytes)
+        self._package_book_with_eol(fx.epub / BOOK_CN, fx.onedrive_cn / f"{BOOK_CN}.epub", crlf_to_lf=True)
+
+        plan = publish_auto.prepare_plan(publish_auto.parse_args(fx.argv("--side", "chinese")))
+        self.assertEqual(plan.status, "ready")
+        self.assertEqual([step.direction for step in plan.steps], ["A"])
+        self.assertIn("外部已双端同步", "\n".join(item.text for item in plan.diagnostics))
+
+    def test_synced_externally_mixed_with_local_epub_change_only_pushes_local(self):
+        fx = Fixture(Path(self._tmp.name) / "synced-ext-mixed")
+        fx.onedrive_cn.mkdir()
+        fx.onedrive_jp.mkdir()
+        (fx.epub / BOOK_CN / "OEBPS/Text/S1_01-01_Chapter.xhtml").write_bytes(
+            Fixture.xhtml("<p>外部已同步</p>").replace("\n", "\r\n").encode("utf-8")
+        )
+        self._package_book_with_eol(fx.epub / BOOK_CN, fx.onedrive_cn / f"{BOOK_CN}.epub", crlf_to_lf=True)
+        fx.write_epub_book(BOOK_CN2, "<p>仅本地待发布</p>")
+
+        plan = publish_auto.prepare_plan(publish_auto.parse_args(fx.argv("--side", "chinese", "--no-upload")))
+        self.assertEqual(plan.status, "ready")
+        self.assertEqual([step.direction for step in plan.steps], ["A", "C"])
+        self.assertEqual(ToolTestCase.only_books(plan.steps[1].argv), f"chinese-text/{BOOK_CN2}")
+
+    def test_diverged_safety_boundaries_and_accurate_epub_only_hint(self):
+        # 1) 差 1 字实质文本仍必须判为分叉并给出 --from epub 指引
+        fx1 = Fixture(Path(self._tmp.name) / "div-text")
+        fx1.onedrive_cn.mkdir()
+        fx1.onedrive_jp.mkdir()
+        fx1.write_epub_book(BOOK_CN, "<p>归档甲</p>")
+        self._package_book_with_eol(fx1.epub / BOOK_CN, fx1.onedrive_cn / f"{BOOK_CN}.epub")
+        fx1.write_epub_book(BOOK_CN, "<p>归档乙</p>")
+        plan1 = publish_auto.prepare_plan(publish_auto.parse_args(fx1.argv("--side", "chinese")))
+        self.assertEqual(plan1.status, "blocked")
+        text1 = "\n".join(item.text for item in plan1.diagnostics)
+        self.assertIn("分叉", text1)
+        self.assertIn("--from epub", text1)
+
+        # 2) 二进制文件差异不得忽略
+        fx2 = Fixture(Path(self._tmp.name) / "div-bin")
+        fx2.onedrive_cn.mkdir()
+        fx2.onedrive_jp.mkdir()
+        fx2.write_epub_book(BOOK_CN, "<p>正文一致</p>")
+        (fx2.epub / BOOK_CN / "OEBPS/Images").mkdir(parents=True, exist_ok=True)
+        (fx2.epub / BOOK_CN / "OEBPS/Images/cover.jpg").write_bytes(b"JPG_V1")
+        self._package_book_with_eol(fx2.epub / BOOK_CN, fx2.onedrive_cn / f"{BOOK_CN}.epub")
+        (fx2.epub / BOOK_CN / "OEBPS/Images/cover.jpg").write_bytes(b"JPG_V2")
+        plan2 = publish_auto.prepare_plan(publish_auto.parse_args(fx2.argv("--side", "chinese")))
+        self.assertEqual(plan2.status, "blocked")
+        self.assertIn("分叉", "\n".join(item.text for item in plan2.diagnostics))
+
+        # 3) 本机缓存也有未发布修改（即使与 EPUB/ 无冲突且 OneDrive 被更新）时仍判为分叉
+        fx3 = Fixture(Path(self._tmp.name) / "div-cache")
+        fx3.onedrive_cn.mkdir()
+        fx3.onedrive_jp.mkdir()
+        fx3.write_epub_book(BOOK_CN, "<p>外部新正文</p>")
+        self._package_book_with_eol(fx3.epub / BOOK_CN, fx3.onedrive_cn / f"{BOOK_CN}.epub")
+        fx3.write_epub_book(BOOK_CN, "<p>缓存与归档本地修改</p>")
+        fx3.write_cache_book("chinese-text", BOOK_CN, "<p>缓存与归档本地修改</p>")
+        plan3 = publish_auto.prepare_plan(publish_auto.parse_args(fx3.argv("--side", "chinese")))
+        self.assertEqual(plan3.status, "blocked")
+        text3 = "\n".join(item.text for item in plan3.diagnostics)
+        self.assertIn("分叉", text3)
+        self.assertIn("--from cache", text3)
+
+    def test_from_git_propagates_only_books_to_pull_command(self):
+        fx = Fixture(Path(self._tmp.name) / "from-git-pull")
+        fx.onedrive_cn.mkdir()
+        fx.onedrive_jp.mkdir()
+        repo = fx.root / "gitrepo"
+        repo.mkdir()
+        subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+        subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo, check=True)
+        epub_in_repo = repo / "EPUB"
+        fx.epub.replace(epub_in_repo)
+        fx.epub = epub_in_repo
+        subprocess.run(["git", "add", "."], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
+
+        (fx.epub / BOOK_CN / "OEBPS/Text/S1_01-01_Chapter.xhtml").write_bytes(
+            Fixture.xhtml("<p>外部双端同步新行</p>").replace("\n", "\r\n").encode("utf-8")
+        )
+        self._package_book_with_eol(fx.epub / BOOK_CN, fx.onedrive_cn / f"{BOOK_CN}.epub", crlf_to_lf=True)
+
+        plan = publish_auto.prepare_plan(publish_auto.parse_args(fx.argv("--from-git")))
+        self.assertEqual(plan.status, "ready")
+        self.assertEqual([step.direction for step in plan.steps], ["A"])
+        argv = list(plan.steps[0].argv)
+        self.assertIn("-OnlyBooks", argv)
+        self.assertEqual(argv[argv.index("-OnlyBooks") + 1], f"chinese-text/{BOOK_CN}")
+
 
 if __name__ == "__main__":
     unittest.main()

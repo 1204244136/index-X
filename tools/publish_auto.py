@@ -55,6 +55,7 @@ from sync_core import (  # noqa: E402
     find_conflicts,
     missing_baseline_sides,
     onedrive_book_matches_cache,
+    onedrive_book_matches_dir,
     read_pull_state,
 )
 
@@ -345,7 +346,7 @@ def build_pull_command(
         cmd += ["-Side", args.side]
     if args.pattern != "*":
         cmd += ["-Pattern", args.pattern]
-    if args.only_books and args.only_books_scope:
+    if args.only_books_scope:
         cmd += ["-OnlyBooks", ",".join(sorted(args.only_books_scope))]
     if args.force:
         cmd.append("-Force")
@@ -457,23 +458,52 @@ def _conflict_messages(conflicts: list[str], cache_changes, epub_changes) -> tup
     return tuple(messages)
 
 
-def _diverged_messages(diverged: list[str]) -> tuple[str, ...]:
+def _diverged_messages(diverged: list[str], cache_changes, epub_changes) -> tuple[str, ...]:
     messages: list[str] = []
     messages.append("\n== OneDrive 与本地对同一本书都有改动 ==")
+    epub_only = True
+    has_cache = False
     for book_key in diverged:
-        messages.append(f"  {describe_book(book_key)}")
+        sides: list[str] = []
+        if book_key in cache_changes:
+            sides.append("缓存")
+            has_cache = True
+            epub_only = False
+        if book_key in epub_changes:
+            sides.append("EPUB/")
+        side_label = f"（本地改动在 {'、'.join(sides)}）" if sides else ""
+        messages.append(f"  {describe_book(book_key)}{side_label}")
     messages.append(
         "\n  这些书的 OneDrive .epub 已被外部更新（pull-state 不一致），"
         "本地也有未发布修改；两份副本已分叉，未自动选择方向。请确认以哪一份为准后重跑："
     )
-    messages.append(
-        "    以本地为准：python tools/publish_auto.py --from cache"
-        "（发布本地内容，覆盖 OneDrive 上的外部更新）"
-    )
-    messages.append(
-        "    以 OneDrive 为准：python tools/publish_auto.py --from onedrive --overwrite-cache"
-        "（会丢弃缓存中这些书的未发布修改）"
-    )
+    if epub_only and any(book_key in epub_changes for book_key in diverged):
+        messages.append(
+            "    以本地为准：python tools/publish_auto.py --from epub"
+            "（发布 EPUB/ 内容，覆盖 OneDrive 上的外部更新）"
+        )
+        messages.append(
+            "    以 OneDrive 为准：python tools/publish_auto.py --from onedrive --overwrite-cache"
+            "（拉取前仍须先保全或合入 EPUB/ 中的未发布修改）"
+        )
+    elif has_cache and any(book_key in epub_changes and book_key not in cache_changes for book_key in diverged):
+        messages.append(
+            "    以本地为准：python tools/publish_auto.py --from cache / --from epub"
+            "（按各书本地改动所在侧分批发布，覆盖 OneDrive 上的外部更新）"
+        )
+        messages.append(
+            "    以 OneDrive 为准：python tools/publish_auto.py --from onedrive --overwrite-cache"
+            "（会丢弃缓存中这些书的未发布修改，EPUB/ 未发布修改仍受保护）"
+        )
+    else:
+        messages.append(
+            "    以本地为准：python tools/publish_auto.py --from cache"
+            "（发布本地内容，覆盖 OneDrive 上的外部更新）"
+        )
+        messages.append(
+            "    以 OneDrive 为准：python tools/publish_auto.py --from onedrive --overwrite-cache"
+            "（会丢弃缓存中这些书的未发布修改）"
+        )
     return tuple(messages)
 
 
@@ -683,17 +713,32 @@ def prepare_plan(args: argparse.Namespace) -> PublicationPlan:
     )
     converged = sorted(overlap - set(conflicts))
     # 分叉：OneDrive 的 .epub 被外部更新，而本地对同一本书也有未发布改动。
-    # 但「缓存修改」有时就是刚拉进来的 OneDrive 内容本身（解压成功、清单基线与
-    # pull-state 未推进，例如 -SyncToEpub 的下游门禁失败）：这种状态下没有任何会
-    # 被覆盖掉的本地改动，补跑一次流程 A 即可，不能当成需要人工选边的分叉。
+    # 例外 1：已完成的拉取——缓存内容就是新拉进来的 OneDrive 内容（解压成功但清单基线
+    #   与 pull-state 未推进，如 -SyncToEpub 的下游门禁失败），补跑一次流程 A 即可。
+    # 例外 2：外部已双端同步——本机缓存保持滞后且无未发布改动，而 EPUB/（经 Git）与
+    #   OneDrive（经云盘）已在另一环境同步成等价内容，只需流程 A 刷新本机缓存与基线。
     touched = set(drifted) & (set(cache_changes) | set(epub_changes))
     completed_pull = sorted(
         book_key for book_key in touched
         if book_key not in epub_changes
         and onedrive_book_matches_cache(
-            onedrive_epub_path(source_dirs, book_key), cache / book_key) is True
+            onedrive_epub_path(source_dirs, book_key),
+            cache / book_key,
+            ignore_text_eol=True,
+        ) is True
     )
-    diverged = sorted(touched - set(completed_pull))
+    synced_externally = sorted(
+        book_key for book_key in (touched - set(completed_pull))
+        if book_key.startswith("chinese-text/")
+        and book_key in epub_changes
+        and book_key not in cache_changes
+        and onedrive_book_matches_dir(
+            onedrive_epub_path(source_dirs, book_key),
+            epub_root / book_key.split("/", 1)[1],
+            ignore_text_eol=True,
+        ) is True
+    )
+    diverged = sorted(touched - set(completed_pull) - set(synced_externally))
 
     builder.emit("\n== 改动判别 ==")
     builder.extend(_delta_messages("缓存有未发布修改", cache_changes, args.dry_run))
@@ -713,10 +758,17 @@ def prepare_plan(args: argparse.Namespace) -> PublicationPlan:
             builder.emit(f"    {describe_book(book_key)}")
     if completed_pull:
         builder.emit(
-            f"  已完成的拉取（缓存内容与 OneDrive 新内容逐字节相同，只缺基线推进）："
+            f"  已完成的拉取（缓存内容与 OneDrive 新内容一致，只缺基线推进）："
             f"{len(completed_pull)} 本"
         )
         for book_key in completed_pull:
+            builder.emit(f"    {describe_book(book_key)}")
+    if synced_externally:
+        builder.emit(
+            f"  外部已双端同步（OneDrive 与 EPUB/ 内容一致，仅本机缓存与基线滞后）："
+            f"{len(synced_externally)} 本"
+        )
+        for book_key in synced_externally:
             builder.emit(f"    {describe_book(book_key)}")
     for note in drift_notes:
         builder.emit(f"  提示: {note}")
@@ -742,10 +794,10 @@ def prepare_plan(args: argparse.Namespace) -> PublicationPlan:
 
     # 分叉：OneDrive 与本地对同一本书都有改动
     if diverged and args.source == "auto":
-        builder.extend(_diverged_messages(diverged))
+        builder.extend(_diverged_messages(diverged, cache_changes, epub_changes))
         return builder.finish('blocked')
     if diverged and args.source == "onedrive" and not args.overwrite_cache:
-        builder.extend(_diverged_messages(diverged))
+        builder.extend(_diverged_messages(diverged, cache_changes, epub_changes))
         return builder.finish('blocked')
 
     if conflicts:
@@ -791,6 +843,16 @@ def prepare_plan(args: argparse.Namespace) -> PublicationPlan:
             builder.emit(
                 f"\n  提示: {len(completed_pull)} 本已完成的拉取只缺基线推进，"
                 "本次方向不会执行流程 A；请用 ./tools/pull.ps1 补齐基线。"
+            )
+    if synced_externally:
+        if run_pull:
+            # OneDrive 与 EPUB/ 已一致，仅需流程 A 刷新本机缓存、清单与 pull-state；
+            # 不需要按流程 C 重打包上传。
+            epub_books = [key for key in epub_books if key not in set(synced_externally)]
+        else:
+            builder.emit(
+                f"\n  提示: {len(synced_externally)} 本已在外部双端同步，仅本机缓存与基线滞后；"
+                "运行流程 A 即可直接刷新。"
             )
     if run_pull:
         pull_command = build_pull_command(args, cache, epub_root, args.dry_run)

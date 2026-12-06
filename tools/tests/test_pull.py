@@ -289,6 +289,33 @@ class PullTests(unittest.TestCase):
         self.assertEqual(blocked.returncode, 1)
         self.assertIn("归档", blocked.stdout + blocked.stderr)
 
+    def test_sync_to_epub_allows_crlf_lf_equivalent_archive_changes_and_blocks_real_diff(self):
+        # 归档相对 manifest.json 有修改且采用 CRLF，而外部包内同一 XHTML 为 LF（正文等价）：允许放行并推进状态。
+        ext_epub = self.external(text="<p>跨机已同步内容</p>")
+        lf_bytes = (self.fx.root / "external" / BOOK_CN / self.chapter).read_bytes().replace(b"\r\n", b"\n")
+        crlf_bytes = lf_bytes.replace(b"\n", b"\r\n")
+        with zipfile.ZipFile(ext_epub, "w") as archive:
+            stage = self.fx.root / "external" / BOOK_CN
+            for path in sorted(stage.rglob("*")):
+                if not path.is_file():
+                    continue
+                rel = path.relative_to(stage).as_posix()
+                data = lf_bytes if rel == self.chapter.as_posix() else path.read_bytes()
+                archive.writestr(rel, data)
+        (self.fx.epub / BOOK_CN / self.chapter).write_bytes(crlf_bytes)
+
+        self.assert_success(self.run_pull("-Side", "chinese", "-OnlyBooks", self.key, "-SyncToEpub"))
+        self.assertEqual((self.cache_book / self.chapter).read_bytes(), lf_bytes)
+
+        # 存在哪怕 1 字实质差异时，依然阻断。
+        (self.fx.epub / BOOK_CN / self.chapter).write_bytes(
+            lf_bytes.replace("跨机已同步内容".encode("utf-8"), "归档另有未发布修改".encode("utf-8"))
+        )
+        self.external(text="<p>外部另有更新</p>")
+        blocked = self.run_pull("-Side", "chinese", "-OnlyBooks", self.key, "-SyncToEpub")
+        self.assertEqual(blocked.returncode, 1, blocked.stdout + blocked.stderr)
+        self.assertIn("归档", blocked.stdout + blocked.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
