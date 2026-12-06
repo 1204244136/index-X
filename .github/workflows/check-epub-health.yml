@@ -51,7 +51,76 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      tool_tests: ${{ steps.filter.outputs.tool_tests }}
+      health: ${{ steps.filter.outputs.health }}
+    steps:
+      - name: Checkout repository for diff
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+          show-progress: false
+
+      - name: 判定变更影响面
+        id: filter
+        run: |
+          if [ "${{ github.event_name }}" != "push" ] && [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "tool_tests=true" >> "$GITHUB_OUTPUT"
+            echo "health=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          BASE=""
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+            if [ -n "$BASE" ] && ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+              git fetch --no-tags --depth=1 origin "$BASE" 2>/dev/null || true
+            fi
+          else
+            BEFORE="${{ github.event.before }}"
+            if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
+              if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+                git fetch --no-tags --depth=1 origin "$BEFORE" 2>/dev/null || true
+              fi
+              if git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+                BASE="$BEFORE"
+              fi
+            fi
+            if [ -z "$BASE" ] && git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+              BASE="HEAD~1"
+            fi
+          fi
+
+          CHANGED=""
+          if [ -n "$BASE" ]; then
+            CHANGED=$(git diff --name-only "$BASE" HEAD 2>/dev/null || true)
+          fi
+
+          if [ -z "$CHANGED" ]; then
+            echo "无法可靠判定变更文件，fail-safe 运行全量检查。"
+            echo "tool_tests=true" >> "$GITHUB_OUTPUT"
+            echo "health=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if printf '%s\n' "$CHANGED" | grep -qE '^(tools/|docs/|\.agents/|AGENTS\.md$|README\.md$|\.github/workflows/)'; then
+            echo "tool_tests=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "tool_tests=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if printf '%s\n' "$CHANGED" | grep -qE '^(EPUB/|tools/|docs/illustration-text-mapping\.md$|docs/translation-name-rulings\.md$|\.github/workflows/)'; then
+            echo "health=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "health=false" >> "$GITHUB_OUTPUT"
+          fi
+
   tool-tests:
+    needs: changes
+    if: needs.changes.outputs.tool_tests == 'true'
     runs-on: ubuntu-latest
 
     steps:
@@ -82,6 +151,8 @@ jobs:
         run: python tools/check_speech_habits.py
 
   health:
+    needs: changes
+    if: needs.changes.outputs.health == 'true'
     runs-on: ubuntu-latest
 
     steps:
