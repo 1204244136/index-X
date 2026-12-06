@@ -24,7 +24,7 @@ for _path in (str(TESTS_DIR), str(TOOLS_DIR), str(REPO_ROOT)):
 
 from cli_output import configure_output  # noqa: E402
 
-# 高耗时测试模块优先调度，压低并发尾延迟。
+# 高耗时测试模块优先调度，压低并发尾延迟；其中支持方法级独立运行的模块按方法展开并发。
 HEAVY_MODULES = (
     "test_pull",
     "test_publish_auto",
@@ -33,6 +33,22 @@ HEAVY_MODULES = (
     "test_proofread_results",
     "test_cli_output",
 )
+SHARD_MODULES = frozenset({
+    "test_pull",
+    "test_publish_auto",
+    "test_sync_lock",
+    "test_proofread_session",
+})
+
+
+def _iter_leaf_test_ids(suite: unittest.TestSuite) -> list[str]:
+    ids: list[str] = []
+    for item in suite:
+        if isinstance(item, unittest.TestSuite):
+            ids.extend(_iter_leaf_test_ids(item))
+        else:
+            ids.append(item.id())
+    return ids
 
 
 def _discover_modules(pattern: str) -> list[str]:
@@ -48,8 +64,27 @@ def _discover_modules(pattern: str) -> list[str]:
     return sorted(names, key=lambda name: (0 if name in heavy_rank else 1, heavy_rank.get(name, 0), name))
 
 
-def _run_module(task: tuple[str, bool]) -> dict[str, object]:
-    module_name, verbose = task
+def _discover_tasks(modules: list[str], verbose: bool) -> list[tuple[str, str, bool]]:
+    """展开测试调度任务；命中 `SHARD_MODULES` 的模块按单测方法分片并发。"""
+    tasks: list[tuple[str, str, bool]] = []
+    for mod in modules:
+        if mod in SHARD_MODULES:
+            try:
+                suite = unittest.defaultTestLoader.loadTestsFromName(mod)
+                leaf_ids = _iter_leaf_test_ids(suite)
+                if leaf_ids:
+                    for test_id in leaf_ids:
+                        tasks.append((mod, test_id, verbose))
+                    continue
+            except Exception:
+                # 加载失败时回退到模块级执行，由子进程收集完整 traceback。
+                pass
+        tasks.append((mod, mod, verbose))
+    return tasks
+
+
+def _run_task(task: tuple[str, str, bool]) -> dict[str, object]:
+    module_name, target_name, verbose = task
     for _path in (str(TESTS_DIR), str(TOOLS_DIR), str(REPO_ROOT)):
         if _path not in sys.path:
             sys.path.insert(0, _path)
@@ -58,7 +93,7 @@ def _run_module(task: tuple[str, bool]) -> dict[str, object]:
     buf = io.StringIO()
     try:
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-            suite = unittest.defaultTestLoader.loadTestsFromName(module_name)
+            suite = unittest.defaultTestLoader.loadTestsFromName(target_name)
             runner = unittest.TextTestRunner(
                 stream=buf,
                 verbosity=2 if verbose else 1,
@@ -67,6 +102,7 @@ def _run_module(task: tuple[str, bool]) -> dict[str, object]:
         elapsed = time.perf_counter() - started
         return {
             "module": module_name,
+            "target": target_name,
             "elapsed": elapsed,
             "tests_run": result.testsRun,
             "failures": len(result.failures),
@@ -82,6 +118,7 @@ def _run_module(task: tuple[str, bool]) -> dict[str, object]:
         buf.write(traceback.format_exc())
         return {
             "module": module_name,
+            "target": target_name,
             "elapsed": elapsed,
             "tests_run": 0,
             "failures": 0,
@@ -116,19 +153,47 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[错误] 未在 {TESTS_DIR} 找到匹配 {args.pattern!r} 的测试模块。", file=sys.stderr)
         return 1
 
+    tasks = _discover_tasks(modules, args.verbose)
     jobs = args.jobs if args.jobs > 0 else min(os.cpu_count() or 1, 8)
-    jobs = min(jobs, len(modules))
-    tasks = [(name, args.verbose) for name in modules]
+    jobs = min(jobs, len(tasks))
     wall_start = time.perf_counter()
 
     if jobs > 1:
         with ProcessPoolExecutor(max_workers=jobs) as executor:
-            results = list(executor.map(_run_module, tasks))
+            raw_results = list(executor.map(_run_task, tasks))
     else:
-        results = [_run_module(task) for task in tasks]
+        raw_results = [_run_task(task) for task in tasks]
 
     wall_elapsed = time.perf_counter() - wall_start
-    results_by_name = sorted(results, key=lambda item: str(item["module"]))
+    aggregated: dict[str, dict[str, object]] = {}
+    for item in raw_results:
+        mod = str(item["module"])
+        entry = aggregated.setdefault(mod, {
+            "module": mod,
+            "elapsed": 0.0,
+            "tests_run": 0,
+            "failures": 0,
+            "errors": 0,
+            "skipped": 0,
+            "expected_failures": 0,
+            "unexpected_successes": 0,
+            "ok": True,
+            "outputs": [],
+        })
+        entry["elapsed"] = float(entry["elapsed"]) + float(item["elapsed"])
+        entry["tests_run"] = int(entry["tests_run"]) + int(item["tests_run"])
+        entry["failures"] = int(entry["failures"]) + int(item["failures"])
+        entry["errors"] = int(entry["errors"]) + int(item["errors"])
+        entry["skipped"] = int(entry["skipped"]) + int(item["skipped"])
+        entry["expected_failures"] = int(entry["expected_failures"]) + int(item["expected_failures"])
+        entry["unexpected_successes"] = int(entry["unexpected_successes"]) + int(item["unexpected_successes"])
+        entry["ok"] = bool(entry["ok"]) and bool(item["ok"])
+        if args.verbose or not bool(item["ok"]):
+            out = str(item["output"]).rstrip()
+            if out:
+                entry["outputs"].append(out)
+
+    results_by_name = sorted(aggregated.values(), key=lambda item: str(item["module"]))
 
     total_tests = 0
     total_failures = 0
@@ -152,13 +217,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.verbose or not ok:
             status = "PASS" if ok else "FAIL"
             print(f"=== [{status}] {mod} ({int(item['tests_run'])} tests, {float(item['elapsed']):.2f}s) ===")
-            output = str(item["output"]).rstrip()
+            output = "\n".join(item["outputs"]).rstrip()
             if output:
                 print(output)
 
     if args.slowest > 0:
-        print(f"\n== 最慢 {min(args.slowest, len(results))} 个测试模块 ==")
-        for item in sorted(results, key=lambda r: float(r["elapsed"]), reverse=True)[:args.slowest]:
+        print(f"\n== 最慢 {min(args.slowest, len(results_by_name))} 个测试模块（累计 CPU 耗时）==")
+        for item in sorted(results_by_name, key=lambda r: float(r["elapsed"]), reverse=True)[:args.slowest]:
             print(f"  {float(item['elapsed']):6.2f}s  {item['module']} ({item['tests_run']} tests)")
 
     print(
