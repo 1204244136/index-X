@@ -894,21 +894,21 @@ def _run():
     lines.append("`・`(U+30FB) 是日文点号，`·`(U+00B7) 是中文间隔号。规范提醒勿混淆。"
                  "全书绝大多数书用 `·`，少数书出现 `・`，存在跨书不一致：\n")
     nakaguro = {}
-    middot = {}
     for book, fn, ln, cat, sev, msg, ex in findings:
         if cat == "P7":
             nakaguro[book] = nakaguro.get(book, 0) + 1
-    for book in books_checked:
-        text_dir = os.path.join(root, book, "OEBPS", "Text")
-        cnt = 0
-        for fn in os.listdir(text_dir):
-            if not fn.endswith(".xhtml"):
-                continue
-            with open(os.path.join(text_dir, fn), encoding="utf-8-sig") as f:
-                t = f.read()
-            cnt += strip_tags(html.unescape(t)).count("·")
-        middot[book] = cnt
     if nakaguro:
+        middot = {}
+        for book in books_checked:
+            text_dir = os.path.join(root, book, "OEBPS", "Text")
+            cnt = 0
+            for fn in os.listdir(text_dir):
+                if not fn.endswith(".xhtml"):
+                    continue
+                with open(os.path.join(text_dir, fn), encoding="utf-8-sig") as f:
+                    t = f.read()
+                cnt += strip_tags(html.unescape(t)).count("·")
+            middot[book] = cnt
         lines.append("| 书 | ・ 出现 | · 出现 |")
         lines.append("| --- | --- | --- |")
         for b in sorted(set(nakaguro) | set(middot)):

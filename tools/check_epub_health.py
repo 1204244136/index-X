@@ -881,6 +881,56 @@ def find_nav_structure_problems(
     return out
 
 
+_OPF_HEAD_UID_RE = re.compile(
+    r"""<package\b[^>]*\bunique-identifier\s*=\s*(?:"([^"]*)"|'([^']*)')""",
+    re.I | re.S,
+)
+_OPF_IDENT_RE = re.compile(
+    r"<(?:dc:)?identifier\b([^>]*)>(.*?)</(?:dc:)?identifier\s*>",
+    re.I | re.S,
+)
+_OPF_ATTR_ID_RE = re.compile(r"""\bid\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.I)
+
+
+def _fast_opf_unique_identifier(opf: Path) -> str | None:
+    """只读 OPF 头部快速提取 `unique-identifier`；不确定时返回 None 交 XML 回退。"""
+    try:
+        with opf.open("rb") as fh:
+            head_bytes = fh.read(8192)
+    except OSError:
+        return None
+    if not head_bytes or b"<!--" in head_bytes or b"<![" in head_bytes or b"<!ENTITY" in head_bytes:
+        return None
+    head = head_bytes.decode("utf-8-sig", errors="replace")
+    meta_end = head.find("</metadata>")
+    if meta_end == -1:
+        return None
+    segment = head[: meta_end + len("</metadata>")]
+    pkg_match = _OPF_HEAD_UID_RE.search(segment)
+    if pkg_match:
+        uid_attr = (pkg_match.group(1) if pkg_match.group(1) is not None else pkg_match.group(2)).strip() or "BookId"
+    else:
+        uid_attr = "BookId"
+    candidates: list[tuple[str | None, str]] = []
+    for im in _OPF_IDENT_RE.finditer(segment):
+        attrs, inner = im.group(1), im.group(2)
+        if "<" in inner or "&" in inner:
+            return None
+        id_m = _OPF_ATTR_ID_RE.search(attrs)
+        item_id = (
+            (id_m.group(1) if id_m.group(1) is not None else id_m.group(2))
+            if id_m
+            else None
+        )
+        candidates.append((item_id, inner.strip()))
+    matched = [text for item_id, text in candidates if item_id == uid_attr]
+    if len(matched) == 1:
+        return matched[0]
+    if len(candidates) == 1 and not matched:
+        return candidates[0][1]
+    return None
+
+
 def find_identifier_duplicates(books: list[Path]) -> list[tuple[str, str]]:
     """同一 `unique-identifier` 被多本共用时逐本报出；级别由 SEVERITY 定义。"""
     seen: dict[str, list[str]] = defaultdict(list)
@@ -888,7 +938,9 @@ def find_identifier_duplicates(books: list[Path]) -> list[tuple[str, str]]:
         opf = book_dir / "OEBPS" / "content.opf"
         if not opf.is_file():
             continue
-        uid = _extract_unique_identifier(_parse_xml_safe(read_text(opf)))
+        uid = _fast_opf_unique_identifier(opf)
+        if uid is None:
+            uid = _extract_unique_identifier(_parse_xml_safe(read_text(opf)))
         if uid:
             seen[uid].append(book_dir.name)
     out: list[tuple[str, str]] = []

@@ -352,6 +352,27 @@ def unsupported_structure(text: str, lines: list[tuple[str, str]] | None = None)
     return None
 
 
+def audit_xhtml_text(
+    text: str,
+) -> tuple[list[tuple[int, str, str, str]], str | None]:
+    """只读审计单个 XHTML 文本，返回 (命中列表, fail-safe 拒绝原因)。"""
+    if not text:
+        return [], None
+    lines = split_lines(text)
+    reason = unsupported_structure(text, lines)
+    if reason:
+        return [], reason
+
+    skip: str | None = None
+    hits_all: list[tuple[int, str, str, str]] = []
+    for lineno, (body, _eol) in enumerate(lines, 1):
+        new_body, hits, skip = transform_line(body, skip)
+        _new_body, b_hits = split_bold_punct(new_body)
+        for rid, matched, ctx in hits + b_hits:
+            hits_all.append((lineno, rid, matched, ctx))
+    return hits_all, None
+
+
 def process_file(
     path: Path,
     apply_changes: bool,

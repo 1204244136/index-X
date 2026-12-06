@@ -669,12 +669,12 @@ def _parse_git_diff_changes(
 
         if line.startswith("--- "):
             m_old = _DIFF_OLD_FILE_RE.match(line)
-            pending_old_path = m_old.group(1) if m_old else None
+            pending_old_path = m_old.group(1).rstrip("\t") if m_old else None
             continue
 
         m_file = _DIFF_FILE_RE.match(line)
-        if m_file or line == "+++ /dev/null":
-            rel_path = m_file.group(1) if m_file else (pending_old_path or "")
+        if m_file or line.rstrip("\t") == "+++ /dev/null":
+            rel_path = m_file.group(1).rstrip("\t") if m_file else (pending_old_path or "")
             pending_old_path = None
             cur_vol = None
             cur_name = None

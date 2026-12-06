@@ -334,6 +334,109 @@ class PreflightTests(unittest.TestCase):
                 self.assertIn("发布预检：2 本", out.getvalue())
                 self.assertIn("完整覆盖", out.getvalue())
 
+    def test_text_norm_violations_block_publication_and_clear_after_fix(self):
+        cn = self.root / "EPUB"
+        chap = make_book(cn / "【S1_01】中文X", text="<p>参见前文内容，以及全角＆测试。</p>", layout=True)
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            self.assertFalse(validate_publication(cn))
+        self.assertIn("text-norm", err.getvalue())
+        self.assertIn("xref-prev-text", err.getvalue())
+        self.assertIn("fullwidth-ampersand", err.getvalue())
+
+        chap.write_text(
+            chap.read_text(encoding="utf-8").replace("参见前文内容，以及全角＆测试。", "参见上文内容，以及全角&amp;测试。"),
+            encoding="utf-8",
+        )
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertTrue(validate_publication(cn))
+
+    def test_from_git_g0_g1_g2_and_diff_illustration_integration(self):
+        import subprocess
+        repo = self.root / "repo"
+        repo.mkdir()
+        subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+        subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo, check=True)
+
+        cn = repo / "EPUB"
+        chap1 = make_book(cn / "【S1_01】中文 01", text="<p>今天天气真好啊，我们一起去买东西吧。</p>", layout=True)
+        chap2 = make_book(cn / "【S1_02】中文 02", text="<p>第二卷正文内容。</p>", layout=True)
+        chap2_target = chap2.with_name("S1_02-01_Chapter.xhtml")
+        chap2.rename(chap2_target)
+        opf2 = chap2_target.parents[1] / "content.opf"
+        opf2.write_text(opf2.read_text(encoding="utf-8").replace("S1_01-01_Chapter.xhtml", "S1_02-01_Chapter.xhtml"), encoding="utf-8")
+
+        doc = repo / "docs" / "illustration-text-mapping.md"
+        doc.parent.mkdir(parents=True, exist_ok=True)
+        (repo / "docs" / "README.md").write_text("# 文档索引\n[映射](illustration-text-mapping.md)\n", encoding="utf-8")
+        (repo / "README.md").write_text("# 项目\n[索引](docs/README.md)\n", encoding="utf-8")
+        (repo / "AGENTS.md").write_text("# 规约\n[索引](docs/README.md)\n", encoding="utf-8")
+        (repo / "tools").mkdir(exist_ok=True)
+        (repo / "tools" / "README.md").write_text("# 工具\n[索引](../docs/README.md)\n", encoding="utf-8")
+        header = (
+            "| 卷号 | 日文图片 | 日文图片文字 | 日文正文文件 | 日文行号 | 日文正文原句 "
+            "| 中文图片 | 中文图片文字 | 中文正文文件 | 中文行号 | 中文正文原句 | 嵌字状态 | 备注 |"
+        )
+        sep = "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
+        lines1 = chap1.read_text(encoding="utf-8").splitlines()
+        body_idx = next(i for i, ln in enumerate(lines1, 1) if "今天天气" in ln)
+        img_name = "S1_01-Illustrations1.jpg"
+        (cn / "【S1_01】中文 01" / "OEBPS" / "Images").mkdir(parents=True, exist_ok=True)
+        (cn / "【S1_01】中文 01" / "OEBPS" / "Images" / img_name).write_bytes(b"img")
+        opf1 = chap1.parents[1] / "content.opf"
+        opf1.write_text(
+            opf1.read_text(encoding="utf-8").replace(
+                "</manifest>",
+                f'  <item id="illu1" href="Images/{img_name}" media-type="image/jpeg"/>\n  </manifest>',
+            ),
+            encoding="utf-8",
+        )
+        doc.write_text(
+            f"# 映射\n[文档索引](README.md)\n\n{header}\n{sep}\n"
+            f"| S1_01 | — | — | — | — | — | {img_name} | 「天气」 | {chap1.name} | {body_idx} | 今天天气真好啊，我们一起去买东西吧。 | 无需重嵌 | |\n",
+            encoding="utf-8",
+        )
+        subprocess.run(["git", "add", "."], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
+
+        # G0：干净工作区
+        out0, err0 = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out0), contextlib.redirect_stderr(err0):
+            code0 = main(["--source", str(cn), "--from-git"])
+        self.assertEqual(code0, 0, out0.getvalue() + err0.getvalue())
+        self.assertIn("G0", out0.getvalue())
+
+        # G1：只改第二卷 1 行普通字，单入口自动识别单本并过检
+        chap2_target.write_text(
+            chap2_target.read_text(encoding="utf-8").replace("第二卷正文内容。", "第二卷正文修订。"),
+            encoding="utf-8",
+        )
+        out1, err1 = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out1), contextlib.redirect_stderr(err1):
+            code1 = main(["--source", str(cn), "--from-git"])
+        self.assertEqual(code1, 0, out1.getvalue() + err1.getvalue())
+        self.assertIn("G1", out1.getvalue())
+        self.assertIn("[G1 软升级自检]", out1.getvalue())
+        self.assertIn("发布预检：1 本", out1.getvalue())
+
+        # 命中第 1 卷插图映射行（且同时更新映射表），应判 G2 并输出插图联动提醒
+        chap1.write_text(
+            chap1.read_text(encoding="utf-8").replace("今天天气真好啊", "今天天气真棒啊"),
+            encoding="utf-8",
+        )
+        doc.write_text(
+            doc.read_text(encoding="utf-8").replace("今天天气真好啊", "今天天气真棒啊"),
+            encoding="utf-8",
+        )
+        out2, err2 = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out2), contextlib.redirect_stderr(err2):
+            code2 = main(["--source", str(cn), "--from-git"])
+        self.assertEqual(code2, 0, out2.getvalue() + err2.getvalue())
+        self.assertIn("G2", out2.getvalue())
+        self.assertIn("【插图文本联动提醒】", out2.getvalue())
+        self.assertIn(img_name, out2.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

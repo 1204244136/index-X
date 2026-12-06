@@ -16,6 +16,11 @@ if __package__:
     from .cli_output import configure_output
 else:
     from cli_output import configure_output
+from change_tier import (
+    TierAssessment,
+    assess_git_changes,
+    format_assessment,
+)
 from check_alignment import audit_roots
 from check_epub_health import (
     CHECK_ORDER,
@@ -26,15 +31,25 @@ from check_epub_health import (
 )
 from check_illustration_mapping import (
     DEFAULT_DOC as DEFAULT_ILLUSTRATION_DOC,
+    _DASHES as ILLU_DASHES,
     check as check_illustration_mapping,
+    print_illustration_reminder,
+    scan_git_diff,
 )
 from check_note_order import check_book
 from check_paired_text import audit_coverage as audit_paired_text
+from check_project_docs import audit as audit_project_docs
+from check_speech_habits import (
+    DEFAULT_CSV as DEFAULT_SPEECH_CSV,
+    DEFAULT_RULINGS as DEFAULT_SPEECH_RULINGS,
+    check as check_speech_habits_files,
+)
 from check_term_anchors import audit_coverage as audit_term_coverage
 from check_translation_spec import audit_book as audit_translation_spec
 from epub_ids import book_id
 from notes_core import NOTEFILE_RE
 from package_cache_epubs import PackageError, validate_book
+from text_norm import BOLD_RULE_ID, audit_xhtml_text
 
 _SIDE_PREFIXES: dict[str, str] = {
     "chinese-text": "chinese-text",
@@ -80,6 +95,17 @@ def _validate_single_book(task: tuple[str, str, Path, bool]) -> list[str]:
             checks = set(CHECK_ORDER) - {"template"} if has_jp_root else None
             findings, _counts, _exempt, _covered = audit_book(book, checks, snapshot=snapshot)
             book_problems.extend(f"{key}: {f[0]} {f[2]} {f[5]}" for f in findings if f[4] == "error")
+            for rel in snapshot.all_xhtml_rels:
+                hits, reason = audit_xhtml_text(snapshot.get_text(rel))
+                if reason:
+                    book_problems.append(f"{key}: text-norm {rel} {reason}")
+                    continue
+                for lineno, rid, matched, _ctx in hits:
+                    if rid == BOLD_RULE_ID:
+                        continue  # bold-punct 已由 check_epub_health.audit_book 报告
+                    book_problems.append(
+                        f"{key}: text-norm {rel}:{lineno} {rid} {matched[:30]}（可用 text_norm.py --apply 修复）"
+                    )
             text = book / "OEBPS" / "Text"
             if text.is_dir():
                 for note in sorted(p for p in text.iterdir() if p.is_file() and NOTEFILE_RE.match(p.name)):
@@ -237,7 +263,7 @@ def validate_publication(cn_root: Path, jp_root: Path | None = None,
                         for r in paired_result.rows)
             except (OSError, UnicodeError, ValueError) as exc:
                 problems.append(f"对照完整性检查失败：{exc}")
-    scope = "容器/资源/单侧成品/译注/翻译规范 error 级"
+    scope = "容器/资源/单侧成品/字符规范化/译注/翻译规范 error 级"
     if term_result is not None:
         print(f"日文参考覆盖：已核对文件 {term_result.checked}；未核对文件 {term_result.skipped}；"
               f"豁免作品 {term_result.exempt_books}／单元 {term_result.exempt_units}；{term_result.status}")
@@ -300,6 +326,118 @@ def _positive_int(value: str) -> int:
     return parsed
 
 
+def _resolve_git_root(source: Path) -> Path:
+    resolved = source.resolve()
+    for candidate in (resolved, *resolved.parents):
+        if (candidate / ".git").exists():
+            return candidate
+    return Path(__file__).resolve().parents[1]
+
+
+def _resolve_illustration_doc(
+    repo_root: Path, cn_root: Path, explicit_doc: Path | None
+) -> Path | None:
+    if explicit_doc is not None:
+        return explicit_doc
+    candidate = repo_root / "docs" / "illustration-text-mapping.md"
+    if candidate.is_file():
+        return candidate
+    return DEFAULT_ILLUSTRATION_DOC if DEFAULT_ILLUSTRATION_DOC.is_file() else None
+
+
+def _run_diff_illustration_scan(
+    repo_root: Path,
+    ref: str,
+    cn_root: Path,
+    doc: Path | None,
+) -> bool:
+    """运行插图改动影响扫描并按命中情况输出提醒；git 失败返回 False。"""
+    if doc is None or not doc.is_file():
+        return True
+    result = scan_git_diff(ref, repo_root=repo_root, doc=doc, cn_root=cn_root)
+    if result["error"]:
+        print(f"错误：{result['error']}", file=sys.stderr)
+        return False
+    line_hits = result["line_hits"]
+    heading_hits = result["heading_hits"]
+    asset_hits = result["asset_hits"]
+    total_hits = len(line_hits) + len(heading_hits) + len(asset_hits)
+    print(
+        f"插图改动影响扫描（基线 {ref}）：正文锚点命中 {len(line_hits)} 条／"
+        f"目录标题联动 {len(heading_hits)} 处／插图资源变动 {len(asset_hits)} 项"
+    )
+    if total_hits:
+        reminders: list[tuple[str, str, str]] = []
+        for h in line_hits:
+            for row in h["rows"]:
+                reminders.append((
+                    h["vol"],
+                    row["中文图片"],
+                    f"{h['file']}:{h['line']}｜当前状态={row['嵌字状态']}｜图上「{row['中文图片文字']}」",
+                ))
+        for h in heading_hits:
+            reminders.append((
+                h["vol"],
+                h["contents_img"],
+                f"{h['file']}:{h['line']} 修改了标题「{h['heading']}」（涉及目录彩图对照文本）",
+            ))
+        for rel in asset_hits:
+            book_seg = next((p for p in Path(rel).parts if p.startswith("【") and "】" in p), "")
+            vol = book_id(book_seg) if book_seg else Path(rel).stem
+            reminders.append((vol or rel, Path(rel).name, f"直接变动：{rel}"))
+        print_illustration_reminder(reminders)
+    return True
+
+
+def _run_doc_gates_if_needed(
+    assessment: TierAssessment,
+    repo_root: Path,
+    cn_root: Path,
+    jp_root: Path | None,
+    illu_doc: Path | None,
+) -> list[str]:
+    """根据受影响文档按需联动项目文档、说话习惯表与映射表检查。"""
+    problems: list[str] = []
+    if assessment.touched_docs or assessment.touched_rulings_or_habits or assessment.touched_mapping_doc:
+        doc_issues = audit_project_docs(repo_root)
+        print(f"项目文档联动检查：问题 {len(doc_issues)} 条")
+        problems.extend(f"文档检查: {issue}" for issue in doc_issues)
+    if assessment.touched_rulings_or_habits:
+        csv_path = repo_root / "docs" / "character-speech-habits.csv"
+        rulings_path = repo_root / "docs" / "translation-name-rulings.md"
+        if csv_path.is_file() and rulings_path.is_file():
+            try:
+                habit_issues, rows, rulings = check_speech_habits_files(csv_path, rulings_path)
+                print(f"说话习惯表联动检查：{rows} 行／§六 {rulings} 条；问题 {len(habit_issues)} 条")
+                problems.extend(f"说话习惯表: {issue}" for issue in habit_issues)
+            except ValueError as exc:
+                problems.append(f"说话习惯表检查失败：{exc}")
+        elif repo_root == Path(__file__).resolve().parents[1]:
+            habit_issues, rows, rulings = check_speech_habits_files(DEFAULT_SPEECH_CSV, DEFAULT_SPEECH_RULINGS)
+            print(f"说话习惯表联动检查：{rows} 行／§六 {rulings} 条；问题 {len(habit_issues)} 条")
+            problems.extend(f"说话习惯表: {issue}" for issue in habit_issues)
+    if assessment.tier == "G0" and assessment.touched_mapping_doc:
+        eff_doc = _resolve_illustration_doc(repo_root, cn_root, illu_doc)
+        if eff_doc is not None and cn_root.is_dir():
+            has_jp = jp_root is not None and jp_root.is_dir()
+            ic, probs, errs = check_illustration_mapping(
+                eff_doc,
+                jp_root if has_jp else None,
+                cn_root=cn_root,
+                check_jp=has_jp,
+                check_cn=True,
+            )
+            print(f"插图映射联动检查：已核锚点 {ic} 个／问题 {len(probs) + len(errs)} 条")
+            problems.extend(f"插图映射格式错误：{err}" for err in errs)
+            for p in probs:
+                row = p["row"]
+                suffix = f"（疑似移至 {p['suggest_file']}:{p['suggest']}）" if p.get("suggest_file") and p.get("suggest") else ""
+                problems.append(f"插图映射[{row.get('卷号', '?')}]: {p['message']}{suffix}")
+                if p.get("side") == "cn" and row.get("中文图片") not in ILLU_DASHES and row.get("中文图片") is not None:
+                    problems.append(f"【插图文本联动提醒】受影响中文彩图（{row.get('卷号')}/{row.get('中文图片')}）")
+    return problems
+
+
 def main(argv: list[str] | None = None) -> int:
     configure_output()
     parser = argparse.ArgumentParser(description="发布前只读预检，任一硬失败即阻断")
@@ -311,8 +449,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--calibre", action="store_true", help="追加 calibre 完整结构校验，需要本机安装")
     parser.add_argument("--illustration-doc", type=Path, default=None,
                         help="显式指定插图文字映射文档路径（发布实库时默认自动核对）")
+    parser.add_argument("--from-git", action="store_true",
+                        help="自动识别 Git 改动范围与风险档位（G0–G3），并执行单入口门禁")
+    parser.add_argument("--diff", nargs="?", const="HEAD", default=None,
+                        help="联动扫描相对 Git 基线（默认 HEAD）的插图改动影响")
+    parser.add_argument("--cn-only", action="store_true",
+                        help="在 --from-git 模式下强制仅单侧检查（跳过自动挂载默认日文参考）")
+    parser.add_argument("--require-jp", action="store_true",
+                        help="要求日文参考必须就位且完整覆盖（否则非零失败）")
     args = parser.parse_args(argv)
-    if not args.source.is_dir():
+    if args.cn_only and args.jp_root is not None:
+        print("错误：--cn-only 与 --jp-root 不能同时使用", file=sys.stderr)
+        return 2
+    if not args.from_git and not args.source.is_dir():
         print(f"中文成品目录不存在：{args.source}", file=sys.stderr)
         return 2
     if args.jp_root is not None and not args.jp_root.is_dir():
@@ -325,15 +474,88 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as exc:
             print(f"错误: --only-books {exc}（正确写法：chinese-text/书目录）", file=sys.stderr)
             return 2
+
+    repo_root = _resolve_git_root(args.source)
+    diff_ref = args.diff if args.diff is not None else "HEAD"
+    eff_jp_root = args.jp_root
+    require_reference = args.jp_root is not None or args.require_jp
+
+    if args.from_git:
+        try:
+            assessment = assess_git_changes(
+                repo_root,
+                ref=diff_ref,
+                epub_root=args.source,
+                book_filter=set(keys) if keys else None,
+            )
+        except RuntimeError as exc:
+            print(f"错误：{exc}", file=sys.stderr)
+            return 2
+        for line in format_assessment(assessment):
+            print(line)
+
+        if eff_jp_root is None and not args.cn_only:
+            auto_jp = repo_root / ".cache" / "epub-work" / "japanese-text"
+            if auto_jp.is_dir():
+                eff_jp_root = auto_jp
+            elif args.require_jp:
+                print(f"错误：默认日文参考目录不存在：{auto_jp}", file=sys.stderr)
+                return 2
+            elif assessment.tier != "G0":
+                print(f"[提示] 日文参考缓存缺失，本次按单侧预检执行（跳过中日逐行对比）：{auto_jp}")
+
+        if assessment.tier == "G0":
+            doc_problems = _run_doc_gates_if_needed(
+                assessment, repo_root, args.source, eff_jp_root, args.illustration_doc
+            )
+            for problem in doc_problems:
+                print(f"  [阻断] {problem}", file=sys.stderr)
+            return 1 if doc_problems else 0
+
+        if not args.source.is_dir():
+            print(f"中文成品目录不存在：{args.source}", file=sys.stderr)
+            return 2
+
+        target_keys = keys if keys is not None else list(assessment.epub_books)
+        eff_doc = _resolve_illustration_doc(repo_root, args.source, args.illustration_doc)
+        ok = validate_publication(
+            args.source,
+            eff_jp_root,
+            target_keys,
+            require_reference=require_reference,
+            jobs=args.jobs,
+            illustration_doc=eff_doc,
+        )
+        diff_ok = _run_diff_illustration_scan(repo_root, diff_ref, args.source, eff_doc)
+        if not diff_ok:
+            return 2
+        doc_problems = _run_doc_gates_if_needed(
+            assessment, repo_root, args.source, eff_jp_root, eff_doc
+        )
+        for problem in doc_problems:
+            print(f"  [阻断] {problem}", file=sys.stderr)
+        if not ok or doc_problems:
+            return 1
+        if args.calibre:
+            print(
+                "提示：--from-git 模式下不整库跑 calibre，请按 G3 提示对受影响书目录单独运行 check_epub_validity.py。",
+                file=sys.stderr,
+            )
+        return 0
+
     if not validate_publication(
         args.source,
-        args.jp_root,
+        eff_jp_root,
         keys,
-        require_reference=args.jp_root is not None,
+        require_reference=require_reference,
         jobs=args.jobs,
         illustration_doc=args.illustration_doc,
     ):
         return 1
+    if args.diff is not None:
+        eff_doc = _resolve_illustration_doc(repo_root, args.source, args.illustration_doc)
+        if not _run_diff_illustration_scan(repo_root, args.diff, args.source, eff_doc):
+            return 2
     if args.calibre:
         if keys:
             parser.error("--calibre 不与 --only-books 同用；请直接对选定书籍运行 check_epub_validity")
