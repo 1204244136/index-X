@@ -27,6 +27,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import contextvars
 import fnmatch
 import shutil
 import subprocess
@@ -41,7 +42,8 @@ if __package__:
     from .cli_output import configure_output
 else:
     from cli_output import configure_output
-from manifest import existing_book_keys, load_manifest, scan_cache, scan_epub  # noqa: E402
+from change_tier import assess_git_changes  # noqa: E402
+from manifest import existing_book_keys, load_manifest, load_stat_cache, scan_cache, scan_epub  # noqa: E402
 from sync_lock import SyncLockBusy, cache_lock, lock_environment  # noqa: E402
 from sync_core import (  # noqa: E402
     ONEDRIVE_DEFAULTS,
@@ -151,6 +153,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "逗号分隔的 'side/书目录'，只处理这些书；"
             "side 取 chinese-text／japanese-text（也接受 chinese／japanese 简写）"
         ),
+    )
+    parser.add_argument(
+        "--from-git",
+        action="store_true",
+        help="自动从工作区相对 HEAD 的 EPUB/ 改动识别要发布的书籍（与 --only-books 互斥）",
     )
     parser.add_argument("--dry-run", action="store_true", help="只预览，不执行任何写入")
     parser.add_argument("--no-upload", action="store_true", help="跳过 OneDrive 上传")
@@ -403,8 +410,31 @@ def build_reverse_command(
     return cmd
 
 
+_PREFETCHED_SCAN: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
+    "publish_auto_prefetched_scan", default=None,
+)
+
+
+def _resolve_git_root(epub_root: Path) -> Path:
+    resolved = epub_root.resolve()
+    for candidate in (resolved, *resolved.parents):
+        if (candidate / ".git").exists():
+            return candidate
+    return REPO_ROOT
+
+
 def run_command(cmd: list[str]) -> int:
     print(f"\n$ {display_command(cmd)}")
+    if cmd and cmd[0] == sys.executable and len(cmd) >= 2:
+        script_path = Path(cmd[1]).resolve()
+        if script_path == (TOOLS_DIR / "publish.py").resolve():
+            import publish
+            return publish.main(cmd[2:], prefetched=_PREFETCHED_SCAN.get())
+        if script_path == (TOOLS_DIR / "publish_epub.py").resolve():
+            import publish_epub
+            return publish_epub.main(cmd[2:], prefetched=_PREFETCHED_SCAN.get())
+    # 流程 A 等外部子进程可能修改磁盘状态，立即作废预扫描缓存。
+    _PREFETCHED_SCAN.set(None)
     return subprocess.run(cmd, check=False, env=lock_environment()).returncode
 
 
@@ -463,6 +493,20 @@ def prepare_plan(args: argparse.Namespace) -> PublicationPlan:
             error=True,
         )
         return builder.finish('blocked')
+    if getattr(args, "from_git", False):
+        if requested:
+            builder.emit("错误: --from-git 与 --only-books 不能同时使用；共享工作区请显式使用 --only-books。", error=True)
+            return builder.finish('blocked')
+        try:
+            assessment = assess_git_changes(_resolve_git_root(epub_root), epub_root=epub_root)
+        except RuntimeError as exc:
+            builder.emit(f"错误: --from-git {exc}", error=True)
+            return builder.finish('blocked')
+        if not assessment.epub_books:
+            builder.emit("\n--from-git：工作区相对 HEAD 无 EPUB/ 书籍改动，无需发布。")
+            return builder.finish('noop')
+        requested = set(assessment.epub_books)
+        builder.emit(f"  --from-git 识别：命中 {len(requested)} 本（{', '.join(sorted(requested))}）")
     args.only_books_scope = requested
 
     if args.force and args.source == "auto":
@@ -542,18 +586,55 @@ def prepare_plan(args: argparse.Namespace) -> PublicationPlan:
     only_books = requested or None
     scoped = args.side != "all" or args.pattern != "*" or only_books is not None
     builder.emit("扫描缓存与 EPUB/ ...")
+    cached_c, cached_e, cutoff_ns = load_stat_cache(cache)
+    cache_stats_out: dict[str, list] = {}
+    epub_stats_out: dict[str, list] = {}
     if scoped:
         cache_current = scan_cache(
-            cache, sides=scope_sides, pattern=args.pattern, only_books=only_books
+            cache,
+            sides=scope_sides,
+            pattern=args.pattern,
+            only_books=only_books,
+            stat_cache=cached_c,
+            stat_cutoff_ns=cutoff_ns,
+            out_stats=cache_stats_out,
         )
         epub_current = (
             {}
             if args.side == "japanese"
-            else scan_epub(epub_root, pattern=args.pattern, only_books=only_books)
+            else scan_epub(
+                epub_root,
+                pattern=args.pattern,
+                only_books=only_books,
+                stat_cache=cached_e,
+                stat_cutoff_ns=cutoff_ns,
+                out_stats=epub_stats_out,
+            )
         )
     else:
-        cache_current = scan_cache(cache)
-        epub_current = scan_epub(epub_root)
+        cache_current = scan_cache(
+            cache,
+            stat_cache=cached_c,
+            stat_cutoff_ns=cutoff_ns,
+            out_stats=cache_stats_out,
+        )
+        epub_current = scan_epub(
+            epub_root,
+            stat_cache=cached_e,
+            stat_cutoff_ns=cutoff_ns,
+            out_stats=epub_stats_out,
+        )
+    if not args.dry_run and not args.force:
+        _PREFETCHED_SCAN.set({
+            "cache_root": cache,
+            "epub_root": epub_root,
+            "cache_current": cache_current,
+            "epub_current": epub_current,
+            "cache_stats": cache_stats_out,
+            "epub_stats": epub_stats_out,
+        })
+    else:
+        _PREFETCHED_SCAN.set(None)
     builder.emit(f"  缓存 {len(cache_current)} 个文件 | EPUB/ {len(epub_current)} 个文件"
           f" | 清单基线 {len(baseline)} 个文件")
 
@@ -806,27 +887,34 @@ def run_plan(plan: PublicationPlan) -> int:
         return 0
 
     print("\n== 发布 ==")
-    for step in plan.steps:
-        if run_command(list(step.argv)) != 0:
-            label = DIRECTION_LABELS[step.direction]
-            print(f"  [失败] {label}", file=sys.stderr)
-            print(f"\n== 完成 ==\n  失败: {label}")
-            return 1
-    print("\n== 完成 ==\n  全部方向执行成功。")
-    return 0
+    try:
+        for step in plan.steps:
+            if run_command(list(step.argv)) != 0:
+                label = DIRECTION_LABELS[step.direction]
+                print(f"  [失败] {label}", file=sys.stderr)
+                print(f"\n== 完成 ==\n  失败: {label}")
+                return 1
+        print("\n== 完成 ==\n  全部方向执行成功。")
+        return 0
+    finally:
+        _PREFETCHED_SCAN.set(None)
 
 
 def main(argv: list[str] | None = None) -> int:
     configure_output()
     args = parse_args(argv)
-    if args.dry_run or not args.cache.is_dir():
-        return run_plan(prepare_plan(args))
+    token = _PREFETCHED_SCAN.set(None)
     try:
-        with cache_lock(args.cache):
+        if args.dry_run or not args.cache.is_dir():
             return run_plan(prepare_plan(args))
-    except SyncLockBusy as exc:
-        print(f"[阻断] {exc}", file=sys.stderr)
-        return 1
+        try:
+            with cache_lock(args.cache):
+                return run_plan(prepare_plan(args))
+        except SyncLockBusy as exc:
+            print(f"[阻断] {exc}", file=sys.stderr)
+            return 1
+    finally:
+        _PREFETCHED_SCAN.reset(token)
 
 
 if __name__ == "__main__":

@@ -812,6 +812,74 @@ class ConfiguredTargetIntegrationTests(unittest.TestCase):
         ]):
             self.assertEqual(publish.main(), 0)
 
+    def test_stat_cache_hit_and_racy_guard_preserve_correctness(self):
+        import os
+        import time
+        from manifest import load_stat_cache, save_manifest
+        fx = Fixture(Path(self._tmp.name) / "stat-cache")
+        fx.onedrive_cn.mkdir()
+        fx.onedrive_jp.mkdir()
+        # 把所有静态测试文件 mtime 拨回 10 秒前，模拟超过 2s racy 窗口的已有文件
+        old_ts = time.time() - 10.0
+        for root_dir in (fx.cache, fx.epub):
+            for p in root_dir.rglob("*"):
+                if p.is_file():
+                    os.utime(p, (old_ts, old_ts))
+        c_stats = {}
+        e_stats = {}
+        files = dict(scan_cache(fx.cache, out_stats=c_stats))
+        files.update(scan_epub(fx.epub, out_stats=e_stats))
+        save_manifest(fx.cache, files, cache_stats=c_stats, epub_stats=e_stats)
+        loaded_c, loaded_e, saved_at = load_stat_cache(fx.cache)
+        self.assertTrue(loaded_c)
+        self.assertTrue(loaded_e)
+        self.assertGreater(saved_at, 0)
+        # 超过 2 秒的静态文件可安全命中 stat_cache，不触发 compute_hash
+        with patch("manifest.compute_hash", side_effect=AssertionError("should hit stat_cache")):
+            reused = scan_cache(fx.cache, stat_cache=loaded_c, stat_cutoff_ns=saved_at)
+        self.assertEqual(reused, {k: v for k, v in files.items() if k in reused})
+        # 刚写入的等长修改（racy 窗口内）即使 stat_cache 存在也必定重算
+        target = fx.epub / BOOK_CN / "OEBPS/Text/S1_01-01_Chapter.xhtml"
+        target.write_text(Fixture.xhtml("<p>中文X</p>"), encoding="utf-8")
+        scanned_recent = scan_epub(fx.epub, stat_cache=loaded_e, stat_cutoff_ns=saved_at)
+        self.assertNotEqual(
+            scanned_recent[f"chinese-text/{BOOK_CN}/OEBPS/Text/S1_01-01_Chapter.xhtml"],
+            files[f"chinese-text/{BOOK_CN}/OEBPS/Text/S1_01-01_Chapter.xhtml"],
+        )
+
+    def test_from_git_auto_selects_changed_books_and_rejects_only_books_overlap(self):
+        fx = Fixture(Path(self._tmp.name) / "from-git")
+        fx.onedrive_cn.mkdir()
+        fx.onedrive_jp.mkdir()
+        # 构造真实 git 仓覆盖 epub 目录
+        repo = fx.root / "gitrepo"
+        repo.mkdir()
+        subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+        subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo, check=True)
+        epub_in_repo = repo / "EPUB"
+        fx.epub.replace(epub_in_repo)
+        fx.epub = epub_in_repo
+        subprocess.run(["git", "add", "."], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
+
+        # 空改动 → noop
+        plan_noop = publish_auto.prepare_plan(publish_auto.parse_args(fx.argv("--from-git")))
+        self.assertEqual(plan_noop.status, "noop")
+
+        # 改 BOOK_CN → 自动命中 BOOK_CN
+        fx.write_epub_book(BOOK_CN, "<p>修订文本</p>")
+        plan_ready = publish_auto.prepare_plan(publish_auto.parse_args(fx.argv("--from-git", "--no-upload")))
+        self.assertEqual(plan_ready.status, "ready")
+        self.assertEqual([s.direction for s in plan_ready.steps], ["C"])
+        self.assertEqual(ToolTestCase.only_books(plan_ready.steps[0].argv), f"chinese-text/{BOOK_CN}")
+
+        # 与 --only-books 同时传 → blocked
+        plan_bad = publish_auto.prepare_plan(
+            publish_auto.parse_args(fx.argv("--from-git", "--only-books", f"chinese-text/{BOOK_CN}"))
+        )
+        self.assertEqual(plan_bad.status, "blocked")
+
 
 if __name__ == "__main__":
     unittest.main()

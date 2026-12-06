@@ -16,6 +16,7 @@ import hashlib
 import json
 import re
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -36,11 +37,59 @@ DEFAULT_CACHE = REPO_ROOT / ".cache" / "epub-work"
 MANIFEST_FILENAME = "manifest.json"
 SIDE_DIRECTORIES = ("chinese-text", "japanese-text")
 _BOOK_KEY_RE = re.compile(r"^(chinese-text|japanese-text)/[^/\\]+$")
+RACY_MARGIN_NS = 2_000_000_000
 
 
 def compute_hash(path: Path) -> str:
     with open(path, "rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def _stat_cached_hash(
+    path: Path,
+    rel_key: str,
+    stat_cache: dict[str, list] | None,
+    cutoff_ns: int,
+    out_stats: dict[str, list] | None,
+) -> str:
+    st = path.stat()
+    mtime_ns = st.st_mtime_ns
+    size = st.st_size
+    if stat_cache is not None and cutoff_ns > 0:
+        entry = stat_cache.get(rel_key)
+        if (
+            isinstance(entry, (list, tuple))
+            and len(entry) == 3
+            and entry[0] == mtime_ns
+            and entry[1] == size
+            and isinstance(entry[2], str)
+            and mtime_ns <= cutoff_ns - RACY_MARGIN_NS
+        ):
+            if out_stats is not None:
+                out_stats[rel_key] = [mtime_ns, size, entry[2]]
+            return entry[2]
+    digest = compute_hash(path)
+    if out_stats is not None:
+        out_stats[rel_key] = [mtime_ns, size, digest]
+    return digest
+
+
+def collect_book_stats(root: Path, book_key: str, *, is_epub_root: bool = False) -> dict[str, list]:
+    """扫描单本书（或镜像写入后）的 `(mtime_ns, size, sha256)` 缓存条目。"""
+    side, book_name = book_key.split("/", 1)
+    book_dir = (root / book_name) if is_epub_root else (root / side / book_name)
+    extract_root = root if is_epub_root else (root / side)
+    stats: dict[str, list] = {}
+    if not book_dir.is_dir():
+        return stats
+    for path in book_dir.rglob("*"):
+        if not path.is_file() or is_extract_artifact(path, root=extract_root):
+            continue
+        rel = path.relative_to(root).as_posix()
+        key = f"chinese-text/{rel}" if is_epub_root else rel
+        st = path.stat()
+        stats[key] = [st.st_mtime_ns, st.st_size, compute_hash(path)]
+    return stats
 
 
 def _has_book_files(directory: Path, extract_root: Path) -> bool:
@@ -75,11 +124,15 @@ def scan_cache(
     sides: tuple[str, ...] | None = None,
     pattern: str = "*",
     only_books: set[str] | None = None,
+    stat_cache: dict[str, list] | None = None,
+    stat_cutoff_ns: int = 0,
+    out_stats: dict[str, list] | None = None,
 ) -> dict[str, str]:
     """Walk chinese-text/ and japanese-text/, return {posix_rel_path: sha256}."""
     files: dict[str, str] = {}
     target_sides = SIDE_DIRECTORIES if sides is None else sides
     pattern_cf = pattern.casefold()
+    eff_cutoff = min(time.time_ns(), stat_cutoff_ns) if stat_cutoff_ns > 0 else 0
     for side in target_sides:
         side_root = cache_root / side
         if not side_root.is_dir():
@@ -100,7 +153,10 @@ def scan_cache(
                 if is_extract_artifact(path, root=side_root):
                     continue
                 rel = path.relative_to(cache_root).as_posix()
-                files[rel] = compute_hash(path)
+                if stat_cache is None and out_stats is None:
+                    files[rel] = compute_hash(path)
+                else:
+                    files[rel] = _stat_cached_hash(path, rel, stat_cache, eff_cutoff, out_stats)
     return files
 
 
@@ -109,6 +165,9 @@ def scan_epub(
     *,
     pattern: str = "*",
     only_books: set[str] | None = None,
+    stat_cache: dict[str, list] | None = None,
+    stat_cutoff_ns: int = 0,
+    out_stats: dict[str, list] | None = None,
 ) -> dict[str, str]:
     """Walk EPUB/ and return {manifest-style key: sha256}.
 
@@ -117,6 +176,7 @@ def scan_epub(
     """
     files: dict[str, str] = {}
     pattern_cf = pattern.casefold()
+    eff_cutoff = min(time.time_ns(), stat_cutoff_ns) if stat_cutoff_ns > 0 else 0
     for book_dir in sorted(p for p in epub_root.iterdir() if p.is_dir()):
         if is_extract_artifact(book_dir, root=epub_root):
             continue
@@ -131,17 +191,90 @@ def scan_epub(
             if is_extract_artifact(path, root=epub_root):
                 continue
             rel = path.relative_to(epub_root).as_posix()
-            files[f"chinese-text/{rel}"] = compute_hash(path)
+            key = f"chinese-text/{rel}"
+            if stat_cache is None and out_stats is None:
+                files[key] = compute_hash(path)
+            else:
+                files[key] = _stat_cached_hash(path, key, stat_cache, eff_cutoff, out_stats)
     return files
 
 
-def save_manifest(cache_root: Path, files: dict[str, str] | None = None) -> tuple[int, Path]:
+def load_stat_cache(cache_root: Path) -> tuple[dict[str, list], dict[str, list], int]:
+    """读取 manifest.json 内嵌的 stat_cache，返回 (cache_stats, epub_stats, saved_at_ns)。"""
+    manifest_path = cache_root / MANIFEST_FILENAME
+    if not manifest_path.is_file():
+        return {}, {}, 0
+    try:
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}, {}, 0
+    sc = data.get("stat_cache")
+    if not isinstance(sc, dict):
+        return {}, {}, 0
+    saved_at = sc.get("saved_at_ns", 0)
+    if not isinstance(saved_at, int) or saved_at <= 0:
+        return {}, {}, 0
+    c_stats = sc.get("cache")
+    e_stats = sc.get("epub")
+    return (
+        dict(c_stats) if isinstance(c_stats, dict) else {},
+        dict(e_stats) if isinstance(e_stats, dict) else {},
+        saved_at,
+    )
+
+
+def save_manifest(
+    cache_root: Path,
+    files: dict[str, str] | None = None,
+    *,
+    cache_stats: dict[str, list] | None = None,
+    epub_stats: dict[str, list] | None = None,
+    touched_books: set[str] | None = None,
+) -> tuple[int, Path]:
+    computed_cache_stats: dict[str, list] | None = cache_stats
     if files is None:
-        files = scan_cache(cache_root)
+        computed_cache_stats = {}
+        files = scan_cache(cache_root, out_stats=computed_cache_stats)
+
+    old_cache_stats, old_epub_stats, _ = load_stat_cache(cache_root)
+    valid_keys = set(files)
+    if computed_cache_stats is not None:
+        if touched_books is not None:
+            merged_cache = {
+                k: v for k, v in old_cache_stats.items()
+                if k in valid_keys and (
+                    (p := parse_book_path(k)) is None or f"{p[0]}/{p[1]}" not in touched_books
+                )
+            }
+            merged_cache.update({k: v for k, v in computed_cache_stats.items() if k in valid_keys})
+        else:
+            merged_cache = {k: v for k, v in computed_cache_stats.items() if k in valid_keys}
+    else:
+        merged_cache = {k: v for k, v in old_cache_stats.items() if k in valid_keys}
+
+    if epub_stats is not None:
+        if touched_books is not None:
+            merged_epub = {
+                k: v for k, v in old_epub_stats.items()
+                if k in valid_keys and (
+                    (p := parse_book_path(k)) is None or f"{p[0]}/{p[1]}" not in touched_books
+                )
+            }
+            merged_epub.update({k: v for k, v in epub_stats.items() if k in valid_keys})
+        else:
+            merged_epub = {k: v for k, v in epub_stats.items() if k in valid_keys}
+    else:
+        merged_epub = {k: v for k, v in old_epub_stats.items() if k in valid_keys}
+
     manifest = {
         "version": 1,
         "generated_at": datetime.now().isoformat(),
         "files": files,
+        "stat_cache": {
+            "saved_at_ns": time.time_ns(),
+            "cache": merged_cache,
+            "epub": merged_epub,
+        },
     }
     manifest_path = cache_root / MANIFEST_FILENAME
     atomic_write_bytes(manifest_path, json.dumps(
@@ -178,7 +311,11 @@ def merge_book_records(
 
 
 def update_manifest_books(
-    cache_root: Path, book_keys: list[str], files: dict[str, str]
+    cache_root: Path,
+    book_keys: list[str],
+    files: dict[str, str],
+    *,
+    out_stats: dict[str, list] | None = None,
 ) -> None:
     """Re-hash only the given 'side/book' directories in place.
 
@@ -202,7 +339,11 @@ def update_manifest_books(
             if is_extract_artifact(path, root=cache_root):
                 continue
             rel = path.relative_to(cache_root).as_posix()
-            current[rel] = compute_hash(path)
+            digest = compute_hash(path)
+            current[rel] = digest
+            if out_stats is not None:
+                st = path.stat()
+                out_stats[rel] = [st.st_mtime_ns, st.st_size, digest]
     updated = merge_book_records(files, current, selected)
     files.clear()
     files.update(updated)
@@ -231,9 +372,12 @@ def main() -> int:
                 if files is None:
                     print("[警告] 未找到清单，仅为指定书籍建立基线。", file=sys.stderr)
                     files = {}
-                update_manifest_books(cache, args.update_books, files)
+                stats: dict[str, list] = {}
+                update_manifest_books(cache, args.update_books, files, out_stats=stats)
                 print(f"已更新清单中的 {len(args.update_books)} 本书")
-                count, path = save_manifest(cache, files)
+                count, path = save_manifest(
+                    cache, files, cache_stats=stats, touched_books=set(args.update_books),
+                )
             else:
                 count, path = save_manifest(cache)
     except SyncLockBusy as exc:

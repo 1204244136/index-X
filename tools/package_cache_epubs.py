@@ -43,8 +43,8 @@ def is_within(path: Path, parent: Path) -> bool:
         return False
 
 
-def _collect_book_entries(book: Path) -> dict[str, bytes]:
-    """收集书目录内条目；仅读取文本类 XML/CSS 与 mimetype，二进制资源只登记键名。"""
+def _collect_book_entries(book: Path, *, read_text_bytes: bool = True) -> dict[str, bytes]:
+    """收集书目录内条目；可选跳过读取文本字节（供已预检书籍快速打包）。"""
     book_root = book.resolve()
     entries: dict[str, bytes] = {}
     stack: list[tuple[Path, str]] = [(book, "")]
@@ -72,7 +72,7 @@ def _collect_book_entries(book: Path) -> dict[str, bytes]:
                 if not entry.is_file():
                     continue
                 lower = name.lower()
-                if rel == "mimetype" or lower.endswith(XML_SUFFIXES) or lower.endswith(".css"):
+                if read_text_bytes and (rel == "mimetype" or lower.endswith(XML_SUFFIXES) or lower.endswith(".css")):
                     entries[rel] = Path(entry.path).read_bytes()
                 else:
                     entries[rel] = b""
@@ -102,9 +102,13 @@ def validate_book(book: Path, *, entries: dict[str, bytes] | None = None) -> Non
         raise PackageError("; ".join(f"{name}: {message}" for name, message in issues[:10]))
 
 
-def package_book(book: Path, destination: Path) -> int:
-    entries = _collect_book_entries(book)
-    validate_book(book, entries=entries)
+def package_book(book: Path, destination: Path, *, skip_validate: bool = False) -> int:
+    entries = _collect_book_entries(book, read_text_bytes=not skip_validate)
+    if skip_validate:
+        if "mimetype" not in entries:
+            raise PackageError("missing root mimetype file")
+    else:
+        validate_book(book, entries=entries)
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_suffix(destination.suffix + ".tmp")
 

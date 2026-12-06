@@ -40,7 +40,14 @@ else:
     from cli_output import configure_output
 from publish_preflight import validate_publication  # noqa: E402
 from file_transaction import rollback_paths  # noqa: E402
-from manifest import load_manifest, merge_book_records, save_manifest, scan_cache  # noqa: E402
+from manifest import (  # noqa: E402
+    load_manifest,
+    load_stat_cache,
+    merge_book_records,
+    parse_book_path,
+    save_manifest,
+    scan_cache,
+)
 from package_cache_epubs import package_book, PackageError  # noqa: E402
 from sync_lock import SyncLockBusy, cache_lock  # noqa: E402
 from sync_core import (  # noqa: E402
@@ -157,6 +164,8 @@ def publish_book(
     no_upload: bool = False,
     sync_only: bool = False,
     full_mirror: bool = False,
+    *,
+    skip_validate: bool = False,
 ) -> tuple[bool, str]:
     """Publish a single changed book. Returns (success, error_message)."""
     side, book = book_key.split("/", 1)
@@ -183,7 +192,11 @@ def publish_book(
     # 1. Package first, so a packaging error cannot leave EPUB/ half-updated
     if not sync_only:
         try:
-            size = package_book(book_dir, packed_epub)
+            size = (
+                package_book(book_dir, packed_epub, skip_validate=True)
+                if skip_validate
+                else package_book(book_dir, packed_epub)
+            )
         except (OSError, PackageError) as exc:
             return False, f"打包失败 {book_key}: {exc}"
         print(f"  [打包] {side}/{book}.epub ({size:,} bytes)")
@@ -225,7 +238,7 @@ def publish_book(
     return True, ""
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Publish changed cache files to EPUB/ and OneDrive.",
     )
@@ -265,23 +278,46 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         default=ONEDRIVE_DEFAULTS["japanese-text"],
     )
-    return parser.parse_args()
+    return parser.parse_args(argv)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None, *, prefetched: dict | None = None) -> int:
     configure_output()
-    args = parse_args()
+    args = parse_args(argv)
     if args.dry_run or not args.cache.is_dir():
-        return _publish(args)
+        return _publish(args, prefetched=prefetched)
     try:
         with cache_lock(args.cache):
-            return _publish(args)
+            return _publish(args, prefetched=prefetched)
     except SyncLockBusy as exc:
         print(f"[阻断] {exc}", file=sys.stderr)
         return 1
 
 
-def _publish(args: argparse.Namespace) -> int:
+def _filter_scoped(
+    mapping: dict[str, object],
+    sides: tuple[str, ...],
+    pattern: str,
+    wanted: set[str] | None,
+) -> dict[str, object]:
+    pattern_cf = pattern.casefold()
+    out: dict[str, object] = {}
+    for path, val in mapping.items():
+        parts = parse_book_path(path)
+        if parts is None:
+            continue
+        side_dir, book_name, _ = parts
+        if side_dir not in sides:
+            continue
+        if wanted is not None and f"{side_dir}/{book_name}" not in wanted:
+            continue
+        if pattern != "*" and not fnmatch.fnmatch(book_name.casefold(), pattern_cf):
+            continue
+        out[path] = val
+    return out
+
+
+def _publish(args: argparse.Namespace, *, prefetched: dict | None = None) -> int:
     cache = args.cache.resolve()
     epub_root = args.epub.resolve()
 
@@ -348,11 +384,36 @@ def _publish(args: argparse.Namespace) -> int:
     )
     scoped = args.side != "all" or args.pattern != "*" or wanted is not None
     print("扫描缓存...")
-    current = (
-        scan_cache(cache, sides=sides, pattern=args.pattern, only_books=wanted)
-        if scoped
-        else scan_cache(cache)
-    )
+    cache_stats: dict[str, list] = {}
+    if (
+        prefetched is not None
+        and not args.force
+        and prefetched.get("cache_root") == cache
+        and prefetched.get("cache_current") is not None
+    ):
+        current = _filter_scoped(prefetched["cache_current"], sides, args.pattern, wanted)
+        if prefetched.get("cache_stats") is not None:
+            cache_stats = _filter_scoped(prefetched["cache_stats"], sides, args.pattern, wanted)
+    else:
+        cached_c, _, cutoff_ns = load_stat_cache(cache)
+        current = (
+            scan_cache(
+                cache,
+                sides=sides,
+                pattern=args.pattern,
+                only_books=wanted,
+                stat_cache=cached_c,
+                stat_cutoff_ns=cutoff_ns,
+                out_stats=cache_stats,
+            )
+            if scoped
+            else scan_cache(
+                cache,
+                stat_cache=cached_c,
+                stat_cutoff_ns=cutoff_ns,
+                out_stats=cache_stats,
+            )
+        )
     print(f"  当前缓存: {len(current)} 个文件")
     print(f"  清单基线: {len(baseline)} 个文件")
 
@@ -451,6 +512,7 @@ def _publish(args: argparse.Namespace) -> int:
             no_upload=args.no_upload,
             sync_only=args.sync_only,
             full_mirror=args.force,
+            skip_validate=True,
         )
         if success:
             successful.add(book_key)
@@ -461,7 +523,25 @@ def _publish(args: argparse.Namespace) -> int:
     # Update manifest for successful books only (failed books stay "changed")
     if successful:
         print("\n== 更新清单 ==")
-        save_manifest(cache, merge_book_records(published_baseline, current, successful))
+        epub_stats_written: dict[str, list] = {}
+        for path_key, digest in current.items():
+            parts = parse_book_path(path_key)
+            if parts is None:
+                continue
+            side_dir, book_name, rel = parts
+            if side_dir != "chinese-text" or f"{side_dir}/{book_name}" not in successful:
+                continue
+            dst_file = epub_root / book_name / rel
+            if dst_file.is_file():
+                st = dst_file.stat()
+                epub_stats_written[path_key] = [st.st_mtime_ns, st.st_size, digest]
+        save_manifest(
+            cache,
+            merge_book_records(published_baseline, current, successful),
+            cache_stats=cache_stats or None,
+            epub_stats=epub_stats_written or None,
+            touched_books=successful,
+        )
         print(f"  已更新 {len(successful)} 本书的清单记录。")
 
     # Summary
