@@ -172,6 +172,27 @@ class TypesetCoreTests(unittest.TestCase):
                 self.assertEqual(rc, 0)
                 mocked.assert_called_once_with(expected_script, expected_args)
 
+    def test_deploy_gate_invokes_unified_preflight_and_fixes_book_flag(self) -> None:
+        import deploy
+
+        with mock.patch.object(deploy.subprocess, "run") as mocked:
+            mocked.return_value.returncode = 0
+            rc = deploy.cmd_gate(deploy.build_parser().parse_args(["gate", "--diff", "HEAD"]))
+            self.assertEqual(rc, 0)
+            cmd = mocked.call_args.args[0]
+            self.assertEqual(Path(cmd[1]).name, "publish_preflight.py")
+            self.assertIn("--from-git", cmd)
+            self.assertIn("--diff", cmd)
+
+        with mock.patch.object(deploy.subprocess, "run") as mocked:
+            mocked.return_value.returncode = 0
+            rc = deploy.cmd_gate(deploy.build_parser().parse_args(["gate", "--book", "S9_99_MISSING", "--diff", "HEAD"]))
+            self.assertEqual(rc, 0)
+            cmd = mocked.call_args.args[0]
+            self.assertEqual(Path(cmd[1]).name, "check_illustration_mapping.py")
+            self.assertIn("--book", cmd)
+            self.assertNotIn("--books", cmd)
+
 
 if __name__ == "__main__":
     unittest.main()

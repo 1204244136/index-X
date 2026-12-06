@@ -34,6 +34,7 @@ if str(INDEX_X_TOOLS) not in sys.path:
     sys.path.insert(0, str(INDEX_X_TOOLS))
 import check_illustration_mapping as cim  # noqa: E402
 import edit_safety  # noqa: E402
+from epub_ids import book_id  # noqa: E402
 
 
 _SECTION_HEADER_RE = re.compile(r"^##\s+")
@@ -593,7 +594,7 @@ def cmd_deploy(args: argparse.Namespace) -> int:
         if not ok:
             return 1
 
-    if args.apply and not args.out_dir:
+    if args.apply and not args.out_dir and not getattr(args, "no_gate", False):
         print("\n=== 运行 index-X 映射核对门禁 ===")
         res = subprocess.run(
             [sys.executable, str(INDEX_X_TOOLS / "check_illustration_mapping.py")],
@@ -609,21 +610,50 @@ def cmd_deploy(args: argparse.Namespace) -> int:
     return 0
 
 
+def _only_books_for_work_ids(raw_books: str | None) -> str | None:
+    if not raw_books:
+        return None
+    wanted = {w.strip().upper() for w in raw_books.split(",") if w.strip()}
+    if not wanted or not EPUB_DIR.is_dir():
+        return None
+    keys: list[str] = []
+    for d in sorted(EPUB_DIR.iterdir()):
+        if not d.is_dir():
+            continue
+        wid = book_id(d.name)
+        if wid and wid in wanted:
+            keys.append(f"chinese-text/{d.name}")
+    return ",".join(keys) if keys else None
+
+
 def cmd_gate(args: argparse.Namespace) -> int:
-    """Execute index-X native illustration checks (full + git diff)."""
-    base_cmd = [sys.executable, str(INDEX_X_TOOLS / "check_illustration_mapping.py")]
-    if args.books:
-        base_cmd.extend(["--books", args.books])
-    print("RUN:", " ".join(base_cmd))
-    r1 = subprocess.run(base_cmd, cwd=str(INDEX_X_ROOT), check=False)
-
-    diff_cmd = [sys.executable, str(INDEX_X_TOOLS / "check_illustration_mapping.py"), "--diff", args.diff]
-    print("RUN:", " ".join(diff_cmd))
-    r2 = subprocess.run(diff_cmd, cwd=str(INDEX_X_ROOT), check=False)
-
-    if r1.returncode != 0:
-        return r1.returncode
-    return r2.returncode
+    """Run unified index-X preflight gate (includes illustration mapping, diff scan and EPUB checks)."""
+    raw_books = getattr(args, "book", None) or getattr(args, "books", None)
+    only_books = _only_books_for_work_ids(raw_books)
+    cmd = [
+        sys.executable,
+        str(INDEX_X_TOOLS / "publish_preflight.py"),
+        "--source",
+        str(EPUB_DIR),
+        "--diff",
+        args.diff,
+    ]
+    if only_books:
+        cmd.extend(["--only-books", only_books])
+    elif raw_books:
+        # 找不到匹配书目录时回退 check_illustration_mapping --book，显式报出。
+        fb = [
+            sys.executable,
+            str(INDEX_X_TOOLS / "check_illustration_mapping.py"),
+            "--book",
+            raw_books,
+        ]
+        print("RUN:", " ".join(fb))
+        return subprocess.run(fb, cwd=str(INDEX_X_ROOT), check=False).returncode
+    else:
+        cmd.append("--from-git")
+    print("RUN:", " ".join(cmd))
+    return subprocess.run(cmd, cwd=str(INDEX_X_ROOT), check=False).returncode
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -644,10 +674,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_dep.add_argument("--apply", action="store_true", help="Actually write files (default is dry-run)")
     p_dep.add_argument("--sync-psd", action="store_true", help="Also copy layered PSD to external PSD_ROOT (with .bak.psd)")
     p_dep.add_argument("--update-mapping", action="store_true", help="Update S4/S5/S6 in docs/illustration-text-mapping.md")
+    p_dep.add_argument("--no-gate", action="store_true", help="Skip built-in mapping check when running unified `workflow.py gate` immediately after")
     p_dep.add_argument("--out-dir", help="Explicit staging/materials dir (for brand-new volumes via volume-import)")
 
-    p_gt = sub.add_parser("gate", help="Run check_illustration_mapping.py and --diff inside index-X")
-    p_gt.add_argument("--books", help="Comma-separated work IDs for --books")
+    p_gt = sub.add_parser("gate", help="Run unified index-X publish_preflight (--from-git / --diff) gate")
+    p_gt.add_argument("--book", help="Comma-separated work IDs (e.g. S1_01)")
+    p_gt.add_argument("--books", help="Alias for --book (deprecated)")
     p_gt.add_argument("--diff", default="HEAD", help="Git ref for --diff (default HEAD)")
     return p
 
