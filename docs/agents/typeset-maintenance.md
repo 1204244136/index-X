@@ -32,4 +32,4 @@
 
 1. **UTF-8 BOM 守护**：修改 `typeset/patch_text.jsx`、`typeset/jsx/**/*.jsx`、`typeset/scripts/**/*.jsx` 或 `typeset/plans/**/*.jsx` 后，必须执行 `python typeset/scripts/workflow.py build`，确认全部 `.jsx` 保留 UTF-8 BOM。
 2. **规则单一来源**：修改 `typeset/data/rules_config.json` 后必须运行 `python typeset/scripts/workflow.py build` 重新编译 `typeset/jsx/rules_config.jsx`。
-3. **回流入库门禁**：通过 `typeset/scripts/deploy.py` 更新 `EPUB/` 图片与 `docs/illustration-text-mapping.md` 前须先跑 Dry-Run 预览；`--apply` 后须同步通过主库 `check_illustration_mapping.py` 与 `publish_preflight.py` 检查，且绝不自动执行 `git push`。
+3. **回流入库门禁**：通过 `typeset/scripts/deploy.py` 更新 `EPUB/` 图片与 `docs/illustration-text-mapping.md` 前须先跑 Dry-Run 预览；`--apply --no-gate` 落盘后运行 `python typeset/scripts/workflow.py gate --diff HEAD`（单次通过主库 `publish_preflight.py` 完成插图映射、`--diff` 与 EPUB 预检），且绝不自动执行 `git push`。

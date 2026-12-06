@@ -135,21 +135,17 @@ python tools/import_build_wrappers.py .cache/epub-work/import/plan.json `
 **由智能体生成成品时默认不写这一行**（不传 `--calibre-id`，不照抄模板书的号，也不自行编造或索取），
 仅在用户明确指定写入某个 calibre 库号时才传入。
 
-### 6. 规范化与门禁
+### 6. 规范化与门禁（`G3` 重改动）
 
 ```powershell
 python tools/text_norm.py --root "EPUB/【S4_04】某暗部的少女共栖 4" --apply   # 或 --staging 处理暂存
-python tools/check_alignment.py --root EPUB --jp-root .cache/epub-work/japanese-text --book S4_04 --strict
-python tools/check_epub_health.py --root EPUB --pattern "*S4_04*" --strict
-python tools/check_note_order.py --root EPUB --pattern "*S4_04*"
-python tools/check_translation_spec.py --cache EPUB --pattern "*S4_04*"
 python tools/publish_preflight.py --source EPUB --jp-root .cache/epub-work/japanese-text --only-books "chinese-text/【S4_04】某暗部的少女共栖 4"
 python tools/check_epub_validity.py "EPUB/【S4_04】某暗部的少女共栖 4" --structural --strict
-python tools/check_illustration_mapping.py --book S4_04   # 若新卷彩图含对白／引文，须同步补入 docs/illustration-text-mapping.md 正文行位／原句
+python tools/check_translation_spec.py --cache EPUB --pattern "*S4_04*"    # 审阅 warning 级提示
 ```
 
-门禁非零就修内容或计划后重跑，不得放宽门禁。`check_translation_spec` 的 P6／P7／P15 之类
-属于用词与写法层，按用户当轮的范围决定是否处理；要处理就走术语／校对 skill，不在本流程里顺手改。
+- `publish_preflight.py`（带 `--jp-root`）已一次涵盖字符规范化 0 命中、中日行模板与对齐、健康检查、译注顺序与结构、翻译规范 error 级、术语锚点、整句截断与插图映射核对；若新卷彩图含对白／引文，须同步补入 `docs/illustration-text-mapping.md` 正文行位／原句，并再跑一次预检确认 0 问题。
+门禁非零就修内容或计划后重跑，不得放宽门禁。`check_translation_spec` 的 P6／P7／P15 之类属于用词与写法层，按用户当轮的范围决定是否处理；要处理就走术语／校对 skill，不在本流程里顺手改。
 
 ## 三、发布与提交
 

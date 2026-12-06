@@ -143,19 +143,13 @@ python tools/proofread_review.py b7515335 2d44cb26 821c46b9 7a218119
 回改前按 [复核契约](references/review-contract.md#失败格式修订与有效选择) 保存已验收覆盖快照；原轮与回改验收轮分别留证，避免 R8 误用已经变化的活动源重验旧轮。
 
 ```powershell
-python tools/text_norm.py --pattern "<本轮书名匹配式>" --dry-run  # 必须 0 命中；需要 --apply 时保留同一范围
-python tools/check_term_anchors.py --book <作品号> --strict       # 术语锚点误形，0 命中；无日文侧时在报告里说明跳过原因
-python tools/check_illustration_mapping.py                        # 双向核对插图映射表、重嵌清单与 EPUB/ 正文原句
-python tools/check_illustration_mapping.py --diff <基线>          # 检出命中插图正文／目录彩图标题的改动范围
-python tools/check_alignment.py --strict        # 行模板 / 中日行数 / h2 / 图片行
-python tools/check_epub_health.py --strict      # 单侧结构（XML / ruby / 加粗 / 残留 HTML 注释 / 悬空引用）
+python tools/publish_preflight.py --from-git       # 单入口覆盖字符规范化、术语锚点、对齐、健康、截断与插图联动（历史基线加 --diff <基线>）
 ```
 
-- **插图文本联动与额外提醒**：若 `proofread_review.py` 检出 `illustration_text` 风险标记（含规范级）或 `check_illustration_mapping.py --diff` 命中插图正文／目录彩图标题／插图资源，Lead 必须在更新 `docs/illustration-text-mapping.md` 对应正文行号／原句后，在最终回复末尾向用户额外显著提醒受影响的中文插图；**未命中清单时保持静默，不额外说明“无需改图”。**
+- 术语锚点门禁与字符规范化均已内嵌于 `publish_preflight.py`：前者阻断「日文裁定锚点出现、中文却用裁定表登记的误形」回退（`魔術`→「魔术」等）；后者阻断重译后被挪进 `<b>` 内的标点与字符违规，命中时先运行 `python tools/text_norm.py --pattern "<本轮书名匹配式>" --apply` 修复后再重跑预检（`--from-git` 已自动挂载本地 `.cache/epub-work/japanese-text`，无日文侧会显式提示仅单侧）。
+- 复核历史已提交基线时，加传 `--diff <基线>` 替代旧的双重命令；未命中清单时保持静默，不额外声明“无需改图”。
 
-术语锚点门禁查的是「日文裁定锚点出现、中文却用裁定表登记的误形」这一类**结构门禁查不到**的回退（`魔術`→「魔术」即此型）；它必须与 `text_norm` 同批运行，命中项按 R7 的显式映射回改。CI 只有中文侧、不执行该项，本地 `publish_preflight.py`（带日文参考的发布会）会再阻断一次。
-
-回改本身也是行内文字替换，只要动到加粗段附近就要重跑 `text_norm.py`：重译会重新划定 `<b>` 边界、把标点挪进加粗，而 `<b>` 段内含标点会同时卡住 `check_epub_health.py --strict` 与 `publish_auto.py` 发布预检（历史案例：创约9通校未重跑规范化，4 条 `bold-punct` 直接阻断写后同步，须先修复才能发布）。
+- **插图文本联动与额外提醒**：若 `proofread_review.py` 检出 `illustration_text` 风险标记（含规范级）或 `publish_preflight.py --from-git`（含 `--diff`）命中插图正文／目录彩图标题／插图资源，Lead 必须在更新 `docs/illustration-text-mapping.md` 对应正文行号／原句后，在最终回复末尾向用户额外显著提醒受影响的中文插图；**未命中清单时保持静默，不额外说明“无需改图”。**
 
 **R8 同步与提交**：
 

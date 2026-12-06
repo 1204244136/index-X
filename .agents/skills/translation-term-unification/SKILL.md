@@ -118,18 +118,14 @@ python .agents/skills/translation-term-unification/references/test_unify_terms_t
 ### S6 门禁
 
 ```powershell
-python tools/text_norm.py --pattern "<本任务书名匹配式>" --dry-run  # 必须 0 命中；需要 --apply 时保留同一范围
-python tools/check_term_anchors.py --book <作品号> --strict        # 裁定表锚点误形，0 命中；无日文参考的作品单列
-python tools/check_illustration_mapping.py                        # 双向核对插图映射表与 EPUB/ 原句／清单自洽
-python tools/check_illustration_mapping.py --diff HEAD            # 扫描本次替换是否命中插图对应正文／目录标题
-python tools/check_alignment.py --strict        # 中日行数 / 模板 / h2 / 图片行
-python tools/check_epub_health.py --strict      # 单侧结构（XML、ruby、加粗、残留 HTML 注释、悬空引用等）
-python tools/check_translation_spec.py          # 涉及标点／注音／单位／日期时跑；报告在 .cache/epub-work/
-python tools/check_project_docs.py              # 改过裁定表／说话习惯表后必跑；0 条（含「裁定表不记日期」）
-python tools/check_speech_habits.py             # 改过说话习惯表或裁定表 §六 后必跑
+python tools/publish_preflight.py --from-git       # 单入口覆盖分档、字符规范化 0 命中、术语锚点、对齐、健康与插图联动（共享工作区加 --only-books）
+python tools/check_echo.py --book <作品号>         # G2 必跑：排查卷内呼应断裂与术语多译
 ```
 
-> 仅当执行模板脚本（`unify_terms_template.py`）或 `check_illustration_mapping.py --diff` 打印了 `【插图文本联动提醒】` 时，须同步更新 `docs/illustration-text-mapping.md` 的 `中文正文原句` 与行号，并在最终回复末尾向用户额外显著提醒受影响的中文插图（不裁决重嵌完成状态）；**未命中清单时保持静默，不额外声明“无需改图”。**
+- 涉及标点／注音／单位／日期或大量新词时另跑 `python tools/check_translation_spec.py --pattern "<本任务书名匹配式>"` 审阅提示项；若 `publish_preflight.py` 报字符规范化命中，用 `python tools/text_norm.py --pattern "<本任务书名匹配式>" --apply` 修复后重跑单入口预检。
+- 若本批处于 `G1` 轻改动且未通过 `check_echo.py`，仍须执行 `[G1 软升级自检]`，对修改到的专名、称谓或口癖做同卷 `rg` 复现与旧形归零确认。
+
+> 仅当执行模板脚本（`unify_terms_template.py`）或 `publish_preflight.py --from-git` 打印了 `【插图文本联动提醒】` 时，须同步更新 `docs/illustration-text-mapping.md` 的 `中文正文原句` 与行号，并在最终回复末尾向用户额外显著提醒受影响的中文插图（不裁决重嵌完成状态）；**未命中清单时保持静默，不额外声明“无需改图”。**
 
 记录本次选定范围的实际文件数、未配对范围与问题数；数量变化先核对输入范围和收录状态，不能套用历史全库数字。
 

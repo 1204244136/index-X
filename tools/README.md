@@ -144,7 +144,8 @@ python tools/check_alignment.py --jp-root .cache/epub-work/japanese-text --requi
 | 新书交稿做成成品 | C2 | `python tools/import_materials.py …`（材料门禁先行，缺项即停） |
 | 日文 BW 源做成工作源 | C2 | `python tools/bw_preprocess.py …`，合并见 `merge_bw_pages.py`；流程见 [bw-source-import skill](../.agents/skills/bw-source-import/SKILL.md) |
 | 中日结构／行数对不上 | C4 查 → C3 修 | 查：`python tools/check_alignment.py`，漂移定位加 `python tools/diff_paired_lines.py`；修：`fix_legacy_pagebreak_br.py`／`restore_cn_scene_breaks.py`／`sync_pb_tags.py`（页边界）→ `normalize_paired.py` → `wrap_cn_image_lines.py`／`reorder_notes.py`；预案 P4 |
-| 只想检查、不写盘 | C4 | `python tools/check_alignment.py --strict`、`python tools/check_epub_health.py --strict` |
+| 只想按变动自动跑统一门禁、不写盘 | C1 | `python tools/publish_preflight.py --from-git`（自动输出 `G0`–`G3` 分档与引导清单） |
+| 只想检查、不写盘（专项） | C4 | `python tools/check_alignment.py --strict`、`python tools/check_epub_health.py --strict` |
 | 查前后呼应有没有被改动改断 | C4 查 → C5 判 | `python tools/check_echo.py --book S1_01`，候选逐条回原文核对（见 [校对复核 skill](../.agents/skills/proofread-review/SKILL.md) 的呼应检查） |
 | 核对译名有没有落地 | C4 | `python tools/check_translation_table.py --table 译名表.xlsx --strict` |
 | 查术语有没有被改回裁定表登记的旧形 | C4 | `python tools/check_term_anchors.py --strict`（中日配对；命中即阻断） |
@@ -182,7 +183,7 @@ python tools/check_alignment.py --jp-root .cache/epub-work/japanese-text --requi
 | C4 门禁与体检 | 只读阻断与诊断；不修内容 | 16 | strict 非零即阻断 |
 | C5 内容质量 | 字符级与语义级的内容改动；不决定译名取舍（走 skill） | 5 | 字符级规范化 0 命中 |
 | C6 检索与统计 | 只读检索与字数／页数换算；不作语义裁定 | 4 | 无（只读诊断） |
-| C0 共享内核 | 无 CLI 的共享规则与原子写入能力；不另建工作流入口 | 20 | 由调用方承担 |
+| C0 共享内核 | 无 CLI 的共享规则与原子写入能力；不另建工作流入口 | 21 | 由调用方承担 |
 
 ## C1 同步与发布
 
@@ -190,14 +191,14 @@ python tools/check_alignment.py --jp-root .cache/epub-work/japanese-text --requi
 
 | 工具 | 入口命令 | 读写范围 | 门禁与失败边界 | 测试 |
 | --- | --- | --- | --- | --- |
-| `publish_auto.py` | `python tools/publish_auto.py [--dry-run]` | `--dry-run` 只预览；执行时调用 A／B／C 同步器写缓存、归档与 OneDrive | 完整计划、冲突与范围保护；失败非零，预览不发布【P1】 | `test_publish_auto.py` |
+| `publish_auto.py` | `python tools/publish_auto.py [--dry-run] [--from-git]` | `--dry-run` 只预览；执行时进程内调度 B／C 或子进程调用 A 写缓存、归档与 OneDrive | 完整计划、冲突与范围保护；失败非零，预览不发布【P1】 | `test_publish_auto.py` |
 | `pull.ps1` | `./tools/pull.ps1 [-WhatIf] [-Side …] [-OnlyBooks …] [-SyncToEpub]` | 仅处理筛选书；写缓存，`-SyncToEpub` 时写归档 | 写前整批检测选中书的未发布缓存／归档变化，冲突非零且不解包；增量更新基线【P1】 | `test_pull.py`、`test_sync_lock.py`；共享能力：`test_sync_and_rename.py`／`test_path_safety.py` |
 | `publish.py` | `python tools/publish.py [--dry-run] [--sync-only]` | 流程 B：缓存 → 归档中文＋打包上传 | 共享发布前检查、基线缺失与冲突阻断【P2】 | `test_sync_and_rename.py`、`test_publish_preflight.py` |
 | `publish_epub.py` | `python tools/publish_epub.py [--dry-run]` | 流程 C：归档中文 → 打包上传＋缓存增量镜像；日文只读 | 共享发布前检查、容器／XML／资源【P3】 | `test_sync_and_rename.py`、`test_publish_auto.py` |
 | `package_cache_epubs.py` | `python tools/package_cache_epubs.py --source … --output …` | 只读输入；写显式构建目录 | 容器、XML、资源引用；`mimetype` 首项不压缩，已压缩位图资源直存【无】 | `test_package_cache_epubs.py` |
 | `manifest.py` | `python tools/manifest.py --update-books chinese-text/某书目录` | 写 `manifest.json` 基线；与同步入口共用缓存锁 | 只按已确认状态更新，不得掩盖未发布变化【P2】 | `test_publish_auto.py`、`test_sync_and_rename.py`、`test_sync_lock.py` |
 | `sync_lock.py` | `python tools/sync_lock.py --cache <缓存根> -- <命令及参数...>` | 缓存级互斥；包装子命令，受控继承同一锁 | 锁忙时退出 1；退出后自动释放；不判断内容取舍【无】 | `test_sync_lock.py` |
-| `publish_preflight.py` | `python tools/publish_preflight.py --source EPUB [--jp-root …]` | 只读；写显式报告 | 任一硬错误非零，不推进该书发布与基线；**含 `check_translation_spec.audit_book` 的 error 级**（P1–P26）与 `check_epub_health` 的 `note-structure`【P3】 | `test_publish_preflight.py` |
+| `publish_preflight.py` | `python tools/publish_preflight.py --from-git` / `--source EPUB [--jp-root …]` | 只读；自动识别 Git 分档（`G0`–`G3`）或校验显式范围，写显式报告 | 任一硬错误非零，不推进该书发布与基线；**含 `text_norm` 0 命中、`check_translation_spec.audit_book` 的 error 级**（P1–P26）与 `check_epub_health` 的 `note-structure`【P3】 | `test_publish_preflight.py` |
 
 ### 统一入口
 
@@ -206,9 +207,9 @@ python tools/publish_auto.py --only-books "chinese-text/【S1_01】某魔法的�
 python tools/publish_auto.py --only-books "chinese-text/【S1_01】某魔法的禁书目录 01"
 ```
 
-读取三处副本与 `manifest.json`／`pull-state.tsv` 的差异，输出逐书方向计划；在所选范围内同步变化文件，打包读取选中书的全部当前内容。省略范围参数会处理全部候选书；共享工作区按 [AGENTS.md](../AGENTS.md)「共享工作区协调」选定本任务范围。同一本地书的缓存修改已包含在归档时选择 C，否则报告冲突；OneDrive 外部更新与本地未发布修改冲突时停止。**例外**：当该书归档（`EPUB/`）无本地改动，且 OneDrive 的 `.epub` 与缓存同一本书逐字节相同（解压已完成、清单基线与 `pull-state` 未推进，典型是 `-SyncToEpub` 的下游门禁失败）时不算分叉，报「已完成的拉取」并按流程 A 补跑一次，不要求人工选边；归档有未发布改动时仍判分叉阻断。冲突合并的操作边界在 AGENTS，`--from` 不代表可以丢弃另一边有效内容。
+读取三处副本与 `manifest.json`／`pull-state.tsv` 的差异，输出逐书方向计划；在所选范围内同步变化文件，打包读取选中书的全部当前内容。省略范围参数会处理全部候选书；共享工作区按 [AGENTS.md](../AGENTS.md)「共享工作区协调」选定本任务范围。同一本地书的缓存修改已包含在归档时选择 C，否则报告冲突；OneDrive 外部更新与本地未发布修改冲突时停止。**两类伪分叉例外**（均在 EPUB 文本后缀忽略 CRLF/LF、图片与 `mimetype` 按原始字节比对下判定）：（1）该书归档（`EPUB/`）无本地改动，且 OneDrive 的 `.epub` 与缓存同一本书内容等价（解压已完成、清单基线与 `pull-state` 未推进，典型是 `-SyncToEpub` 下游门禁失败）时报「已完成的拉取」并交由流程 A 补齐；（2）本机缓存无未发布修改且滞后于外部，而 `EPUB/` 与 OneDrive `.epub` 内容等价（另一环境已完成双端同步）时报「外部已双端同步」，仅走流程 A 刷新本机缓存与基线，不重打包、不重传；任一侧存在实质差异或缓存自身也有未发布修改时仍判真分叉阻断。冲突合并的操作边界在 AGENTS，`--from` 不代表可以丢弃另一边有效内容。
 
-参数：`--cache`／`--epub`、`--from auto|cache|epub|onedrive`、`--side`、`--pattern`、`--only-books`、`--dry-run`、`--no-upload`、`--force`（配合显式方向）、`--overwrite-cache`、`--chinese-onedrive`／`--japanese-onedrive`。退出码 1 表示被阻塞或失败；dry-run 只预览，不执行发布门禁与同步。
+参数：`--cache`／`--epub`、`--from auto|cache|epub|onedrive`、`--side`、`--pattern`、`--only-books`、`--from-git`（从工作区相对 `HEAD` 的 `EPUB/` 改动识别书目，与 `--only-books` 互斥）、`--dry-run`、`--no-upload`、`--force`（配合显式方向）、`--overwrite-cache`、`--chinese-onedrive`／`--japanese-onedrive`。退出码 1 表示被阻塞或失败；dry-run 只预览，不执行发布门禁与同步。真实执行期间 B／C 步骤改为进程内调用以复用预扫描结果；`--from-git` 仅限独占工作区或全部改动均属本任务时使用。
 
 `prepare_plan(args)` 只读观察本地副本与基线，不输出、不写盘、不调用子命令，返回不可变 `PublicationPlan`：`ready` 包含完整命令，`blocked`／`noop` 的命令为空；预览模式和诊断同时固定。`run_plan(plan)` 只呈现和消费该计划，不重新扫描、选择方向或拼参数。预览零执行，A 预览命令保留 `-WhatIf`；真实执行按 A／B／C 顺序，首个子命令非零后停止。业务阻塞返回 1，空操作与成功返回 0；扫描、解析与进程启动异常不新增吞没处理。
 
@@ -237,13 +238,14 @@ C 的 `--overwrite-cache` 以归档为准，全量重建本次受影响的缓存
 ### 共享发布前检查
 
 ```powershell
+python tools/publish_preflight.py --from-git
 python tools/publish_preflight.py --source EPUB
 python tools/publish_preflight.py --source EPUB --jp-root .cache/epub-work/japanese-text
 python tools/publish_preflight.py --source EPUB --only-books chinese-text/某书目录
 python tools/publish_preflight.py --source EPUB --calibre
 ```
 
-`--source` 为中文候选根；`--jp-root` 是可选只读日文参考，省略时仅检查中文。CLI 显式指定日文根时要求所选适用范围的参考完整，缺目录为 2，缺书／正文或无法可靠配对为 1。输出实际覆盖与未核验原因，不把空目录记作双语通过。当检查目标为实库 `EPUB/`、缓存 `chinese-text/` 或显式传入 `--illustration-doc` 时，预检按所选书籍范围同步执行插图文字映射阻断检查（校验中文行位／原句／重嵌清单及可用日文参考，失配即阻断并打印 `【插图文本联动提醒】`）。`--only-books` 以逗号分隔的 `side/书目录` 限定书籍（接受 `chinese-text`／`japanese-text` 及 `chinese`／`japanese` 简写；缺 `side/` 前缀、未知前缀或空值返回 2），逐项核对请求范围：请求侧按精确书键命中，再按命中作品号联动对侧参考，不存在项或同作品号错书名既不会触发同侧误验证也不会被其它已找到的书掩盖；内部 `allow_removed=True` 保留同步器的删除路径。`--jobs` 控制单本检查的并发进程数（`0` 为自动并发，`1` 为单进程）。`--calibre` 显式启用全 source 的补充校验，不与 `--only-books` 合用；任一硬错误非零。内部 `validate_publication(cn_root, jp_root=None, book_keys=None, *, allow_removed=False, require_reference=False, jobs=None, illustration_doc=None)` 返回 bool；同步器默认允许合法的单侧作品，但须报告仅单侧／部分／完整覆盖，调用方可用 `require_reference=True` 要求参考完整。
+`--source` 为中文候选根；`--jp-root` 是可选只读日文参考，省略时仅检查中文。`--from-git` 为日常单入口：自动调用 `change_tier.py` 判定工作区相对 `--diff` 基线（默认 `HEAD`）的风险档位（`G0`–`G3`）并输出附加核对指引，默认自动挂载存在且非 `--cn-only` 的 `.cache/epub-work/japanese-text/`（缺省降级为单侧，加 `--require-jp` 强制要求参考存在），无 `EPUB/` 改动（`G0`）及涉文档／裁定表／说话习惯表／映射表改动时自动联动 `check_project_docs.py`／`check_speech_habits.py`／`check_illustration_mapping.py`，有 `EPUB/` 改动时并列完成插图 `--diff` 联动提醒；独立传入 `--diff [REF]` 也可在常规预检后追加插图 diff 扫描。预检内部同时内嵌 `text_norm.audit_xhtml_text` 字符规范化 0 命中阻断（过滤已由 `check_epub_health` 报告的 `bold-punct`）。CLI 显式指定日文根时要求所选适用范围的参考完整，缺目录为 2，缺书／正文或无法可靠配对为 1。输出实际覆盖与未核验原因，不把空目录记作双语通过。当检查目标为实库 `EPUB/`、缓存 `chinese-text/` 或显式传入 `--illustration-doc` 时，预检按所选书籍范围同步执行插图文字映射阻断检查（校验中文行位／原句／重嵌清单及可用日文参考，失配即阻断并打印 `【插图文本联动提醒】`）。`--only-books` 以逗号分隔的 `side/书目录` 限定书籍（接受 `chinese-text`／`japanese-text` 及 `chinese`／`japanese` 简写；缺 `side/` 前缀、未知前缀或空值返回 2），逐项核对请求范围：请求侧按精确书键命中，再按命中作品号联动对侧参考，不存在项或同作品号错书名既不会触发同侧误验证也不会被其它已找到的书掩盖；内部 `allow_removed=True` 保留同步器的删除路径。`--jobs` 控制单本检查的并发进程数（`0` 为自动并发，`1` 为单进程）。`--calibre` 显式启用全 source 的补充校验，不与 `--only-books` 合用；任一硬错误非零。内部 `validate_publication(cn_root, jp_root=None, book_keys=None, *, allow_removed=False, require_reference=False, jobs=None, illustration_doc=None)` 返回 bool；同步器默认允许合法的单侧作品，但须报告仅单侧／部分／完整覆盖，调用方可用 `require_reference=True` 要求参考完整。
 
 跨书 UUID 唯一性将所选中文候选与整个中文根比较；所选书与范围外书重复也阻断，范围外书相互重复不阻断无关选书。
 
@@ -256,7 +258,7 @@ python tools/publish_preflight.py --source EPUB --calibre
 ./tools/pull.ps1 -OnlyBooks "<side/书目录,...>" -Force [-OverwriteCache]
 ```
 
-默认外部源由用户 OneDrive 目录推导；可显式传入 `-ChineseSourceDirectory`、`-JapaneseSourceDirectory`、`-CacheDirectory`、`-EpubDirectory`。`-Side`、`-Pattern` 与 `-OnlyBooks` 求交筛书；按修改时间与大小增量解包，首次建立拉取状态。解包前检查全部待拉取书的缓存差异；`-SyncToEpub` 还检查对应归档差异。本地相对基线的变化若未包含在外部包中，整批停止，不替换缓存、不推进清单或拉取状态；已完成解包而状态未推进的相同内容可继续。`-Force` 只强制重解包，不跳过未发布保护；`-OverwriteCache`（与 `publish_auto.py --from onedrive --overwrite-cache` 联动传入）仅跳过缓存侧碰撞检查，仍继续保护 `EPUB/` 未发布改动。解包覆盖旧缓存目录时先备份原目录，替换失败则自动回滚恢复。只更新本次成功书的清单，不把未变化书的新缓存修改当新基线，也不清理范围外书目录。源码读取与包内路径解析由 path safety 共用规则控制。
+默认外部源由用户 OneDrive 目录推导；可显式传入 `-ChineseSourceDirectory`、`-JapaneseSourceDirectory`、`-CacheDirectory`、`-EpubDirectory`。`-Side`、`-Pattern` 与 `-OnlyBooks` 求交筛书；按修改时间与大小增量解包，首次建立拉取状态。解包前检查全部待拉取书的缓存差异；`-SyncToEpub` 还检查对应归档差异。本地相对基线的变化若未包含在外部包中，整批停止，不替换缓存、不推进清单或拉取状态；已完成解包而状态未推进或外部已双端同步的等价内容可继续（其中 `.xhtml`／`.html`／`.xml`／`.opf`／`.ncx`／`.css`／`.svg` 等 EPUB 文本后缀在碰撞核对时忽略 CRLF/LF 差异，`mimetype` 与二进制资源仍按逐字节比对）。`-Force` 只强制重解包，不跳过未发布保护；`-OverwriteCache`（与 `publish_auto.py --from onedrive --overwrite-cache` 联动传入）仅跳过缓存侧碰撞检查，仍继续保护 `EPUB/` 未发布改动。解包覆盖旧缓存目录时先备份原目录，替换失败则自动回滚恢复。只更新本次成功书的清单，不把未变化书的新缓存修改当新基线，也不清理范围外书目录。源码读取与包内路径解析由 path safety 共用规则控制。
 
 `-SyncToEpub` 转交发布器时保留 `-Pattern` 中的 `*`、`?` 和 `[]`，不按调用目录的文件展开；筛书结果不受调用目录影响。
 
@@ -268,7 +270,7 @@ python tools/manifest.py --help
 python tools/publish.py --force --no-upload
 ```
 
-`manifest.py` 支持缓存扫描与按书／侧更新。`--update-books` 先校验整批书键，再对去重后的选书计算哈希，使用与 B/C 发布相同的按书合并规则。选中的书已移除时清除它的旧记录，范围外书籍沿用原基线。空选择非零且不写入，首次无清单时也只为指定书建立基线。省略该参数才全量扫描。全量初始重建按以上流程进行，不直接把外部 `.epub` 解包到归档。
+`manifest.py` 支持缓存扫描与按书／侧更新；`manifest.json` 内嵌可选 `stat_cache`（记录 `(mtime_ns, size, sha256)` 并带 2 秒 racy-git 安全窗口），供只读扫描与增量发布跳过未变化图片的重复哈希计算，`load_manifest` 对外接口不变。`--update-books` 先校验整批书键，再对去重后的选书计算哈希，使用与 B/C 发布相同的按书合并规则。选中的书已移除时清除它的旧记录，范围外书籍沿用原基线。空选择非零且不写入，首次无清单时也只为指定书建立基线。省略该参数才全量扫描。全量初始重建按以上流程进行，不直接把外部 `.epub` 解包到归档。
 
 ### 打包工具（CI 和手动使用）
 
@@ -277,7 +279,7 @@ python tools/package_cache_epubs.py --source EPUB --output output/epubs --dry-ru
 python tools/package_cache_epubs.py --source EPUB --output output/epubs --pattern "*S3_11*"
 ```
 
-`--source` 直接指定书目录集合；省略时使用 `--cache` 与 `--side` 选择缓存。`--pattern` 按书目录名筛选，`--output` 指定构建目录，`--jobs` 控制多书打包并发进程数（`0` 为自动并发，`1` 为单进程）。打包验证容器、XML 和书内资源，ZIP 的 `mimetype` 必须首项且未压缩；已压缩位图格式（`.jpg`／`.jpeg`／`.png`／`.gif`／`.webp`／`.avif`）以 `ZIP_STORED` 直存，其余文本／XML／CSS 等条目使用 `ZIP_DEFLATED`；产物保留书目录名。输入不修改，输出不进入书籍内部或版本化档案。
+`--source` 直接指定书目录集合；省略时使用 `--cache` 与 `--side` 选择缓存。`--pattern` 按书目录名筛选，`--output` 指定构建目录，`--jobs` 控制多书打包并发进程数（`0` 为自动并发，`1` 为单进程）。打包验证容器、XML 和书内资源（上游 `validate_publication` 刚通过时 `publish.py`／`publish_epub.py` 通过内部 `skip_validate=True` 跳过重复 XML 解析），ZIP 的 `mimetype` 必须首项且未压缩；已压缩位图格式（`.jpg`／`.jpeg`／`.png`／`.gif`／`.webp`／`.avif`）以 `ZIP_STORED` 直存，其余文本／XML／CSS 等条目使用 `ZIP_DEFLATED`；产物保留书目录名。输入不修改，输出不进入书籍内部或版本化档案。
 
 发布工作流 `.github/workflows/build-epub-release.yml` 每日北京时间 23:00（UTC 15:00，`0 15 * * *`）在默认分支定时运行，也支持 `workflow_dispatch` 手动运行（可选传 `release_date` 与 `force_release`）；提交推送不触发发布。tag 与发布名称按最近一次计划发布日（UTC 15:00／北京时间 23:00 所在日期 `YYYY.MM.DD`）推算，不受定时任务延迟跨日影响；当前提交已带日期 tag 时默认跳过重复发布，同日新提交补充发布或强制重跑时逐项替换资产并更新 tag。GitHub 定时任务可能排队延迟，实际发布完成时间取决于调度与构建耗时。
 
@@ -332,7 +334,7 @@ python tools/import_build_wrappers.py .cache/epub-work/import/plan.json --templa
 - 计划的章节 `fname` 必须是单个 `.xhtml` 文件名，按不区分大小写判重；绝对路径、目录分隔符及越界输出阻断。正文工具在任何写入前逐项核对实际目标。显式 `--report` 在预览时可写报告，但须避开计划、交稿、素材、日文参考和成品目录；执行模式的报告与正文写入一并回滚。
 - `import_images.py`：`suggest` 每次运行只需为每幅日文原图计算一次 dHash，各份素材取距离最小的候选，同距取文件排序在前者。`apply` 复制并校验作品号前缀、可解码性与指纹，低置信项必须人工看图。`apply` 子命令与 `import_build_wrappers.py` 的显式 `--report` 在预览时也写计划报告，标明未产出；执行成功的报告标明已写入。两入口在任何写入前检查报告目标，拒绝覆盖计划／制作材料，或落入素材、模板、日文参考及成品目录，路径别名同样检查；报告原子写入，执行模式的报告与本批成品写入一并回滚。
 - `import_build_wrappers.py` 从模板书取样式表、container 与 calibre 元数据块，生成包装页（Cover／Information／Introduction，计划里有 `role=illustration` 彩页时再加 Illustrations）与 `nav.xhtml`／`toc.ncx`／`content.opf`／`mimetype`。`--info`／`--intro` 是页面 L4 起的内容行（第 1 行 h1、第 2 行空行占位），由用户素材决定；简介页文件名默认 `<作品号>-Introduction.xhtml`，计划里写 `intro_fname` 可让它占某个内容序（S5 外典书库用 `-01`，与日文侧整页作品扉页同序）；manifest 的 item id 用 `id-t{n}`，避免与 metadata 的 `id-1`／`id-2` 冲突（calibre 会报 `DuplicateId`）；`--calibre-id` 默认省略——由智能体生成成品时不写入 `<dc:identifier>calibre:…</dc:identifier>`（不照抄模板书库号），仅在用户显式指定时传入。
-- 六步之后按 C4 跑 `text_norm.py`、`check_alignment.py --strict`、`check_epub_health.py --strict`、`check_note_order.py`、`publish_preflight.py`、`check_epub_validity.py`，再走 C1 的发布。
+- 六步之后走 `publish_preflight.py --source EPUB --jp-root .cache/epub-work/japanese-text --only-books …`（单入口覆盖字符规范化 0 命中、对齐、健康、译注、翻译规范 error 级、术语锚点与截断），再补跑 `check_epub_validity.py` 与按需审阅 `check_translation_spec.py` warning 报告，最后走 C1 发布。
 
 `import_align_plan.py` 在一次调用中解析交稿并分章一次，自动生成的计划骨架与缺口报告使用相同的章节和段落序号。
 
@@ -746,7 +748,7 @@ python tools/text_norm.py --root EPUB
 python tools/text_norm.py --root EPUB --pattern "*S1_01*" --apply --report 显式报告.md
 ```
 
-只执行规范可确定的字符替换，XML、行数、标签、文件名与引用保持有效。加粗标点拆出遇到未闭合内层行内标签（如 `<ruby>`、`<span>`）时不切段，避免生成交叉 XML；每次改写前经 `ET.fromstring` 校验良构性，整批通过 `rollback_paths` 原子写盘并在异常时回滚。规则实现唯一在 `text_norm.py`，不另写批量替换器。`--pattern` 限定书籍，`--summary` 供 CI 提交信息正文的「字符级规范化」一行（提交主语取实际 diff，见 `.github/workflows/normalize-epub-text.yml`），`--top` 控制报告样例。遇到不支持的结构而拒绝处理文件时，终端／Markdown／summary 都明确检查不完整，警告走 stderr 并返回 1；完整检查且零命中仍返回 0。选词需原文的事项走术语或复核 skill。任何改写行内文字的改动写盘后必须重跑本工具并确认 0 命中。
+只执行规范可确定的字符替换，XML、行数、标签、文件名与引用保持有效。加粗标点拆出遇到未闭合内层行内标签（如 `<ruby>`、`<span>`）时不切段，避免生成交叉 XML；每次改写前经 `ET.fromstring` 校验良构性，整批通过 `rollback_paths` 原子写盘并在异常时回滚。规则实现唯一在 `text_norm.py`，另导出 `audit_xhtml_text` 供 `publish_preflight.py` 做内存只读审计；不另写批量替换器。`--pattern` 限定书籍，`--summary` 供 CI 提交信息正文的「字符级规范化」一行（提交主语取实际 diff，见 `.github/workflows/normalize-epub-text.yml`），`--top` 控制报告样例。遇到不支持的结构而拒绝处理文件时，终端／Markdown／summary 都明确检查不完整，警告走 stderr 并返回 1；完整检查且零命中仍返回 0。选词需原文的事项走术语或复核 skill。任何改写行内文字的改动写盘后必须通过本工具或 `publish_preflight.py` 确认 0 命中。
 
 规则必须**幂等**：同一份文本反复运行结果必须稳定。跨多个标记的连段要整段重排，不能只换相邻一对——`！[？?]` → `？！` 对 `！！！？？？` 既不收敛、产出的交错形态也不满足「问号始终在感叹号左边」，问叹顺序按整段「？在前、！在后」重排（`test_text_norm.py` 有幂等性反例）。
 
@@ -894,7 +896,7 @@ python tools/epub_composition_metrics.py <目录或epub> [--csv OUT.csv] [--page
 
 ## C0 共享内核
 
-无 CLI 的共享规则与原子写入能力。**同一规则只维护一份实现**，模块不另建工作流入口、不承担入口编排或语义裁定。修改共享模块或其调用方后，先运行成员表中的定向测试，再用仓库并发入口跑一遍全套：
+无 CLI 的共享规则与原子写入能力。**同一规则只维护一份实现**，模块不另建工作流入口、不承担入口编排或语义裁定。修改共享模块或其调用方后，先运行成员表中的定向测试，再用仓库并发入口跑一遍全套（对 `test_pull`/`test_publish_auto`/`test_sync_lock`/`test_proofread_session` 等高耗时模块按方法级分片并发）：
 
 ```powershell
 python tools/tests/run_tests.py
@@ -909,6 +911,7 @@ python tools/tests/run_tests.py
 | 工具 | 入口命令 | 读写范围 | 门禁与失败边界 | 测试 |
 | --- | --- | --- | --- | --- |
 | `alignment_rules.py` | 无 CLI（共享模块） | 由调用方决定；只提供规则数据 | 【无】 | `test_alignment.py`、`test_check_epub_health.py`、`test_check_translation_table.py`、`test_epub_ids.py` |
+| `change_tier.py` | 无 CLI（共享模块） | 只读 Git 状态与 diff；输出风险分档（`G0`–`G3`）与引导清单 | 【无】 | `test_change_tier.py` |
 | `cli_output.py` | 无 CLI（共享模块） | 仅由 CLI 入口初始化 stdout／stderr 的 UTF-8 编码；兼容内存捕获流 | 【无】 | `test_cli_output.py` |
 | `docx_source.py` | 无 CLI（共享模块） | 交稿 docx 段落流与行内记号的单一解析 | 【无】 | `test_docx_and_notes.py`、`test_import_tools.py`（间接） |
 | `edit_safety.py` | 无 CLI（共享模块，含 argparse 辅助） | 写目标与显式暂存范围的限制 | 【无】 | `test_edit_safety.py` |
@@ -938,6 +941,7 @@ python tools/tests/run_tests.py
 | `import_plan.py` | 导入计划的结构校验与逐条改动装配 | 裁定改动对错、写盘、发布方向 |
 | `image_signature.py` | 图片 dHash 指纹与尺寸（Pillow 可选） | 判定图片语义角色、写盘 |
 | `alignment_rules.py` | 有依据的配对、模板与语义归属例外 | 为消除错误扩大豁免 |
+| `change_tier.py` | 基于 Git 状态与 unified diff 输出只升不降的改动风险分档（`G0`–`G3`）及附加核对指引 | 修改文件、替代人工 `G1` 软升级自检或决定译法取舍 |
 | `line_similarity.py` | `diff_paired_lines.py` 与 `check_semantic_alignment.py` 共用的单行特征和 L1 评分 | 行序对齐与漂移报告归 `diff_paired_lines.py`，L2 模型与严格检查归 `check_semantic_alignment.py` |
 | `xhtml_template.py` | 固定模板纯重建 | 文件选择与历史标题语义迁移 |
 | `xhtml_slots.py` | 固定行模板 L1–L6 的槽位行号与名称常量（唯一来源）；译注页固定 h1 常量 `NOTE_H1`（唯一来源，`docx2epub.py` 与 `import_build_text.py` 共用） | 槽位判定策略：配对／分页／合并三类契约的宽严不同，留在各入口实现；译注页结构判据留在 `check_epub_health.find_note_structure_problems` |

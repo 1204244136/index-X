@@ -50,10 +50,9 @@ description: 台词或译名修改后的彩插原地同步工作流（EPUB 正�
    ./.venv-typeset/Scripts/python.exe typeset/scripts/workflow.py verify <IMG_NAME> --overlay
    ```
 2. 使用 `read_file` 亲眼查看 `.cache/typeset/compare_sheets/compare_<STEM>.jpg`（顺序：`1. 原图 | 2. 改之后 | 3. 改之前`），确认字色、字号、标点间距与框边距正常。
-3. Dry-Run 预览并经用户确认后落盘至 `EPUB/`、更新映射表与（可选）源 PSD（加 `--sync-psd` 回写外部工程目录前确认目标 `.psd` 未被 OneDrive 同步锁占用，写回前会自动保留 `*.bak.psd`），再跑全套门禁：
+3. Dry-Run 预览并经用户确认后落盘至 `EPUB/`、更新映射表与（可选）源 PSD（加 `--sync-psd` 回写外部工程目录前确认目标 `.psd` 未被 OneDrive 同步锁占用，写回前会自动保留 `*.bak.psd`），再运行统一门禁（`--no-gate` 跳过 `deploy` 内置重复校验，由 `workflow.py gate` 单次调用 `publish_preflight.py` 合并完成映射核对、`--diff` 扫描与 EPUB 预检）：
    ```powershell
    python typeset/scripts/workflow.py deploy <IMG_NAME> --update-mapping
-   python typeset/scripts/workflow.py deploy <IMG_NAME> --update-mapping --apply
+   python typeset/scripts/workflow.py deploy <IMG_NAME> --update-mapping --apply --no-gate
    python typeset/scripts/workflow.py gate --diff HEAD
-   python tools/publish_preflight.py --source EPUB
    ```
