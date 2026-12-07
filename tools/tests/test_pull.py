@@ -275,6 +275,26 @@ class PullTests(unittest.TestCase):
         self.external()
         self.assert_success(self.run_pull("-Side", "chinese", "-OnlyBooks", self.key, shell=legacy))
 
+    def test_windows_powershell_resolves_script_relative_defaults(self):
+        legacy = shutil.which("powershell")
+        if not legacy:
+            self.skipTest("Windows PowerShell 5.1 is unavailable")
+        # 5.1 在绑定高级脚本参数时 $PSScriptRoot 为空，脚本相对默认值必须在正文里解析。
+        workspace = self.fx.root / "workspace"
+        (workspace / "tools").mkdir(parents=True)
+        (workspace / ".cache" / "epub-work").mkdir(parents=True)
+        shutil.copy2(TOOLS / "pull.ps1", workspace / "tools" / "pull.ps1")
+        self.external()
+        result = subprocess.run(
+            [legacy, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(workspace / "tools" / "pull.ps1"),
+             "-ChineseSourceDirectory", str(self.fx.onedrive_cn),
+             "-JapaneseSourceDirectory", str(self.fx.onedrive_jp), "-Side", "chinese", "-WhatIf"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+        )
+        self.assert_success(result)
+        self.assertIn(str(workspace / ".cache" / "epub-work" / "chinese-text" / BOOK_CN),
+                      result.stdout + result.stderr)
+
     def test_overwrite_cache_overrides_local_cache_but_still_protects_archive(self):
         self.external(text="<p>外部新内容</p>")
         (self.cache_book / self.chapter).write_text("<p>本地未发布缓存</p>", encoding="utf-8")
