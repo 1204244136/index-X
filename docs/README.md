@@ -24,6 +24,7 @@
 | [`volume-import/SKILL.md`](../.agents/skills/volume-import/SKILL.md) | 流程：**新书成品怎么生成** | 交稿转成品、新书入库；材料核对与六步原子工具链 |
 | [`typeset-text-sync/SKILL.md`](../.agents/skills/typeset-text-sync/SKILL.md) | 流程：**台词/译名修改怎么同步到彩图** | 正文修改命中彩插对白或译名需原地重渲并回流 `EPUB/` 时 |
 | [`typeset-from-clean/SKILL.md`](../.agents/skills/typeset-from-clean/SKILL.md) | 流程：**无字底图怎么自动嵌字** | 从无字彩插与日文参考生成可编辑 PSD、成品 JPG 并入库时 |
+| [`huijiwiki-maintenance/SKILL.md`](../.agents/skills/huijiwiki-maintenance/SKILL.md) | 流程：**灰机维基条目怎么核对、消红链与撰写** | 依托仓库工作源核对线上条目准确性与完整度、评估红链优先级、新建角色页或补全作中行动时 |
 | [插图文字映射表](illustration-text-mapping.md) | **中日彩色插图上的文字 ↔ 中日双侧正文物理行号**的对照表（S1–S6 全覆盖）及**待重嵌图片基线问题清单**，含口径、列义与逐卷覆盖统计 | 查某张彩页上的字在正文哪一行；当修改命中清单正文／目录标题时同步行位原句并触发联动提醒（重嵌执行由 `typeset/` 承接） |
 | [全系列作品对应与收录进度表](work-correspondence.md) | **`S0`–`S6` 全作品编号对应、台版／日文工作源状态与未收录官方小说清单** | 查某卷中日编号与台版对照；看项目做到哪、还有哪些官方小说未收录 |
 | [BOOK☆WALKER 日文简介原文收录](bw-introduction-originals.md) | **BOOK☆WALKER「あらすじ・内容」日文原文**（按 `S1`–`S6` 作品号索引 77 条目，含加粗导语与商品页链接） | 核对或补全各卷 `Introduction.xhtml` 日文参考来源；区分加粗导语与折页正文 |
