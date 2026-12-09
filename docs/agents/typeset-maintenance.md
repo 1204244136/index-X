@@ -12,7 +12,7 @@
 2. **输出与外部源隔离**：
    - 所有渲染产物（`batch_out/`）、外置工具二进制（`bin/`）、对比图（`compare_sheets/`）、叠图与报告一律写入仓库根 `.cache/typeset/`（已被 `.gitignore` 忽略）。
    - **原生直读 PSD → 开源直出 JPG 流水线**：默认流程由 Photoshop 仅保存分层 `.psd`（启用“最大兼容性”写回复合像素）至 `.cache/typeset/batch_out/`（仅含 `target_w`/`target_h` 缩放的方案另写无损 ZIP TIFF 至 `.cache/typeset/staging_lossless/`），再由 `typeset/scripts/compress_jpg.py`（依赖 `.venv-typeset/` 的 `imagecodecs` + `.cache/typeset/bin/ssimulacra2`）在内存中直接解码 PSD 第 5 段复合图与 ICC 并按 `typeset/data/rules_config.json["jpg_export"]` 一步直出最终 JPG，既免除 PS 导出耗时，也避免有损二次重压；编码依赖缺失时明确报错退出，绝不静默降级，仅当显式传 `--legacy-ps-jpg` 时切回 Photoshop 直接导出 JPG。
-   - 外部源 PSD（按 `INDEX_X_PSD_ROOT` > `.cache/typeset/local.json` > 默认 `~/OneDrive/某系列/X系列/工程文件` 解析，与 [AGENTS.md](../../AGENTS.md#数据流与编辑边界) 中禁止直接编辑 `.epub` 的 OneDrive 发布副本属不同目录）默认保持只读，使用前确认目标工程文件已在本地同步就绪；仅在用户明确执行 `deploy.py --sync-psd --apply` 时方可在保留 `*.bak.psd` 备份后回写外部工程文件。
+   - 外部源 PSD（按 `INDEX_X_PSD_ROOT` > `.cache/typeset/local.json` > 默认 `~/OneDrive/某系列/X系列/工程文件` 解析，与 [AGENTS.md](../../AGENTS.md#数据流与编辑边界) 中禁止直接编辑 `.epub` 的 OneDrive 发布副本属不同目录）默认保持只读，使用前确认目标工程文件已在本地同步就绪；仅在用户明确执行 `deploy.py --sync-psd --apply` 时方可回写外部工程文件；由于外部工程目录依托 OneDrive 自身线上版本历史留档，覆写时**直接覆盖原 `.psd`，禁止在工程目录生成 `*.bak.psd` 等本地备份副本**，以免污染目录。
    - `.cache/typeset/` 与 `EPUB/` 写入受 `tools/edit_safety.py` 约束，禁止把非公开工程图、商业字库或本机绝对路径写入仓库受控文件。
 
 ---

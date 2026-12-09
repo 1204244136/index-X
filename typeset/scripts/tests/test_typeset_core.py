@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 TESTS_DIR = Path(__file__).resolve().parent
@@ -192,6 +193,43 @@ class TypesetCoreTests(unittest.TestCase):
             self.assertEqual(Path(cmd[1]).name, "check_illustration_mapping.py")
             self.assertIn("--book", cmd)
             self.assertNotIn("--books", cmd)
+
+    def test_deploy_sync_psd_overwrites_directly_without_bak(self) -> None:
+        import deploy
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            out_root = root / "batch_out"
+            series_dir = out_root / "S3"
+            series_dir.mkdir(parents=True)
+            src_jpg = series_dir / "S3_12-Illustrations1.jpg"
+            src_psd = series_dir / "S3_12-Illustrations1.psd"
+            src_jpg.write_bytes(b"JPG")
+            src_psd.write_bytes(b"NEW_PSD")
+
+            epub_root = root / "EPUB"
+            (epub_root / "【S3_12】测试" / "OEBPS" / "Images").mkdir(parents=True)
+
+            psd_dir = root / "OneDrive工程" / "【S3_12】测试"
+            psd_dir.mkdir(parents=True)
+            target_psd = psd_dir / "S3_12-Illustrations1.psd"
+            target_psd.write_bytes(b"OLD_PSD")
+
+            with (
+                mock.patch.object(deploy, "OUT_ROOT", out_root),
+                mock.patch.object(deploy, "EPUB_DIR", epub_root),
+                mock.patch.object(deploy, "resolve_onedrive_psd", return_value=target_psd),
+                mock.patch.object(deploy, "find_stale_staging_png", return_value=None),
+                mock.patch.object(deploy.Image, "open", return_value=SimpleNamespace(size=(100, 100))),
+            ):
+                args = deploy.build_parser().parse_args(
+                    ["deploy", "S3_12-Illustrations1.jpg", "--sync-psd", "--apply", "--no-gate"]
+                )
+                rc = deploy.cmd_deploy(args)
+
+            self.assertEqual(rc, 0)
+            self.assertEqual(target_psd.read_bytes(), b"NEW_PSD")
+            self.assertEqual(list(psd_dir.glob("*.bak.psd")), [])
 
 
 if __name__ == "__main__":

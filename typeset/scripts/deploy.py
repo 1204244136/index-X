@@ -566,7 +566,7 @@ def cmd_deploy(args: argparse.Namespace) -> int:
                     cand_dir = next((d for d in PSD_ROOT.glob(f"【{vol}】*") if d.is_dir()), None)
                     target_psd = (cand_dir / f"{Path(img_name).stem}.psd") if cand_dir else None
                 if target_psd:
-                    plan_ops.append((src_psd, target_psd, "SYNC PSD (backup *.bak.psd before overwrite)"))
+                    plan_ops.append((src_psd, target_psd, "SYNC PSD (direct overwrite; OneDrive keeps version history, no *.bak.psd)"))
 
     for src, dst, desc in plan_ops:
         print(f"  [{mode_tag}] {desc}")
@@ -574,12 +574,8 @@ def cmd_deploy(args: argparse.Namespace) -> int:
         print(f"    dst: {dst}")
         if args.apply:
             if dst.suffix.lower() == ".psd":
+                # 外部工程目录依托 OneDrive 线上版本历史留档，直接覆写，不生成 *.bak.psd
                 dst.parent.mkdir(parents=True, exist_ok=True)
-                if dst.exists():
-                    bak = dst.with_name(f"{dst.stem}.bak.psd")
-                    if not bak.exists():
-                        shutil.copy2(dst, bak)
-                        print(f"    backed up original PSD -> {bak}")
                 shutil.copy2(src, dst)
             else:
                 safe_dst = edit_safety.require_edit_target(dst, staging=bool(args.out_dir), epub_root=EPUB_DIR)
@@ -672,7 +668,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_dep = sub.add_parser("deploy", help="Deploy rendered JPGs (dry-run by default) to index-X")
     p_dep.add_argument("images", nargs="+", help="Image filenames (e.g. S1_16-Illustrations1.jpg)")
     p_dep.add_argument("--apply", action="store_true", help="Actually write files (default is dry-run)")
-    p_dep.add_argument("--sync-psd", action="store_true", help="Also copy layered PSD to external PSD_ROOT (with .bak.psd)")
+    p_dep.add_argument("--sync-psd", action="store_true", help="Also overwrite layered PSD in external PSD_ROOT (direct overwrite, no .bak.psd; relies on OneDrive version history)")
     p_dep.add_argument("--update-mapping", action="store_true", help="Update S4/S5/S6 in docs/illustration-text-mapping.md")
     p_dep.add_argument("--no-gate", action="store_true", help="Skip built-in mapping check when running unified `workflow.py gate` immediately after")
     p_dep.add_argument("--out-dir", help="Explicit staging/materials dir (for brand-new volumes via volume-import)")

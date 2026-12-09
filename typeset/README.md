@@ -101,7 +101,7 @@ return "DONE";
 ### 3. 回流 `EPUB/` 与同步映射表
 
 ```powershell
-# 默认 Dry-Run 预览，确认后追加 --apply；如需同步回写外部源 PSD（自动 *.bak.psd 备份）追加 --sync-psd
+# 默认 Dry-Run 预览，确认后追加 --apply；如需同步回写外部源 PSD（直接覆写，依托 OneDrive 版本历史，不生成 *.bak.psd）追加 --sync-psd
 python typeset/scripts/workflow.py deploy S1_01-Illustrations1.jpg --update-mapping
 python typeset/scripts/workflow.py deploy S1_01-Illustrations1.jpg --update-mapping --apply
 python typeset/scripts/workflow.py gate --diff HEAD
