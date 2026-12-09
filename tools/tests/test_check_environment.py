@@ -282,6 +282,57 @@ class EnvironmentTests(unittest.TestCase):
             environment.main(["--model"])
         self.assertEqual(error.exception.code, 2)
 
+    def test_dual_gpu_skips_incompatible_igpu_and_selects_supported_dgpu(self):
+        import check_semantic_alignment as semantic
+
+        modules, transformer, model, tensor = vector_modules()
+        props_map = {
+            0: SimpleNamespace(gcnArchName="gfx1036:sramecc+:xnack-", multi_processor_count=1, total_memory=24 * 1024 ** 3),
+            1: SimpleNamespace(gcnArchName="gfx1201", multi_processor_count=32, total_memory=16 * 1024 ** 3),
+        }
+        names_map = {0: "AMD Radeon(TM) Graphics", 1: "AMD Radeon RX 9070 XT"}
+        modules["torch"].cuda.device_count = Mock(return_value=2)
+        modules["torch"].cuda.get_device_name = Mock(side_effect=names_map.__getitem__)
+        modules["torch"].cuda.get_device_properties = Mock(side_effect=props_map.__getitem__)
+        model.device = SimpleNamespace(type="cuda", __str__=lambda _: "cuda:1")
+        tensor.device = SimpleNamespace(type="cuda", __str__=lambda _: "cuda:1")
+
+        with patch.object(environment.importlib, "import_module", side_effect=modules.__getitem__), \
+                patch.object(semantic, "installed_rocm_device_tags", return_value=({"gfx1201", "gfx12-0"}, {"gfx1201"})):
+            result = environment.probe_model(device="cuda")
+
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["gpu_name"], "AMD Radeon RX 9070 XT")
+        self.assertEqual(transformer.call_args.kwargs["device"], "cuda:1")
+        modules["torch"].cuda.synchronize.assert_called_once_with(1)
+        self.assertIn("已跳过不兼容本地 ROCm 设备包的 GPU", result["message"])
+
+    def test_all_rocm_gpus_incompatible_fails_cuda_but_falls_back_in_auto(self):
+        import check_semantic_alignment as semantic
+
+        for requested in ("cuda", "auto"):
+            with self.subTest(requested=requested):
+                modules, transformer, _model, _tensor = vector_modules()
+                modules["torch"].cuda.device_count = Mock(return_value=1)
+                modules["torch"].cuda.get_device_name = Mock(return_value="AMD Radeon(TM) Graphics")
+                modules["torch"].cuda.get_device_properties = Mock(return_value=SimpleNamespace(
+                    gcnArchName="gfx1036", multi_processor_count=1, total_memory=8 * 1024 ** 3,
+                ))
+                with patch.object(environment.importlib, "import_module", side_effect=modules.__getitem__), \
+                        patch.object(semantic, "installed_rocm_device_tags", return_value=({"gfx1201"}, {"gfx1201"})):
+                    result = environment.probe_model(device=requested)
+
+                if requested == "cuda":
+                    self.assertEqual(result["status"], "error")
+                    self.assertIn("未回退 CPU", result["message"])
+                    self.assertIn("gfx1036", result["message"])
+                    transformer.assert_not_called()
+                else:
+                    self.assertEqual(result["status"], "ok")
+                    self.assertEqual(result["device"], "cpu")
+                    self.assertEqual(transformer.call_args.kwargs["device"], "cpu")
+                    self.assertIn("gfx1036", result["message"])
+
 
 if __name__ == "__main__":
     unittest.main()

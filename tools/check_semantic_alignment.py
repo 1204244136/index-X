@@ -30,7 +30,9 @@ from __future__ import annotations
 import argparse
 import csv
 import fnmatch
+from importlib import metadata
 import os
+import re
 import subprocess
 import sys
 import time
@@ -131,6 +133,115 @@ def index_by_header(paths: list[Path]) -> tuple[dict[str, Path], list[Path]]:
 # ===========================================================================
 
 _MODEL = None
+_ROCM_ARCH_RE = re.compile(r"^gfx(\d+)([0-9a-f])([0-9a-f])$")
+
+
+def rocm_target_chain(arch_name: str) -> set[str]:
+    """Derive the TheRock packaging target family tags from a gcnArchName."""
+    base = arch_name.split(":", 1)[0].strip().lower()
+    if not base:
+        return set()
+    match = _ROCM_ARCH_RE.match(base)
+    if not match:
+        return {base}
+    major, minor, step = match.groups()
+    return {f"gfx{major}{minor}{step}", f"gfx{major}-{minor}", f"gfx{major}"}
+
+
+def installed_rocm_device_tags() -> tuple[set[str], set[str]]:
+    """Return installed (amd-torch-device-*, rocm-sdk-device-*) architecture tags."""
+    torch_tags: set[str] = set()
+    sdk_tags: set[str] = set()
+    for dist in metadata.distributions():
+        raw_name = (dist.metadata.get("Name") or "").strip().lower().replace("_", "-")
+        if raw_name.startswith("amd-torch-device-"):
+            tag = raw_name[len("amd-torch-device-"):]
+            if tag.startswith("gfx"):
+                torch_tags.add(tag)
+        elif raw_name.startswith("rocm-sdk-device-"):
+            tag = raw_name[len("rocm-sdk-device-"):]
+            if tag.startswith("gfx"):
+                sdk_tags.add(tag)
+    return torch_tags, sdk_tags
+
+
+def _is_rocm_arch_compatible(gcn_arch: str, torch_tags: set[str], sdk_tags: set[str]) -> bool:
+    if not (torch_tags or sdk_tags) or not gcn_arch:
+        return True
+    chain = rocm_target_chain(gcn_arch)
+    if torch_tags and chain.isdisjoint(torch_tags):
+        return False
+    if sdk_tags and chain.isdisjoint(sdk_tags):
+        return False
+    return True
+
+
+def select_torch_cuda_device(torch_module) -> tuple[str | None, int | None, str | None, str | None]:
+    """Select a supported CUDA/ROCm device, filtering out ROCm GPUs lacking device packages.
+
+    Returns (device_spec, device_index, gpu_name, warning_or_error_reason).
+    """
+    if not torch_module.cuda.is_available():
+        return None, None, None, "CUDA/ROCm GPU 不可用"
+
+    is_rocm = bool(getattr(getattr(torch_module, "version", None), "hip", None))
+    torch_tags, sdk_tags = installed_rocm_device_tags() if is_rocm else (set(), set())
+
+    device_count_fn = getattr(torch_module.cuda, "device_count", None)
+    get_props_fn = getattr(torch_module.cuda, "get_device_properties", None)
+    count: int | None = None
+    if callable(device_count_fn):
+        raw_count = device_count_fn()
+        if isinstance(raw_count, int):
+            count = raw_count
+
+    if count is None:
+        current_fn = getattr(torch_module.cuda, "current_device", None)
+        idx = int(current_fn()) if callable(current_fn) else 0
+        name = torch_module.cuda.get_device_name(idx)
+        if is_rocm and callable(get_props_fn):
+            props = get_props_fn(idx)
+            gcn_arch = getattr(props, "gcnArchName", "") or ""
+            if not _is_rocm_arch_compatible(gcn_arch, torch_tags, sdk_tags):
+                reason = (
+                    f"GPU cuda:{idx} ({name}, {gcn_arch}) 缺少匹配的本地 ROCm 设备包"
+                    f"（torch={sorted(torch_tags) or '无'}，sdk={sorted(sdk_tags) or '无'}）"
+                )
+                return None, None, None, reason
+        return "cuda", idx, name, None
+
+    if count <= 0:
+        return None, None, None, "未检测到可用 CUDA/ROCm GPU 设备"
+
+    candidates: list[tuple[tuple[int, int, int], int, str]] = []
+    skipped: list[str] = []
+    for i in range(count):
+        name = torch_module.cuda.get_device_name(i)
+        gcn_arch = ""
+        sm = 0
+        mem = 0
+        if callable(get_props_fn):
+            props = get_props_fn(i)
+            gcn_arch = getattr(props, "gcnArchName", "") or ""
+            sm = int(getattr(props, "multi_processor_count", 0) or 0)
+            mem = int(getattr(props, "total_memory", 0) or 0)
+        if is_rocm and not _is_rocm_arch_compatible(gcn_arch, torch_tags, sdk_tags):
+            skipped.append(f"cuda:{i} ({name}, {gcn_arch})")
+            continue
+        candidates.append(((sm, mem, -i), i, name))
+
+    if not candidates:
+        reason = (
+            f"检测到不兼容本地 ROCm 设备包的 GPU：{'; '.join(skipped)}；"
+            f"已安装设备包 torch={sorted(torch_tags) or '无'}，sdk={sorted(sdk_tags) or '无'}"
+        )
+        return None, None, None, reason
+
+    # Prefer compute units (SM count) over total memory so discrete GPUs outrank iGPUs with shared RAM.
+    _, best_idx, best_name = max(candidates, key=lambda item: item[0])
+    device_spec = "cuda" if (count == 1 and best_idx == 0) else f"cuda:{best_idx}"
+    note = f"已跳过不兼容本地 ROCm 设备包的 GPU：{'; '.join(skipped)}" if skipped else None
+    return device_spec, best_idx, best_name, note
 
 
 def get_embedding_model():
@@ -144,16 +255,36 @@ def get_embedding_model():
     except ImportError:
         return None
 
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    device_spec, _idx, gpu_name, reason = select_torch_cuda_device(torch)
+    if device_spec is not None:
+        device = device_spec
+        hip_version = getattr(getattr(torch, "version", None), "hip", None)
+        backend_info = f"ROCm {hip_version}" if hip_version else "CUDA"
+        device_label = f"{device_spec} ({gpu_name}, {backend_info})" if gpu_name else f"{device_spec} ({backend_info})"
+    else:
+        device = "cpu"
+        device_label = "cpu"
+        if reason and torch.cuda.is_available():
+            print(f"Warning: {reason}; falling back to CPU.", file=sys.stderr, flush=True)
+
     try:
-        _MODEL = SentenceTransformer(
-            EMBEDDING_MODEL_NAME,
-            device=device,
-            model_kwargs={"attn_implementation": "eager"},
-        )
+        try:
+            _MODEL = SentenceTransformer(
+                EMBEDDING_MODEL_NAME,
+                local_files_only=True,
+                device=device,
+                model_kwargs={"attn_implementation": "eager"},
+            )
+        except Exception:
+            _MODEL = SentenceTransformer(
+                EMBEDDING_MODEL_NAME,
+                device=device,
+                model_kwargs={"attn_implementation": "eager"},
+            )
+        print(f"[模型设备] {device_label}", flush=True)
         return _MODEL
     except Exception as e:
-        print(f"Warning: Failed to load SentenceTransformer: {e}", file=sys.stderr)
+        print(f"Warning: Failed to load SentenceTransformer: {e}", file=sys.stderr, flush=True)
         return None
 
 
@@ -663,10 +794,10 @@ def _run_pipeline(
         r.health_score = matches / max(r.total_lines, 1)
         r.execution_time_sec = time.time() - t0
 
-        print(f"  [{idx}/{len(vector_targets)}] {r.work_id} {r.header} | 行数: {r.total_lines} | L1漂移: {r.l1_drift_count} -> 真错位: {real_drifts} (假阳性消除: {fps}) | 语义均分: {avg_sim:.3f} | 错位窗口: {len(windows)} 个 ({r.execution_time_sec:.2f}s)")
+        print(f"  [{idx}/{len(vector_targets)}] {r.work_id} {r.header} | 行数: {r.total_lines} | L1漂移: {r.l1_drift_count} -> 真错位: {real_drifts} (假阳性消除: {fps}) | 语义均分: {avg_sim:.3f} | 错位窗口: {len(windows)} 个 ({r.execution_time_sec:.2f}s)", flush=True)
 
         for w in windows:
-            print(f"      * [错位区间] {w.description} (直连相似度: {w.avg_direct_sim:.2f} -> 偏移相似度: {w.avg_offset_sim:.2f})")
+            print(f"      * [错位区间] {w.description} (直连相似度: {w.avg_direct_sim:.2f} -> 偏移相似度: {w.avg_offset_sim:.2f})", flush=True)
             all_windows.append({
                 "work": r.work_id,
                 "header": r.header,

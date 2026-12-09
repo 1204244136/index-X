@@ -50,9 +50,9 @@ def probe_dependency(distribution: str, module_name: str, *, required: bool = Tr
 def probe_model(device: str = "cpu") -> dict:
     """Load the shared semantic model from local files and encode a small input."""
     if __package__:
-        from .check_semantic_alignment import EMBEDDING_MODEL_NAME
+        from .check_semantic_alignment import EMBEDDING_MODEL_NAME, select_torch_cuda_device
     else:
-        from check_semantic_alignment import EMBEDDING_MODEL_NAME
+        from check_semantic_alignment import EMBEDDING_MODEL_NAME, select_torch_cuda_device
 
     result = {
         "requested": True, "status": "error", "name": EMBEDDING_MODEL_NAME,
@@ -68,23 +68,30 @@ def probe_model(device: str = "cpu") -> dict:
             numpy = importlib.import_module("numpy")
             transformers = importlib.import_module("sentence_transformers")
             selected_device = "cpu"
+            transformer_device = "cpu"
+            device_index = None
+            skip_note = None
             torch = None
             if device in ("cuda", "auto"):
                 torch = importlib.import_module("torch")
-                available = torch.cuda.is_available()
-                if device == "cuda" and not available:
-                    raise RuntimeError("已要求 CUDA/ROCm GPU，但当前不可用；未回退 CPU")
-                if available:
+                device_spec, device_index, gpu_name, reason = select_torch_cuda_device(torch)
+                if device == "cuda" and device_spec is None:
+                    raise RuntimeError(f"已要求 CUDA/ROCm GPU，但当前不可用（{reason}）；未回退 CPU")
+                if device_spec is not None:
                     selected_device = "cuda"
+                    transformer_device = device_spec
                     result.update(
-                        gpu_name=torch.cuda.get_device_name(torch.cuda.current_device()),
+                        gpu_name=gpu_name,
                         hip_version=torch.version.hip, cuda_version=torch.version.cuda,
                     )
+                    skip_note = reason
+                elif device == "auto" and reason and torch.cuda.is_available():
+                    skip_note = reason
             result.update(device=selected_device, backend=(
                 "rocm" if result["hip_version"] else "cuda"
             ) if selected_device == "cuda" else "cpu")
             model = transformers.SentenceTransformer(
-                EMBEDDING_MODEL_NAME, local_files_only=True, device=selected_device,
+                EMBEDDING_MODEL_NAME, local_files_only=True, device=transformer_device,
                 model_kwargs={"attn_implementation": "eager"},
             )
             result["model_device"] = str(model.device)
@@ -97,7 +104,10 @@ def probe_model(device: str = "cpu") -> dict:
                     raise RuntimeError("编码结果未驻留 GPU，不能确认 GPU 前向计算通过")
                 result["embedding_device"] = str(tensor.device)
                 # Synchronize before copying to CPU so asynchronous kernel errors fail.
-                torch.cuda.synchronize()
+                if device_index is not None and transformer_device != "cuda":
+                    torch.cuda.synchronize(device_index)
+                else:
+                    torch.cuda.synchronize()
                 embeddings = numpy.asarray(tensor.detach().cpu().numpy())
             else:
                 embeddings = numpy.asarray(model.encode(
@@ -107,10 +117,15 @@ def probe_model(device: str = "cpu") -> dict:
             if (embeddings.ndim != 2 or embeddings.shape[0] != 2
                     or embeddings.shape[1] == 0 or not numpy.isfinite(embeddings).all()):
                 raise ValueError("模型未生成两条有效的有限数值向量")
+        message = (
+            f"已使用本地模型完成 {result['backend'].upper()} GPU 编码验证。"
+            if selected_device == "cuda" else "已使用本地模型完成 CPU 编码验证。"
+        )
+        if skip_note:
+            message += f"（{skip_note}）"
         result.update(
             status="ok", encoded_on_gpu=selected_device == "cuda",
-            message=(f"已使用本地模型完成 {result['backend'].upper()} GPU 编码验证。"
-                     if selected_device == "cuda" else "已使用本地模型完成 CPU 编码验证。"),
+            message=message,
         )
     except Exception as exc:
         result["message"] = (

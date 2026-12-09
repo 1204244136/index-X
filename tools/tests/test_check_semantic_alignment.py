@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -478,6 +479,83 @@ class SemanticCliEnvironmentTests(unittest.TestCase):
         self.assertEqual(details[2]["status"], "DRIFT_OFFSET_-1")
         self.assertEqual(details[3]["status"], "DRIFT_OFFSET_-1")
         self.assertEqual(len(windows), 1)
+
+
+class GpuDeviceSelectionTests(unittest.TestCase):
+    def test_rocm_target_chain_handles_feature_flags_and_tiers(self):
+        self.assertEqual(semantic.rocm_target_chain("gfx1201:sramecc+:xnack-"), {"gfx1201", "gfx12-0", "gfx12"})
+        self.assertEqual(semantic.rocm_target_chain("gfx1036"), {"gfx1036", "gfx10-3", "gfx10"})
+        self.assertEqual(semantic.rocm_target_chain("gfx1151"), {"gfx1151", "gfx11-5", "gfx11"})
+        self.assertEqual(semantic.rocm_target_chain("gfx942"), {"gfx942", "gfx9-4", "gfx9"})
+
+    def test_installed_rocm_device_tags_reads_distribution_metadata(self):
+        fake_dists = [
+            SimpleNamespace(metadata={"Name": "amd_torch_device_gfx12_0"}),
+            SimpleNamespace(metadata={"Name": "amd-torch-device-gfx1201"}),
+            SimpleNamespace(metadata={"Name": "rocm-sdk-device-gfx1201"}),
+            SimpleNamespace(metadata={"Name": "sentence-transformers"}),
+        ]
+        with patch.object(semantic.metadata, "distributions", return_value=fake_dists):
+            torch_tags, sdk_tags = semantic.installed_rocm_device_tags()
+        self.assertEqual(torch_tags, {"gfx12-0", "gfx1201"})
+        self.assertEqual(sdk_tags, {"gfx1201"})
+
+    def test_dual_supported_gpus_prefer_higher_compute_unit_count(self):
+        props_map = {
+            0: SimpleNamespace(gcnArchName="gfx1036", multi_processor_count=1, total_memory=24 * 1024 ** 3),
+            1: SimpleNamespace(gcnArchName="gfx1201", multi_processor_count=32, total_memory=16 * 1024 ** 3),
+        }
+        names_map = {0: "AMD Radeon(TM) Graphics", 1: "AMD Radeon RX 9070 XT"}
+        fake_torch = SimpleNamespace(
+            version=SimpleNamespace(hip="7.14.0"),
+            cuda=SimpleNamespace(
+                is_available=lambda: True,
+                device_count=lambda: 2,
+                get_device_name=names_map.__getitem__,
+                get_device_properties=props_map.__getitem__,
+            ),
+        )
+        with patch.object(semantic, "installed_rocm_device_tags", return_value=({"gfx10-3", "gfx1201"}, {"gfx1036", "gfx1201"})):
+            spec, idx, name, note = semantic.select_torch_cuda_device(fake_torch)
+        self.assertEqual((spec, idx, name, note), ("cuda:1", 1, "AMD Radeon RX 9070 XT", None))
+
+    def test_get_embedding_model_falls_back_to_cpu_and_supports_offline_then_online_load(self):
+        fake_torch = SimpleNamespace(
+            version=SimpleNamespace(hip="7.14.0"),
+            cuda=SimpleNamespace(
+                is_available=lambda: True,
+                device_count=lambda: 1,
+                get_device_name=lambda _i: "AMD Radeon(TM) Graphics",
+                get_device_properties=lambda _i: SimpleNamespace(gcnArchName="gfx1036", multi_processor_count=1, total_memory=8 * 1024 ** 3),
+            ),
+        )
+        calls = []
+
+        def fake_loader(*args, **kwargs):
+            calls.append((args, kwargs))
+            if kwargs.get("local_files_only"):
+                raise OSError("not cached locally")
+            return "MODEL_OBJ"
+
+        fake_st = SimpleNamespace(SentenceTransformer=fake_loader)
+        output, errors = io.StringIO(), io.StringIO()
+        old_model = semantic._MODEL
+        semantic._MODEL = None
+        try:
+            with patch.dict(sys.modules, {"torch": fake_torch, "sentence_transformers": fake_st}), \
+                    patch.object(semantic, "installed_rocm_device_tags", return_value=({"gfx1201"}, {"gfx1201"})), \
+                    contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+                model = semantic.get_embedding_model()
+        finally:
+            semantic._MODEL = old_model
+
+        self.assertEqual(model, "MODEL_OBJ")
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(calls[0][1]["local_files_only"])
+        self.assertEqual(calls[0][1]["device"], "cpu")
+        self.assertNotIn("local_files_only", calls[1][1])
+        self.assertIn("falling back to CPU", errors.getvalue())
+        self.assertIn("[模型设备] cpu", output.getvalue())
 
 
 if __name__ == "__main__":

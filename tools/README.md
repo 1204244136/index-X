@@ -82,7 +82,7 @@ AMD GPU 按 [TheRock 发布文档](https://github.com/ROCm/TheRock/blob/main/REL
 ./.venv-vector/Scripts/python.exe tools/check_environment.py --profile vector --model --device cuda --json
 ```
 
-`cuda` 是 PyTorch 对 ROCm GPU 也使用的设备入口；报告以 `backend=rocm`、HIP 版本和显卡名识别 AMD。文本模型使用 eager attention，所需 ROCm DLL 由安装包初始化；本项目环境可直接启动，无需借用外部仓库。该流程不安装文本编码用不到的 torchvision／torchaudio。
+`cuda` 是 PyTorch 对 ROCm GPU 也使用的设备入口；报告以 `backend=rocm`、HIP 版本和显卡名识别 AMD。文本模型使用 eager attention，所需 ROCm DLL 由安装包初始化；本项目环境可直接启动，无需借用外部仓库。遇到系统同时存在核显与独显（多 GPU）且本地仅安装了特定目标架构的 `amd-torch-device-*` / `rocm-sdk-device-*` 包时，`check_environment.py` 与 `check_semantic_alignment.py` 会按 `gcnArchName` 自动过滤缺少本地设备包的显卡并按计算单元（SM）数量优先选择受支持的 GPU，避免错误分发到无本地内核包的核显引发访问冲突；`--device cuda` 下全部可见 GPU 均不匹配时直接报错且不回退 CPU，`--device auto` 与 L2 检查在无兼容 GPU 时回退 CPU。该流程不安装文本编码用不到的 torchvision／torchaudio。
 
 `check_environment.py` 检查当前解释器，不安装包、不切换环境、不读取书籍。`--profile core` 只报告 Python 与外部命令可见性；`maintenance` 实际导入 Pillow／openpyxl；`vector` 实际导入 NumPy／PyTorch／SentenceTransformers，并报告依赖版本。`--model` 仅与 `vector` 合用，额外加载本地模型并编码样例；不带该参数时明确列为未核验。`--device cpu` 是模型核验默认值；`--device cuda` 强制 GPU，验证模型及编码结果均驻留 GPU，并同步检查异步执行错误；`--device auto` 在 GPU 可用时选择 GPU，否则使用 CPU。显式 `--device` 须与 `--model --profile vector` 合用。`--json` 将完整报告写到 stdout，失败诊断写 stderr；成功为 0，所选依赖、设备或模型不可用为 2，强制 GPU 检查不回退 CPU。报告保留请求／实际设备、后端、HIP／CUDA 版本与显卡名。外部命令的 PATH 可见性与 ImageHash 可选增强只作信息，不影响退出码。
 
