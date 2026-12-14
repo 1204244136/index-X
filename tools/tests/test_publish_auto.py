@@ -531,6 +531,67 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(self.run_tool("--side", "chinese", "--no-upload"), 0)
         self.assertEqual(self.run_tool("--side", "chinese", "--no-upload"), 0)
 
+    def _edit_both_directions(self) -> tuple[Path, Path]:
+        """BOOK_CN 走流程 B（缓存改动），BOOK_CN2 走流程 C（归档改动）。"""
+        cache_target = self.fx.cache / "chinese-text" / BOOK_CN / "OEBPS/Text/S1_01-01_Chapter.xhtml"
+        epub_target = self.fx.epub / BOOK_CN2 / "OEBPS/Text/S1_02-01_Chapter.xhtml"
+        cache_target.write_text(Fixture.xhtml("<p>缓存改动</p>"), encoding="utf-8")
+        epub_target.write_text(Fixture.xhtml("<p>归档改动</p>"), encoding="utf-8")
+        self.fx.onedrive_cn.mkdir()
+        self.fx.onedrive_jp.mkdir()
+        return cache_target, epub_target
+
+    def test_prerelease_branch_blocks_upload_but_syncs_locally(self):
+        self._edit_both_directions()
+        state = self.fx.cache / "pull-state.tsv"
+        buffer = io.StringIO()
+        with patch("sync_core.current_git_branch", return_value="prerelease/S1_01"), \
+                contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(buffer):
+            code = publish_auto.main(self.fx.argv("--side", "chinese"))
+
+        output = buffer.getvalue()
+        self.assertEqual(code, 0, output)
+        self.assertIn("[上传阻断]", output)
+        self.assertIn("跳过 OneDrive 上传", output)
+        self.assertEqual(list(self.fx.onedrive_cn.iterdir()), [])
+        self.assertFalse(state.exists())
+        archived = self.fx.epub / BOOK_CN / "OEBPS/Text/S1_01-01_Chapter.xhtml"
+        cached = self.fx.cache / "chinese-text" / BOOK_CN2 / "OEBPS/Text/S1_02-01_Chapter.xhtml"
+        self.assertEqual(archived.read_text(encoding="utf-8"), Fixture.xhtml("<p>缓存改动</p>"))
+        self.assertEqual(cached.read_text(encoding="utf-8"), Fixture.xhtml("<p>归档改动</p>"))
+        # 清单已推进：再次规划为空操作
+        with patch("sync_core.current_git_branch", return_value="prerelease/S1_01"):
+            plan = publish_auto.prepare_plan(publish_auto.parse_args(self.fx.argv("--side", "chinese")))
+        self.assertEqual(plan.status, "noop")
+
+    def test_normal_branch_still_uploads(self):
+        self._edit_both_directions()
+        with patch("sync_core.current_git_branch", return_value="master"):
+            self.assertEqual(self.run_tool("--side", "chinese"), 0)
+        self.assertEqual(
+            sorted(p.name for p in self.fx.onedrive_cn.iterdir()),
+            sorted([f"{BOOK_CN}.epub", f"{BOOK_CN2}.epub"]),
+        )
+
+    def test_low_level_publishers_block_upload_on_prerelease_branch(self):
+        import publish
+        import publish_epub
+        self._edit_both_directions()
+        cn_onedrive = ["--chinese-onedrive", str(self.fx.onedrive_cn)]
+        commands = (
+            (publish, self.fx.argv("--side", "chinese")),
+            (publish_epub, ["--cache", str(self.fx.cache), "--epub", str(self.fx.epub), *cn_onedrive]),
+        )
+        for module, argv in commands:
+            with self.subTest(tool=module.__name__):
+                buffer = io.StringIO()
+                with patch("sync_core.current_git_branch", return_value="prerelease/S1_01"), \
+                        contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(buffer):
+                    code = module.main(argv)
+                self.assertEqual(code, 0, buffer.getvalue())
+                self.assertIn("[上传阻断]", buffer.getvalue())
+                self.assertEqual(list(self.fx.onedrive_cn.iterdir()), [])
+
 
 class PublicationPlanTests(ToolTestCase):
     def prepare(self, *extra: str, powershell: str | None = "pwsh"):

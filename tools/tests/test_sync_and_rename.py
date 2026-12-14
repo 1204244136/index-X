@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import contextlib
+import io
+import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -16,14 +20,61 @@ from publish import publish_book  # noqa: E402
 from publish_epub import publish_book_reverse  # noqa: E402
 from sync_core import (  # noqa: E402
     UNIX_TO_DOTNET_TICKS_OFFSET,
+    current_git_branch,
     detect_changes,
+    enforce_upload_block,
     find_conflicts,
     missing_baseline_sides,
     read_pull_state,
     remove_pull_state_record,
     sync_file_changes,
+    upload_block_reason,
     upload_book,
 )
+
+
+class UploadBlockTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        # 防止临时目录向上命中外层 Git 工作区
+        env = patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": str(self.root.parent)})
+        env.start()
+        self.addCleanup(env.stop)
+        self.addCleanup(self._tmp.cleanup)
+
+    def git(self, *args: str) -> None:
+        subprocess.run(["git", "-C", str(self.root), *args], check=True, capture_output=True)
+
+    def test_non_git_directory_is_not_blocked(self):
+        self.assertIsNone(current_git_branch(self.root))
+        self.assertIsNone(upload_block_reason(self.root))
+        self.assertFalse(enforce_upload_block(self.root, False))
+
+    def test_prerelease_branch_blocks_and_other_branches_do_not(self):
+        self.git("init", "-q")
+        epub = self.root / "EPUB"
+        epub.mkdir()
+        self.git("symbolic-ref", "HEAD", "refs/heads/prerelease/S9_99")
+        self.assertEqual(current_git_branch(epub), "prerelease/S9_99")
+        self.assertIn("prerelease/S9_99", upload_block_reason(epub) or "")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertTrue(enforce_upload_block(epub, False))
+        self.assertIn("[上传阻断]", output.getvalue())
+        # 已显式 --no-upload 时不重复提示
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertTrue(enforce_upload_block(epub, True))
+        self.assertEqual(output.getvalue(), "")
+        for branch in ("master", "feature/prerelease", "prerelease"):
+            with self.subTest(branch=branch):
+                self.git("symbolic-ref", "HEAD", f"refs/heads/{branch}")
+                self.assertIsNone(upload_block_reason(epub))
+
+    def test_missing_git_executable_is_not_blocked(self):
+        with patch("sync_core.subprocess.run", side_effect=FileNotFoundError("git")):
+            self.assertIsNone(current_git_branch(self.root))
 
 
 class SyncCoreTests(unittest.TestCase):

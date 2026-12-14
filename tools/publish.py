@@ -19,7 +19,7 @@ Usage:
     python tools/publish.py
     python tools/publish.py --side chinese --pattern "*S1_01*"
     python tools/publish.py --force          # treat all files as changed (full rebuild)
-    python tools/publish.py --no-upload      # skip OneDrive upload
+    python tools/publish.py --no-upload      # skip OneDrive upload (automatic on prerelease/* branches)
     python tools/publish.py --sync-only      # only sync changed files to EPUB/, no packaging/upload
     python tools/publish.py --only-books "chinese-text/【S1_01】..."  # restrict to these books
 """
@@ -57,6 +57,7 @@ from sync_core import (  # noqa: E402
     SIDE_LABELS,
     STATUS_LABELS,
     detect_changes,
+    enforce_upload_block,
     missing_baseline_sides,
     remove_pull_state_record,
     sync_file_changes,
@@ -255,7 +256,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--force", action="store_true", help="treat all files as changed"
     )
     parser.add_argument(
-        "--no-upload", action="store_true", help="skip OneDrive upload"
+        "--no-upload", action="store_true", help="skip OneDrive upload (automatic on prerelease/* branches)"
     )
     parser.add_argument(
         "--sync-only",
@@ -332,6 +333,8 @@ def _publish(args: argparse.Namespace, *, prefetched: dict | None = None) -> int
         "chinese-text": args.chinese_onedrive.resolve() if args.chinese_onedrive else None,
         "japanese-text": args.japanese_onedrive.resolve() if args.japanese_onedrive else None,
     }
+    if not args.sync_only:
+        args.no_upload = enforce_upload_block(epub_root, args.no_upload)
 
     # Load manifest (baseline for change detection)
     baseline = load_manifest(cache)

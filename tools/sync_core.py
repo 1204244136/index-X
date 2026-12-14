@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import shutil
+import subprocess
 import tempfile
 import zipfile
 from pathlib import Path
@@ -22,6 +23,9 @@ ONEDRIVE_DEFAULTS = {
     "chinese-text": Path.home() / "OneDrive" / "某系列" / "X系列" / "EPUB",
     "japanese-text": Path.home() / "OneDrive" / "某系列" / "日文原文",
 }
+
+# 预发布分支上的成品只留在本地：流程 B/C 自动跳过 OneDrive 上传（等价 --no-upload）。
+PRERELEASE_BRANCH_PREFIX = "prerelease/"
 
 SIDE_DIRECTORIES = ("chinese-text", "japanese-text")
 SIDE_LABELS = {"chinese-text": "中文", "japanese-text": "日文"}
@@ -58,6 +62,53 @@ def _update_pull_state_record(
         side, book = key.split("/", 1)
         lines.append(f"{side}\t{book}\t{ticks}\t{length}\n")
     atomic_write_bytes(state_path, "".join(lines).encode("utf-8"))
+
+
+def current_git_branch(path: Path) -> str | None:
+    """返回 path 所在 Git 工作区的当前分支名。
+
+    非 Git 目录、游离 HEAD 或 git 不可用时返回 None。
+    """
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(path), "symbolic-ref", "--short", "-q", "HEAD"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    return result.stdout.strip() or None
+
+
+def upload_block_reason(epub_root: Path) -> str | None:
+    """EPUB/ 所在工作区处于预发布分支时返回阻断上传的原因，否则返回 None。
+
+    按 EPUB/ 目录而非工具目录判定，使指向仓库外暂存目录的调用不受影响。
+    """
+    branch = current_git_branch(epub_root)
+    if branch and branch.startswith(PRERELEASE_BRANCH_PREFIX):
+        return f"当前分支 {branch} 是预发布分支（{PRERELEASE_BRANCH_PREFIX}*）"
+    return None
+
+
+def enforce_upload_block(epub_root: Path, no_upload: bool) -> bool:
+    """预发布分支上强制跳过 OneDrive 上传；返回生效的 no_upload。
+
+    已显式 --no-upload 时不重复提示。
+    """
+    if no_upload:
+        return True
+    reason = upload_block_reason(epub_root)
+    if reason is None:
+        return False
+    print(f"[上传阻断] {reason}：本次不上传 OneDrive，只更新本地缓存与清单。")
+    return True
 
 
 def upload_book(packed_epub: Path, destination: Path, cache_root: Path, book_key: str) -> None:

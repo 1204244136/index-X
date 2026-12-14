@@ -231,6 +231,8 @@ B 不是 agent 的常规编辑入口，只用于同步器／导入流程已生�
 
 两者支持 `--cache`、`--epub`、`--pattern`、`--only-books`、`--no-upload`、`--force` 和外部目标路径；B 有 `--side`、`--sync-only`，C 有 `--overwrite-cache`。删除随增量镜像传播；`--no-upload` 只省外部上传，不应被描述为完成分发。`--sync-only` 不打包上传，不创建新的已上传事实。B/C 在处理完选书后按成功书目一次合并新旧文件哈希，再保存清单。
 
+**预发布分支上传阻断**：`--epub` 所在 Git 工作区的当前分支名以 `prerelease/` 开头时，`publish_auto.py`、`publish.py`、`publish_epub.py` 自动按 `--no-upload` 执行，并输出 `[上传阻断]` 提示：不打包上传 OneDrive，B 的整本删除也不删外部 `.epub`，`pull-state.tsv` 不推进；本地缓存、归档与清单照常同步。统一入口在计划中标注「跳过 OneDrive 上传」，并给 B/C 子命令追加 `--no-upload`。阻断不提供命令行开关绕过，正式发布须在合并回非预发布分支后执行；`--epub` 不在 Git 工作区内、HEAD 游离或 git 不可用时不触发阻断。流程 A（拉取）不受影响。判定与提示由 `sync_core.upload_block_reason()`／`enforce_upload_block()` 统一提供，测试见 `test_sync_and_rename.py`、`test_publish_auto.py`。
+
 C 的 `--overwrite-cache` 以归档为准，全量重建本次受影响的缓存书，清除其独有增删改；普通 C 仍按变化文件增量镜像。冲突书未显式覆盖时计入失败，其他正常书可完成，但整批返回 1；只为成功书推进清单。B 按书识别“目录已不存在且检测结果全部为删除”的整本删除，与普通修改同批处理；现存书仍执行完整预检。整书删除只在中文侧清理归档；先验证外部目标，再将归档、外部包与 pull-state 纳入同一回滚事务，删除或状态更新失败时恢复这些目标。
 
 `--force` 不表示跳过成品结构门禁；限定书籍时只重做所选书，保留其它书的已发布清单记录。清单中某处理侧全无基线记录时，发布停止并给出重建提示（其中 `publish.py --sync-only --only-books` 仅同步选定书时允许尚未建立整侧基线，避免首次单侧引入选书被误拦）；仅确认缓存即已发布状态后用 `python tools/manifest.py --update-books chinese-text/某书目录` 重建，不用清单更新掩盖未发布变化。

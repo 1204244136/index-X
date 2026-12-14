@@ -20,6 +20,7 @@ Usage:
     python tools/publish_epub.py --pattern "*S1_01*"
     python tools/publish_epub.py --force            # treat all EPUB files as changed (full mirror)
     python tools/publish_epub.py --no-upload        # only overwrite cache + update manifest
+                                                    # (automatic on prerelease/* branches)
     python tools/publish_epub.py --overwrite-cache  # clobber un-published cache edits
     python tools/publish_epub.py --only-books "chinese-text/【S1_01】..."  # restrict books
 """
@@ -55,6 +56,7 @@ from sync_core import (  # noqa: E402
     SIDE_LABELS,
     STATUS_LABELS,
     detect_changes,
+    enforce_upload_block,
     find_conflicts,
     missing_baseline_sides,
     sync_file_changes,
@@ -151,7 +153,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="treat all EPUB/ files as changed and rebuild affected cache books fully",
     )
     parser.add_argument(
-        "--no-upload", action="store_true", help="skip the OneDrive upload"
+        "--no-upload", action="store_true", help="skip the OneDrive upload (automatic on prerelease/* branches)"
     )
     parser.add_argument(
         "--overwrite-cache",
@@ -218,6 +220,7 @@ def _publish(args: argparse.Namespace, *, prefetched: dict | None = None) -> int
         return 1
 
     onedrive_dir = args.chinese_onedrive.resolve() if args.chinese_onedrive else None
+    args.no_upload = enforce_upload_block(epub_root, args.no_upload)
 
     # Baseline = manifest.json, which records the last-published cache/EPUB state.
     baseline = load_manifest(cache)
@@ -405,7 +408,11 @@ def _publish(args: argparse.Namespace, *, prefetched: dict | None = None) -> int
         print("错误: 发布预检未通过，已停止打包、上传与缓存覆盖。", file=sys.stderr)
         return 1
 
-    print("\n== 发布（EPUB/ -> OneDrive + 缓存）==")
+    print(
+        "\n== 发布（EPUB/ -> 缓存，跳过 OneDrive 上传）=="
+        if args.no_upload
+        else "\n== 发布（EPUB/ -> OneDrive + 缓存）=="
+    )
     successful: set[str] = set()
     failed: list[tuple[str, str]] = [
         (book_key, "缓存存在未发布修改，已跳过") for book_key in sorted(conflicted)

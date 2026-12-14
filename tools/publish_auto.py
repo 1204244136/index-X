@@ -57,6 +57,7 @@ from sync_core import (  # noqa: E402
     onedrive_book_matches_cache,
     onedrive_book_matches_dir,
     read_pull_state,
+    upload_block_reason,
 )
 
 REPO_ROOT = TOOLS_DIR.parent
@@ -124,6 +125,8 @@ class _PlanBuilder:
         for step in steps:
             scope = ("全量重做（--force）" if forced else
                      "OneDrive 外部更新" if step.direction == "A" else "本地改动")
+            if step.direction in ("B", "C") and "--no-upload" in step.argv:
+                scope += "，跳过 OneDrive 上传"
             self.emit(f"  [{DIRECTION_LABELS[step.direction]}] {scope}")
         return self.finish("ready", steps)
 
@@ -161,7 +164,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="自动从工作区相对 HEAD 的 EPUB/ 改动识别要发布的书籍（与 --only-books 互斥）",
     )
     parser.add_argument("--dry-run", action="store_true", help="只预览，不执行任何写入")
-    parser.add_argument("--no-upload", action="store_true", help="跳过 OneDrive 上传")
+    parser.add_argument(
+        "--no-upload", action="store_true",
+        help="跳过 OneDrive 上传（prerelease/* 分支上自动启用）",
+    )
     parser.add_argument(
         "--force",
         action="store_true",
@@ -552,6 +558,11 @@ def prepare_plan(args: argparse.Namespace) -> PublicationPlan:
     if not epub_root.is_dir():
         builder.emit(f"错误: EPUB 目录不存在: {epub_root}", error=True)
         return builder.finish('blocked')
+
+    block = None if args.no_upload else upload_block_reason(epub_root)
+    if block:
+        builder.emit(f"[上传阻断] {block}：流程 B/C 自动追加 --no-upload，只更新本地缓存与清单。")
+        args.no_upload = True
 
     source_dirs: dict[str, Path | None] = {
         "chinese-text": args.chinese_onedrive,

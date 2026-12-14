@@ -25,7 +25,7 @@
    - 批量校对产出按 `.agents/skills/proofread-review/SKILL.md` 复核；术语收敛按 `.agents/skills/translation-term-unification/SKILL.md` 执行；通校／重译整批 `rewrite` 里的用词仍须人工对照 `docs/translation-name-rulings.md` 与 `docs/translation-name-selection-spec.md`。
    - **插图文本联动静默铁律**：仅当命中已映射插图正文行、带目录彩图卷的章节标题或彩图资源时，才同步更新 `docs/illustration-text-mapping.md` 对应正文行号／原句并在最终回复末尾显著提醒受影响的中文插图；**未命中清单时保持静默，最终回复不得以任何措辞提及插图检查的结论或理由（如“无需改图”“该文件不在映射表中”），通过与否只在验证摘要里一并简记。**
    - 检查 `git status`、变更文件数、`git diff --stat` 并抽查 diff。
-4. **写后同步**：立即以写前核定的作品范围再次运行 `python tools/publish_auto.py --only-books "<side/书目录,...>"`（独占工作区确认无无关未提交书目时可用 `python tools/publish_auto.py --from-git`），把本次修改发布到 OneDrive，并更新缓存、清单与拉取状态。
+4. **写后同步**：立即以写前核定的作品范围再次运行 `python tools/publish_auto.py --only-books "<side/书目录,...>"`（独占工作区确认无无关未提交书目时可用 `python tools/publish_auto.py --from-git`），把本次修改发布到 OneDrive，并更新缓存、清单与拉取状态。当前处于 `prerelease/*` 预发布分支时，同步工具会自动阻断 OneDrive 上传，只更新本地缓存与清单；提交「同步」字段如实写「未上传」（见 [工具合同](../../tools/README.md#底层-abc)）。
 5. **提交**：单本与跨本修改均按 [提交规范](../commit-spec.md) 在提交信息中描述修改。候选取舍登记 `docs/translation-name-rulings.md`；明显错误订正与规范执行不算裁定。只暂存本任务文件，完成对应环境的验证与同步后直接提交，不 push。新书入库或更新台版修订署名后，同步更新 [全系列作品对应与收录进度表](../work-correspondence.md) 与主页书目数据 [`site/catalog-data.js`](../../site/catalog-data.js)（总览计数变化时一并更新 `site/index.html`）。
 
 拉取、A/B/C 单方向发布、初始设置与全量重建的命令合同见 [工具合同](../../tools/README.md) 的 C1（同步与发布）。
