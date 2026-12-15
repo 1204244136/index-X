@@ -91,7 +91,8 @@
 - `docs/translation-name-rulings.md` 的裁定登记**不单独提交**：与触发该裁定的 `EPUB/` 成品改动**同批提交**，使「结论 ↔ 落地」在同一提交内可对照；只有新建本表或对全表整体整理（判据重订、结构重排）时才单独提交。
 - `docs/changelog.md` 已冻结并归档为 `docs/archive/legacy-changelog.md`；两者均禁止继续编辑。
 - 不要为了格式化而批量改写 EPUB；保持文件名、目录结构、编码和换行行为稳定。
-- 对换行符不敏感：`.gitattributes` 已统一声明文本文件出口为 LF（`text eol=lf`），由 Git 在入库与检出时管理，行尾差异不进版本控制 diff，也不影响阅读和中日行数对齐。项目内部及脚本对换行符（CRLF/LF）不敏感，不作无谓的换行符检查，脚本也不对换行符差异输出任何警告；日常修改文本时无需关心或刻意还原行尾格式，禁止为了「统一换行」而专门批量改写文件。
+- 文本入库、检出和编辑器保存默认用 LF（`.gitattributes`、`.editorconfig`）。脚本生成文本时显式使用 LF，修改已有文本时仅写入有实质变化的文件，避免用 Windows 默认换行重写未改内容。原样同步和二进制复制仍按字节执行。校对和行数对齐兼容 CRLF/LF，不为此检查、告警或批量改写文件。
+- 收尾时若本次写入的文件在 `git status` 显示未暂存修改但 `git diff` 为空，可能是索引仍记录旧文件大小。仅在该路径无并发写入、暂存、冲突或模式变化，且 `git hash-object --path=<路径> -- <路径>` 与索引对象一致时，把 `git --literal-pathspecs ls-files --stage -z -- <路径>` 的原始字节交给 `git update-index -z --index-info`，再用 `git status` 刷新并核实暂存内容未变。禁止为此覆盖工作文件或重新暂存整库。
 
 ## Agent 操作边界
 

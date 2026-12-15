@@ -1,18 +1,16 @@
 # index-X 仓库行尾（CRLF/LF）规范
 #
 # 设计要点：
-# 1. 全部文本统一 LF 存储与检出（索引 LF、检出 LF），跨机器/跨
-#    core.autocrlf 配置行为确定，消除 CRLF/LF 混排与假改动。
-#    - 入库（clean）一律 CRLF→LF；检出（smudge）一律 LF。
-#    - OneDrive 回流（CRLF 源）覆盖工作区后，git 状态依然干净：
-#      clean 转换后与索引 LF 一致，行尾差异不进入 diff。
+# 1. 文本入库与检出均使用 LF，未列出的文本也不跟随机器的 core.autocrlf。
+#    编辑器保存由 .editorconfig 约束。外部写入改变文件大小时，即使
+#    归一化后的内容相同，Git 的索引仍可能保留旧大小，导致 status 显示 M。
 # 2. 二进制文件与 EPUB 关键文件（mimetype）显式禁止任何转换，
 #    防止行尾处理损坏图片或 EPUB 打包必需的无尾随换行文件。
 # 3. 本仓库文本全部为 UTF-8（tools/pull.ps1 带 BOM），无 UTF-16，
 #    文本转换安全。
 
-# 默认：按内容启发式判定文本/二进制（含 NUL 字节的文件保持二进制）
-* text=auto
+# 默认只转换 Git 识别出的文本，显式 binary 的文件始终按原始字节处理。
+* text=auto eol=lf
 
 # ---------- 文本文件：统一 LF ----------
 # EPUB 档案内容（XHTML/XML/OPF/NCX/CSS/SVG）
@@ -26,6 +24,7 @@
 # 维护脚本
 *.py    text eol=lf
 *.ps1   text eol=lf
+*.js    text eol=lf
 *.jsx   text eol=lf
 *.sh    text eol=lf
 *.bat   text eol=lf
@@ -41,6 +40,7 @@
 *.csv   text eol=lf
 .gitignore text eol=lf
 .gitattributes text eol=lf
+.editorconfig text eol=lf
 
 # ---------- 二进制保护：禁止任何转换 ----------
 # EPUB mimetype 必须保持无尾随换行、逐字节原样

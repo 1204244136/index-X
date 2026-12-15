@@ -1,0 +1,9 @@
+root = true
+
+[*]
+end_of_line = lf
+
+# EPUB 的 mimetype 必须精确等于 application/epub+zip。
+[mimetype]
+end_of_line = unset
+insert_final_newline = false
