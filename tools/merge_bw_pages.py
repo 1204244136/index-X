@@ -20,10 +20,10 @@
 用法：
     python tools/merge_bw_pages.py 分页目录 --book S4_05 [--out 输出目录]
     python tools/merge_bw_pages.py 分页目录 --book S4_05 --dry-run   # 只预览
-    python tools/merge_bw_pages.py 分页目录 --book S4_05 --out .cache/epub-work/
+    python tools/merge_bw_pages.py 分页目录 --book S4_05 --out 显式章节输出 --apply --staging
 
-输出文件名 `<book>-<NN>.xhtml`，NN 为章节单元临时序号（引子/序章/各章/后记依次
-递增），最终内容序表头（S<系列>_<卷序>-<内容序>）需在对齐时按中文侧人工确认。
+带表头输入按已确认的内容序输出，S1_25 按目录顺序转换为稳定篇名。
+无表头输入的章节单元临时序号需在对齐时按中文侧人工确认。
 """
 from __future__ import annotations
 
@@ -41,6 +41,7 @@ if __package__:
 else:
     from cli_output import configure_output
 from check_alignment import check_file
+from bw_sp import SP_STEMS, check_sp_title, sp_units
 from edit_safety import add_edit_mode, require_edit_target
 
 # 处理 p-001.xhtml 及 S4_05-01_p-001.xhtml / 历史的 -p-001 形式，
@@ -228,6 +229,25 @@ def collect_pages(dir_path: Path) -> list[dict]:
         if pg is not None:
             out.append(pg)
     return out
+
+
+def unit_stem(book: str, sequence: int) -> str:
+    """分页的数字组号在输出时才转换为 SP 的稳定篇名。"""
+    if book.upper() == "S1_25":
+        if not 1 <= sequence <= len(SP_STEMS):
+            raise ValueError(f"未知的 SP 篇目序号：{sequence}")
+        return f"S1_25-{SP_STEMS[sequence - 1]}"
+    return f"{book}-{sequence:02d}"
+
+
+def book_units(book: str, pages: list[dict], nav_text: str | None,
+               notes: list[str]) -> list[dict]:
+    """包内合并和独立分页目录共用同一套分组、补标题规则。"""
+    if book.upper() == "S1_25":
+        return sp_units(pages, nav_text)
+    units = group_units(pages, notes)
+    attach_nav_titles(units, nav_text, notes)
+    return units
 
 
 def group_units(pages: list[dict], notes: list[str]) -> list[dict]:
@@ -585,6 +605,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[跳过] 目录中没有 p-NNN.xhtml 分页：{args.dir}", file=sys.stderr)
         return 1
     notes: list[str] = []
+    # SP 的全书扉页和附录沿用 p-NNN 文件名，不参加正文章节分组。
+    if args.book.upper() == "S1_25" or any(pg["book_id"] == "S1_25" for pg in pages):
+        pages = [pg for pg in pages if pg["name"] not in {
+            "p-001.xhtml", "p-034.xhtml", "p-035.xhtml", "p-036.xhtml",
+        }]
+        if not pages:
+            print("[错误] S1_25 只有包装页，缺少正文分页", file=sys.stderr)
+            return 1
     page_books = {pg["book_id"].upper() if pg["book_id"] else None for pg in pages}
     if len(page_books) > 1:
         print("[错误] 分页同时包含有表头与无表头文件，或包含多个作品号；拒绝猜测合并", file=sys.stderr)
@@ -607,8 +635,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[错误] --book {args.book} 与分页表头作品号 {detected_book} 不一致", file=sys.stderr)
             return 1
         output_book = detected_book
+    nav_text = None
+    for cand in sorted(args.dir.rglob("*.xhtml")):
+        if NAV_FILE_RE.match(cand.name):
+            nav_text = cand.read_text(encoding="utf-8", errors="replace")
+            break
     try:
-        units = group_units(pages, notes)
+        units = book_units(output_book, pages, nav_text, notes)
     except ValueError as exc:
         print(f"[错误] {exc}", file=sys.stderr)
         return 1
@@ -620,12 +653,6 @@ def main(argv: list[str] | None = None) -> int:
     if header_sequences and set(header_sequences) != set(range(1, max(header_sequences) + 1)):
         print("[错误] 输入表头内容序必须从 01 连续；拒绝写入缺页/缺号的章节集", file=sys.stderr)
         return 1
-    nav_text = None
-    for cand in sorted(args.dir.rglob("*.xhtml")):
-        if NAV_FILE_RE.match(cand.name):
-            nav_text = cand.read_text(encoding="utf-8", errors="replace")
-            break
-    attach_nav_titles(units, nav_text, notes)
     out_dir = args.out or (args.dir.parent / "merge-out")
     written = 0
     outputs = []
@@ -635,8 +662,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[错误] 单元 {idx} 无法合并；没有写入任何输出", file=sys.stderr)
             return 1
         sequence = unit["sequence"] if unit["sequence"] is not None else idx
-        name = f"{output_book}-{sequence:02d}.xhtml"
+        name = unit_stem(output_book, sequence) + ".xhtml"
         problems = check_file(lines)
+        if output_book.upper() == "S1_25":
+            problems.extend(check_sp_title(name, "\n".join(lines)))
         try:
             ET.fromstring("\n".join(lines))
         except ET.ParseError as exc:
@@ -647,7 +676,7 @@ def main(argv: list[str] | None = None) -> int:
         outputs.append((name, lines, unit["pages"][0]["bom"], unit["pages"][0]["crlf"]))
         body_paras = sum(1 for line in lines if re.match(r"^\s*<p\b", line))
         img_rows = sum(1 for line in lines if is_image_line(line))
-        display_title = unit["title"] or ("引子" if idx == 1 else "无标题单元")
+        display_title = unit["title"] or unit.get("nav_title") or ("引子" if idx == 1 else "无标题单元")
         print(f"[单元 {idx:02d}] {display_title}：页 {len(unit['pages'])}，"
               f"插图页 {unit['image_pages']}，正文段 {body_paras}，图片行 {img_rows} → {name}")
     if args.apply:

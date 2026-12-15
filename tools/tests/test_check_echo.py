@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
@@ -136,12 +137,13 @@ class LoadPairsTests(unittest.TestCase):
             self.assertEqual(rows, [])
             self.assertTrue(any("非同一形态" in n for n in notes))
 
+    @patch("check_echo.MANUAL_ALIGNMENT_HEADERS", frozenset({"S1_02-01"}))
     def test_skips_registered_pair_exceptions_and_packaging(self):
         cases = [
             ("S2_14", "02", "文本化图片"),
             ("S5_01_03", "06", "afterword-moved"),
             ("S5_01_02", "09", "section-order"),
-            ("S1_25", "Stiyl_Magnus", "人工对齐"),
+            ("S1_02", "01", "人工对齐"),
         ]
         for work, suffix, reason in cases:
             with self.subTest(work=work, suffix=suffix), tempfile.TemporaryDirectory() as tmp:

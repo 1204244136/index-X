@@ -10,9 +10,8 @@
   - h2 前后填充 <br/> 删除（小节标题折叠后两侧不留 <br/> 排版噪声）
   - <p><br/></p> 展平为 <br/>
 
-默认只建立 ``merge_bw_pages.py`` 读取分页所需的 L1-L5 契约；显式提供
-``--book-id`` 时还会建立分页 XHTML 与图片的作品号表头。合并后的最终语义
-文件名、中日配对与完整规范化仍由后续流程处理。
+处理 EPUB 时，指定或自动识别作品号后会为分页和图片建立表头、在包内合并
+章节并更新引用。S1_25 按原版目录生成五个具名篇目。中日配对由后续门禁核对。
 
 规则集来源（逐条按 JSON 中顺序应用，与原始「查找/替换」列表行为一致）：
     tools/bw_extract_preprocess.json   ← 默认规则文件（可编辑，以此为准）
@@ -59,6 +58,7 @@ from edit_safety import add_edit_mode, require_edit_target
 from urllib.parse import unquote, urlsplit
 
 import merge_bw_pages
+from bw_sp import SP_CHAPTER_FILES, check_sp_title, drop_unused_sp_resources
 from alignment_rules import JP_WRAPPER_RE
 from epub_structure import replace_reference_names
 from file_transaction import atomic_write_bytes, staged_outputs, validate_output_targets
@@ -440,13 +440,18 @@ def pairing_header_renames(
     if not BOOK_ID_RE.fullmatch(book_id):
         raise ValueError(f"无效作品号：{book_id}")
     book_id = book_id.upper()
+    # SP 的篇名在原版目录和图片扉页上，按正文 h1 推断会把五篇误合为一篇。
+    if book_id == "S1_25" and page_map is None:
+        page_map = load_header_map(book_id, None)
+        if page_map is None:
+            raise ValueError("S1_25 需要已审计的分页表头映射")
     renames: dict[str, str] = {}
     numeric = sorted(
         ((int(match.group(1)), name) for name in entries
          if (match := NUMERIC_PAGE_RE.match(name))),
         key=lambda item: item[0],
     )
-    if page_map is not None and numeric:
+    if page_map is not None and (numeric or book_id == "S1_25"):
         actual_pages = {name.rsplit("/", 1)[-1] for _, name in numeric}
         expected_pages = set(page_map)
         if actual_pages != expected_pages:
@@ -605,6 +610,7 @@ def merge_epub_pages(
         book_id: str,
         infos: list[zipfile.ZipInfo]) -> tuple[dict[str, bytes], list[zipfile.ZipInfo], list[str]]:
     """在 EPUB 内存条目中执行分页合并：把同一单元的分页合并为单一章节文件，并更新 OPF/NCX/nav。"""
+    book_id = book_id.upper()
     notes: list[str] = []
     # 收集全部待合并的分页
     page_candidates = []
@@ -616,7 +622,7 @@ def merge_epub_pages(
         if m and m.group("sequence") is not None:
             page_candidates.append((int(m.group("page")), name, data))
 
-    if not page_candidates:
+    if not page_candidates and book_id != "S1_25":
         return entries, infos, notes
 
     # 解析全部页面
@@ -630,20 +636,12 @@ def merge_epub_pages(
             pg["entry_path"] = name
             parsed_pages.append(pg)
 
-    if not parsed_pages:
-        return entries, infos, notes
-
-    units = merge_bw_pages.group_units(parsed_pages, notes)
-    if not units:
-        return entries, infos, notes
-
-    # 章名以整页图片承载的书：从原版导航（目录）精确补回 L4 的 h1 文本
     nav_name = next((n for n in entries
                      if merge_bw_pages.NAV_FILE_RE.match(posixpath.basename(n))), None)
-    merge_bw_pages.attach_nav_titles(
-        units,
-        entries[nav_name].decode("utf-8-sig", errors="replace") if nav_name else None,
-        notes)
+    nav_text = entries[nav_name].decode("utf-8-sig", errors="replace") if nav_name else None
+    units = merge_bw_pages.book_units(book_id, parsed_pages, nav_text, notes)
+    if not units:
+        return entries, infos, notes
 
     # 生成合并后的章节文件
     dir_prefix = posixpath.dirname(parsed_pages[0]["entry_path"])
@@ -653,9 +651,13 @@ def merge_epub_pages(
 
     for u in units:
         seq = u["sequence"]
-        merged_filename = f"{book_id}-{seq:02d}.xhtml"
+        merged_filename = merge_bw_pages.unit_stem(book_id, seq) + ".xhtml"
         merged_path = posixpath.join(dir_prefix, merged_filename) if dir_prefix else merged_filename
         merged_lines = merge_bw_pages.merge_unit(u, notes)
+        if book_id == "S1_25":
+            problems = check_sp_title(merged_filename, "\n".join(merged_lines or []))
+            if not merged_lines or problems:
+                raise ValueError(f"{merged_filename} 合并失败：{problems}")
         if merged_lines:
             content_bytes = ("\n".join(merged_lines) + "\n").encode("utf-8")
             merged_entries[merged_path] = content_bytes
@@ -706,7 +708,7 @@ def merge_epub_pages(
                 xhtml_subdir = posixpath.relpath(dir_prefix, posixpath.dirname(opf_name)) if dir_prefix else ""
                 for u in units:
                     seq = u["sequence"]
-                    unit_id = f"{book_id}-{seq:02d}"
+                    unit_id = merge_bw_pages.unit_stem(book_id, seq)
                     unit_filename = f"{unit_id}.xhtml"
                     unit_href = f"{xhtml_subdir}/{unit_filename}" if xhtml_subdir and xhtml_subdir != "." else unit_filename
                     added_items.append(
@@ -745,10 +747,13 @@ def merge_epub_pages(
         if name != opf_name and name.lower().endswith(REFERENCE_SUFFIXES):
             new_entries[name] = replace_reference_names(new_entries[name], page_to_merged)
 
+    if book_id == "S1_25" and opf_name:
+        drop_unused_sp_resources(new_entries, opf_name)
+
     # 更新 infos
     new_infos = []
     for info in infos:
-        if info.filename in page_paths_to_remove:
+        if info.filename not in new_entries:
             continue
         new_infos.append(info)
     for merged_path in merged_entries:
@@ -770,6 +775,7 @@ def process_epub(epub_path: Path, rules: list[dict], out_path: Path,
     ``force_image_only=True`` 时允许处理画集／纯图册源；默认在识别到该形态后
     整本跳过（``stats["image_only"]``），不分配表头、不重命名图片、不写产物。
     """
+    book_id = book_id.upper() if book_id else None
     with zipfile.ZipFile(epub_path) as zin:
         infos = zin.infolist()
         entries = {i.filename: zin.read(i.filename) for i in infos}
@@ -866,6 +872,23 @@ def _write_unpacked_entries(entries: dict[str, bytes], destination: Path) -> Non
             target.write_bytes(data)
 
 
+def _sp_merged_issues(dir_path: Path, files: list[Path]) -> list[tuple[str, str]]:
+    """SP 必须按篇配对，旧合卷即使满足 L1–L6 也不能当成可用工作源。"""
+    groups: dict[Path, set[str]] = {}
+    for path in files:
+        if path.name.upper().startswith("S1_25-") and not JP_WRAPPER_RE.match(path.name):
+            groups.setdefault(path.parent, set()).add(path.name)
+    if not groups and infer_book_id(dir_path.name) == "S1_25":
+        groups[dir_path] = set()
+    issues = []
+    for folder, names in groups.items():
+        for name in sorted(SP_CHAPTER_FILES - names):
+            issues.append((str(folder / name), "S1_25 缺少具名篇目"))
+        for name in sorted(names - SP_CHAPTER_FILES):
+            issues.append((str(folder / name), "S1_25 应按原版目录合并为五个具名篇目"))
+    return issues
+
+
 def process_dir(dir_path: Path, rules: list[dict], dry_run: bool,
                 *, merged: bool = False, force_image_only: bool = False) -> dict:
     """就地处理目录下全部 XHTML。返回统计 dict。
@@ -880,18 +903,26 @@ def process_dir(dir_path: Path, rules: list[dict], dry_run: bool,
                    if p.is_file() and p.suffix.lower() in XHTML_SUFFIXES)
     stats = {"total": 0, "changed": 0, "renamed": 0,
              "content": 0, "image_pages": 0, "issues": []}
+    if merged:
+        stats["issues"].extend(_sp_merged_issues(dir_path, files))
     pending: list[tuple[Path, bytes, bool, bytes]] = []
     for p in files:
         stats["total"] += 1
         data = p.read_bytes()
-        new_data, ch = transform_bytes(data, rules)
+        # SP 篇首的多幅图片已并入 L3，再套分页规则会将它们拆进标题槽位。
+        sp_chapter = merged and p.name in SP_CHAPTER_FILES
+        new_data, ch = (data, False) if sp_chapter else transform_bytes(data, rules)
         text = new_data.decode("utf-8-sig", errors="replace")
-        if is_content(text):
+        if sp_chapter or is_content(text):
             stats["content"] += 1
         elif is_full_page_image(text):
             stats["image_pages"] += 1
         pending.append((p, new_data, ch, data))
-        for it in verify_text(text, merged=merged):
+        issues = template_issues(text.splitlines(), merged=True) if sp_chapter else verify_text(
+            text, merged=merged)
+        if sp_chapter:
+            issues.extend(check_sp_title(p.name, text))
+        for it in issues:
             stats["issues"].append((p.name, it))
     if image_only_source(stats["content"], stats["image_pages"]) and not force_image_only:
         stats["image_only"] = {"xhtml": stats["total"],
@@ -921,12 +952,18 @@ def check_dir(dir_path: Path, rules: list[dict], *, merged: bool = False,
     files = sorted(p for p in dir_path.rglob("*")
                    if p.is_file() and p.suffix.lower() in XHTML_SUFFIXES)
     stats = {"total": 0, "content": 0, "image_pages": 0, "issues": []}
+    if merged:
+        stats["issues"].extend(_sp_merged_issues(dir_path, files))
     for p in files:
         stats["total"] += 1
-        text = apply_rules(
-            p.read_bytes().decode("utf-8-sig", errors="replace"), rules)
-        if is_content(text):
+        sp_chapter = merged and p.name in SP_CHAPTER_FILES
+        text = p.read_bytes().decode("utf-8-sig", errors="replace")
+        if not sp_chapter:
+            text = apply_rules(text, rules)
+        if sp_chapter or is_content(text):
             stats["content"] += 1
+            if sp_chapter:
+                stats["issues"].extend((p.name, msg) for msg in check_sp_title(p.name, text))
             for it in template_issues(text.splitlines(), merged=merged):
                 stats["issues"].append((p.name, it))
         elif is_full_page_image(text):
@@ -947,6 +984,7 @@ def check_epub(
     画集／纯图册源与其他入口一致：命中后只报跳过，不模拟表头重命名、
     分页合并与产物契约校验（那些检查对整页图片没有判定意义）。
     """
+    book_id = book_id.upper() if book_id else None
     with zipfile.ZipFile(epub_path) as zin:
         infos = zin.infolist()
         entries = {info.filename: zin.read(info.filename) for info in infos}
@@ -1168,7 +1206,7 @@ def report_stats(label: str, stats: dict, dry_run: bool, check: bool,
 
 
 def _epub_outputs(source: Path, args: argparse.Namespace) -> tuple[str | None, Path, Path | None]:
-    book_id = args.book_id or infer_book_id(source.stem)
+    book_id = args.book_id.upper() if args.book_id else infer_book_id(source.stem)
     stem = f"【{book_id}】{clean_book_title(source.stem, book_id)}" if book_id else source.stem + ".preprocessed"
     if args.out is not None and args.out.suffix.lower() == ".epub":
         packed = args.out
@@ -1203,7 +1241,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, default=None,
                     help="epub 模式显式输出目录或 .epub 路径（写入时必填）")
     ap.add_argument("--unpacked", action="store_true",
-                    help="同时在输出目录解包展开为书籍文件夹，便于直接对接下游 merge_bw_pages")
+                    help="同时展开输出包；已识别作品号时为合并后的章节目录")
     ap.add_argument("--unpacked-dir", type=Path, default=None,
                     help="解包展开书籍文件夹的目标目录（默认与 --out 相同）")
     add_edit_mode(ap)
@@ -1310,8 +1348,13 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"[{p.name}] 自动识别作品号：{cur_book_id}")
                 cur_page_map = load_header_map(cur_book_id, args.header_map)
             if args.check:
-                stats = check_epub(p, rules, cur_book_id, cur_page_map,
-                                   force_image_only=args.force_image_only)
+                try:
+                    stats = check_epub(p, rules, cur_book_id, cur_page_map,
+                                       force_image_only=args.force_image_only)
+                except (ValueError, OSError) as exc:
+                    print(f"[阻断] {p}：{exc}", file=sys.stderr)
+                    has_issues = True
+                    continue
                 report_stats(f"epub {p}", stats, False, True)
             else:
                 try:

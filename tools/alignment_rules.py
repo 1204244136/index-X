@@ -14,7 +14,7 @@ from epub_ids import NUMBERED_BOOK, S6_DATE, header_of
 # 一页式文件里的版式锚点，不是章节标题）。因此按「非同一形态」跳过配对，
 # 中文侧仍照常做单侧模板检查。
 NON_PAIR_WORK_IDS = frozenset({"S5_02_03"})
-MANUAL_ALIGNMENT_HEADERS = frozenset({"S1_25-STIYL_MAGNUS"})
+MANUAL_ALIGNMENT_HEADERS: frozenset[str] = frozenset()
 
 # 译文归属：该作品的**部分中文译文**落在另一本书里，术语落地核对
 # （`check_translation_table.py`）必须在归属书里一并检索，否则日文锚点在这本、
@@ -144,9 +144,11 @@ PAIR_RULES: dict[str, str] = {
 
 
 JP_H1_BY_HEADER = {
-    "S1_25-UIHARU_KAZARI": "初春飾利",
-    "S1_25-KAMIJOU_TOUMA": "上条当麻",
+    "S1_25-STIYL_MAGNUS": "ステイル＝マグヌス",
     "S1_25-MARK_SPACE": "マーク＝スペース",
+    "S1_25-KAMIJOU_TOUMA": "上条当麻",
+    "S1_25-UIHARU_KAZARI": "初春飾利",
+    "S1_25-AFTERWORDS": "あとがき",
 }
 
 def pairing_header_of(name: str) -> str | None:

@@ -183,7 +183,7 @@ python tools/check_alignment.py --jp-root .cache/epub-work/japanese-text --requi
 | C4 门禁与体检 | 只读阻断与诊断；不修内容 | 16 | strict 非零即阻断 |
 | C5 内容质量 | 字符级与语义级的内容改动；不决定译名取舍（走 skill） | 5 | 字符级规范化 0 命中 |
 | C6 检索与统计 | 只读检索与字数／页数换算；不作语义裁定 | 4 | 无（只读诊断） |
-| C0 共享内核 | 无 CLI 的共享规则与原子写入能力；不另建工作流入口 | 21 | 由调用方承担 |
+| C0 共享内核 | 无 CLI 的共享规则与原子写入能力；不另建工作流入口 | 22 | 由调用方承担 |
 
 ## C1 同步与发布
 
@@ -355,11 +355,13 @@ python tools/bw_preprocess.py 显式章节目录 --merged --check
 
 批量写入先核对全部待产出的包名与目录，重名、目录相互包含或覆盖输入材料时，首本写入前即终止。默认跳过的画集不占用输出名。
 
-默认分页契约要求 L3 的 `main` 容器，供合并器定位正文；`--merged` 只适用于目录，按合并后契约验证，不能用分页契约检查已合并章节。`--check` 在内存模拟转换、重命名和资源更新；正常产出使用同一门禁，不只验证标题槽位。
+分页契约要求 L3 的 `main` 容器，供合并器定位正文。处理原始 EPUB 时，显式指定或自动识别作品号后会在包内合并分页并更新资源和目录引用，`--unpacked` 展开的是合并后的工作源，不要再合并一次。`--merged` 只适用于目录，按合并后契约验证。`--check` 在内存模拟转换、重命名和资源更新，正常产出使用同一门禁。
 
 `--book-id` 只用于已确认作品号和内容顺序的包。显式逐页映射保存在 `bw_page_header_overrides.json` 或 `--header-map` 指定文件中，正整数为内容序、null 为包装页；缺页、额外页或非法序号均阻断。图片前缀与全部引用同步更新。无标题尾声／附录边界必须按 [EPUB 命名规范](../docs/epub-naming-spec.md) 与 [EPUB 结构规范](../docs/epub-structure-spec.md) 的附录边界确认，不能以 h1 或页码猜测。
 
 整本纯图册没有文本输入时跳过，不输出产物；`--force-image-only` 是显式强制开关。`S6_24.12.10` 画集本身不归档，其中 SS 的独立转录 EPUB 已恢复常规配对，不能把画集例外套给 SS。
+
+**S1_25 按篇配对**。用 `python tools/bw_preprocess.py 原始.epub --book-id S1_25 --out 暂存输出 --unpacked --apply --staging` 生成工作源。按原版目录核实五个分页组，输出与中文同名的 `S1_25-Stiyl_Magnus.xhtml`、`S1_25-Mark_Space.xhtml`、`S1_25-Kamijou_Touma.xhtml`、`S1_25-Uiharu_Kazari.xhtml` 和 `S1_25-Afterwords.xhtml`。全书扉页和书末附录保留原名。史提尔篇按六段正文起页恢复小节，上条篇按两侧文字合并两组断段，后记按分节与署名整理留白。仅在确认没有有效引用时移除校样样式与出版社标志。已合并的五篇按实际文件校验，不再套用分页替换规则。`--merged --check` 会拒绝缺篇和残留的数字合卷。用 `check_alignment.py --book S1_25 --require-jp --strict` 核对五篇，以中文文件名及行号直接查询日文原句。
 
 ### 分页合并
 
@@ -914,6 +916,7 @@ python tools/tests/run_tests.py
 
 | 工具 | 入口命令 | 读写范围 | 门禁与失败边界 | 测试 |
 | --- | --- | --- | --- | --- |
+| `bw_sp.py` | 无 CLI，由 BW 预处理与分页合并共用 | 内存校验 S1_25 分篇、段落和资源引用 | 原版分页、目录、页型、断段或后记边界不符即阻断【无】 | `test_bw_sp_preprocess.py`、`test_bw_sp_merge.py`、`test_sp_pairing.py` |
 | `alignment_rules.py` | 无 CLI（共享模块） | 由调用方决定；只提供规则数据 | 【无】 | `test_alignment.py`、`test_check_epub_health.py`、`test_check_translation_table.py`、`test_epub_ids.py` |
 | `change_tier.py` | 无 CLI（共享模块） | 只读 Git 状态与 diff；输出风险分档（`G0`–`G3`）与引导清单 | 【无】 | `test_change_tier.py` |
 | `cli_output.py` | 无 CLI（共享模块） | 仅由 CLI 入口初始化 stdout／stderr 的 UTF-8 编码；兼容内存捕获流 | 【无】 | `test_cli_output.py` |
@@ -944,6 +947,7 @@ python tools/tests/run_tests.py
 | `docx_source.py` | 交稿 docx 段落流与行内记号（注音、译注、可信标签）的单一实现 | 章节装配、模板渲染、写盘与他人裁定 |
 | `import_plan.py` | 导入计划的结构校验与逐条改动装配 | 裁定改动对错、写盘、发布方向 |
 | `image_signature.py` | 图片 dHash 指纹与尺寸（Pillow 可选） | 判定图片语义角色、写盘 |
+| `bw_sp.py` | SP 排版、目录锚点、具名篇目和已确认断段的核验与转换 | 推测其他版本的分篇、修改原始 BW 包或缓存 |
 | `alignment_rules.py` | 有依据的配对、模板与语义归属例外 | 为消除错误扩大豁免 |
 | `change_tier.py` | 基于 Git 状态与 unified diff 输出只升不降的改动风险分档（`G0`–`G3`）及附加核对指引 | 修改文件、替代人工 `G1` 软升级自检或决定译法取舍 |
 | `line_similarity.py` | `diff_paired_lines.py` 与 `check_semantic_alignment.py` 共用的单行特征和 L1 评分 | 行序对齐与漂移报告归 `diff_paired_lines.py`，L2 模型与严格检查归 `check_semantic_alignment.py` |

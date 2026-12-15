@@ -50,7 +50,11 @@ python tools/bw_preprocess.py 原始.epub --book-id S4_05 --header-map 映射.js
 python tools/bw_preprocess.py 显式分页目录 --dry-run
 ```
 
-默认预览，`--apply` 才写入；`.epub` 写入必须显式 `--out --staging`。默认是**分页契约**：L3 必须含 `<div class="main">`（合并器靠它定位正文）。`--check` 在内存模拟转换、重命名与资源更新，正常产出走同一门禁。图片前缀与全部引用同步更新。
+默认预览，`--apply` 才写入；`.epub` 写入必须显式 `--out --staging`。分页契约要求 L3 含 `<div class="main">`（合并器靠它定位正文）。`--check` 在内存模拟转换、重命名与资源更新，正常产出走同一门禁。图片前缀与全部引用同步更新。
+
+处理原始 EPUB 时，指定或自动识别作品号后已在包内执行第 3 步。用 `--unpacked` 展开后直接按合并后契约校验。仅有独立分页目录时才另跑第 3 步命令。
+
+`S1_25` 依原版目录和逐页映射生成四篇正文与后记，以与中文相同的稳定篇名配对。若五个锚点、页型、上条篇断段或后记边界不符，回查原始分页，不得退回单一合卷或人工豁免。导入前后均须确认 `check_alignment.py --book S1_25 --strict --require-jp` 覆盖五篇，暂存核验时显式指定 `--jp-root`。
 
 ### 3. 分页合并
 
