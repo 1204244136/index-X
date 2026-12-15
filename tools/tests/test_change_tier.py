@@ -71,6 +71,32 @@ class ChangeTierUnitTests(unittest.TestCase):
         self.assertIn("S1_01", res.soft_escalation_hint)
         self.assertEqual(res.extra_checks, ())
 
+    def test_plural_person_change_needs_review_even_in_a_single_line(self):
+        rel = f"EPUB/{BOOK_1}/OEBPS/Text/S1_01-01_Prologue.xhtml"
+        for before, after, tier in [
+            ("我们", "<b>少女</b>们", "G2"),
+            ("咱们", "同学们", "G2"),
+            ("我们", "咱们", "G1"),
+            ("我们", "这边", "G1"),
+            ("我们", "我<ruby>们<rt>少女们</rt></ruby>", "G2"),
+        ]:
+            with self.subTest(after=after):
+                template = "<p>「他们走了，{}依旧在这个地方等着大家。」</p>"
+                diff = make_diff(rel, 12, [template.format(before)], 12, [template.format(after)])
+                res = classify_changes([(" M", rel)], diff)
+                self.assertEqual(res.tier, tier)
+                self.assertEqual(any("第一人称复数" in item for item in res.reasons),
+                                 after in ("<b>少女</b>们", "同学们"))
+
+    def test_plural_review_keeps_location_when_another_change_requires_g3(self):
+        rel = f"EPUB/{BOOK_1}/OEBPS/Text/S1_01-01_Prologue.xhtml"
+        diff = make_diff(rel, 12, ["<p>我们和你们都去。</p>"], 12, ["<p>少女们和你都去。</p>"])
+        diff += make_diff(rel, 17, [], 17, ["<p>另一行。</p>"])
+        res = classify_changes([(" M", rel)], diff)
+        self.assertEqual(res.tier, "G3")
+        self.assertTrue(any("第一人称复数" in line and "Prologue.xhtml:12" in line
+                            for line in format_assessment(res)))
+
     def test_g2_escalation_triggers(self):
         rel1 = f"EPUB/{BOOK_1}/OEBPS/Text/S1_01-01_Prologue.xhtml"
         rel2 = f"EPUB/{BOOK_1}/OEBPS/Text/S1_01-02_Chapter1.xhtml"

@@ -9,6 +9,7 @@ import difflib
 import html
 import re
 import subprocess
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -105,6 +106,13 @@ def _plain_line(line: str) -> str:
     without_ruby = strip_ruby_annotations(line)
     plain = _ALL_TAGS_RE.sub("", without_ruby)
     return html.unescape(plain).strip()
+
+
+def _plural_person_changed(old: str, new: str) -> bool:
+    """比较「们」前一字，避免同行删去另一处「你们」时抵消新增称呼。"""
+    if old.count("我们") + old.count("咱们") <= new.count("我们") + new.count("咱们"):
+        return False
+    return bool(Counter(re.findall(r"[^我咱]们", new)) - Counter(re.findall(r"[^我咱]们", old)))
 
 
 def _parse_status_z(raw: bytes) -> list[tuple[str, str]]:
@@ -330,6 +338,7 @@ def classify_changes(
 
     g3_reasons: list[str] = []
     g2_reasons: list[str] = []
+    person_changes: list[str] = []
     changed_lines = 0
     quote_lines_changed = 0
     touched_note_or_intro = False
@@ -400,6 +409,8 @@ def classify_changes(
 
                 old_plain = _plain_line(old_line)
                 new_plain = _plain_line(new_line)
+                if _plural_person_changed(old_plain, new_plain):
+                    person_changes.append(f"{fname}:{new_ln}")
                 if abs(len(old_plain) - len(new_plain)) >= 6:
                     g2_reasons.append(
                         f"单行纯文本长度变化较大（{len(old_plain)}→{len(new_plain)} 字）：{path}:{new_ln}"
@@ -416,6 +427,8 @@ def classify_changes(
                 if _QUOTE_CHARS_RE.search(old_line) or _QUOTE_CHARS_RE.search(new_line):
                     quote_lines_changed += 1
 
+    if person_changes:
+        g2_reasons.append(f"第一人称复数减少且新增其他复数称呼（{len(person_changes)} 行）")
     if len(epub_books) >= 2:
         g2_reasons.append(f"跨卷修改（共 {len(epub_books)} 本书）")
     if changed_lines > 5:
@@ -446,6 +459,8 @@ def classify_changes(
     extra_checks_list: list[str] = []
     book_flags = " ".join(f"--book {wid}" for wid in work_ids)
     if tier in ("G2", "G3"):
+        if person_changes:
+            extra_checks_list.append("回查第一人称复数的说话人及同伴：" + "、".join(person_changes))
         if book_flags:
             extra_checks_list.append(f"python tools/check_echo.py {book_flags}（核对卷内呼应与术语多译）")
         if touched_intro:

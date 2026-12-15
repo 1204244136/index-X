@@ -18,7 +18,7 @@
    | --- | --- | --- |
    | `G0` | 无 `EPUB/` 改动（仅工具／文档／彩插） | 由单入口自动联动 `check_project_docs.py`／`check_speech_habits.py`；改工具另跑定向单测与 `run_tests.py` |
    | `G1` | 单本 1–2 个正文文件、≤ 5 行纯行内文字订正（无结构／模板／注音／大幅改写／嵌套引述） | 无额外阻断命令；**须执行 `[G1 软升级自检]`**：若涉及角色称谓、专名／店名、固定口癖或被后文引用的台词，**人为升格按 `G2` 核查同卷复现**（`rg` 或 `check_echo.py --book <卷>`） |
-   | `G2` | 跨卷、> 5 行、≥ 3 文件、注音变动、大幅改写／删减、含 `『』`／多行引号、改 `Note`／`Introduction` 或同批改裁定表 | 必跑 `python tools/check_echo.py --book <作品号>` 排查呼应与术语多译（高频定型加 `--convention` 查全库惯例）；改 `Introduction` 时核对 `content.opf` 同文简介 |
+   | `G2` | 跨卷、> 5 行、≥ 3 文件、注音变动、大幅改写／删减、「我们／咱们」减少且新增其他带「们」的称呼、含 `『』`／多行引号、改 `Note`／`Introduction` 或同批改裁定表 | 必跑 `python tools/check_echo.py --book <作品号>` 排查呼应与术语多译（高频定型加 `--convention` 查全库惯例）。按人称提示核对说话人和实际成员，改 `Introduction` 时核对 `content.opf` 同文简介 |
    | `G3` | 新增删／未追踪文件、容器／OPF／CSS／图片／图片包装页、物理行数增删、L1–L5 槽位或 `<h1>`–`<h3>`／结构标签变动 | 按实际信号补跑 `check_epub_validity.py`（calibre）、`compare_epub_images.py`（核图）、`check_echo.py --book <卷>` 与 `check_translation_spec.py --pattern "*<卷>*"`（审阅 warning 项） |
 
    - 若预检因 `text-norm` 阻断（含 `bold-punct` 等加粗与字符规则），运行 `python tools/text_norm.py --pattern "*<作品号>*" --apply` 修复后重跑预检即可；加粗口径见 `docs/translation-spec.md` 一.8。

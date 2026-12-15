@@ -249,6 +249,8 @@ python tools/publish_preflight.py --source EPUB --calibre
 
 `--source` 为中文候选根；`--jp-root` 是可选只读日文参考，省略时仅检查中文。`--from-git` 为日常单入口：自动调用 `change_tier.py` 判定工作区相对 `--diff` 基线（默认 `HEAD`）的风险档位（`G0`–`G3`）并输出附加核对指引，默认自动挂载存在且非 `--cn-only` 的 `.cache/epub-work/japanese-text/`（缺省降级为单侧，加 `--require-jp` 强制要求参考存在），无 `EPUB/` 改动（`G0`）及涉文档／裁定表／说话习惯表／映射表改动时自动联动 `check_project_docs.py`／`check_speech_habits.py`／`check_illustration_mapping.py`，有 `EPUB/` 改动时并列完成插图 `--diff` 联动提醒；独立传入 `--diff [REF]` 也可在常规预检后追加插图 diff 扫描。预检内部同时内嵌 `text_norm.audit_xhtml_text` 字符规范化 0 命中阻断（过滤已由 `check_epub_health` 报告的 `bold-punct`）。CLI 显式指定日文根时要求所选适用范围的参考完整，缺目录为 2，缺书／正文或无法可靠配对为 1。输出实际覆盖与未核验原因，不把空目录记作双语通过。当检查目标为实库 `EPUB/`、缓存 `chinese-text/` 或显式传入 `--illustration-doc` 时，预检按所选书籍范围同步执行插图文字映射阻断检查（校验中文行位／原句／重嵌清单及可用日文参考，失配即阻断并打印 `【插图文本联动提醒】`）。`--only-books` 以逗号分隔的 `side/书目录` 限定书籍（接受 `chinese-text`／`japanese-text` 及 `chinese`／`japanese` 简写；缺 `side/` 前缀、未知前缀或空值返回 2），逐项核对请求范围：请求侧按精确书键命中，再按命中作品号联动对侧参考，不存在项或同作品号错书名既不会触发同侧误验证也不会被其它已找到的书掩盖；内部 `allow_removed=True` 保留同步器的删除路径。`--jobs` 控制单本检查的并发进程数（`0` 为自动并发，`1` 为单进程）。`--calibre` 显式启用全 source 的补充校验，不与 `--only-books` 合用；任一硬错误非零。内部 `validate_publication(cn_root, jp_root=None, book_keys=None, *, allow_removed=False, require_reference=False, jobs=None, illustration_doc=None)` 返回 bool；同步器默认允许合法的单侧作品，但须报告仅单侧／部分／完整覆盖，调用方可用 `require_reference=True` 要求参考完整。
 
+`--from-git` 对增删行数相同的改动块逐行比较去标签、去注音后的中文。若「我们／咱们」合计减少，且其他以「们」结尾的称呼增加（按「们」前一字计数），`change_tier.py` 将改动至少升至 G2，在附加核对中列出文件和行号。G3 也保留提示。此项只提醒回查说话人和同伴，不直接判错或阻断发布。
+
 跨书 UUID 唯一性将所选中文候选与整个中文根比较；所选书与范围外书重复也阻断，范围外书相互重复不阻断无关选书。
 
 ### 拉取
