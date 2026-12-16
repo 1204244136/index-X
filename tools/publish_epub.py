@@ -58,7 +58,10 @@ from sync_core import (  # noqa: E402
     detect_changes,
     enforce_upload_block,
     find_conflicts,
+    initialize_preview,
+    japanese_reference,
     missing_baseline_sides,
+    publication_scope,
     sync_file_changes,
     upload_book,
 )
@@ -176,6 +179,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None, *, prefetched: dict | None = None) -> int:
     configure_output()
     args = parse_args(argv)
+    try:
+        initialize_preview(args, "C")
+    except (OSError, ValueError) as exc:
+        print(f"[阻断] {exc}", file=sys.stderr)
+        return 1
     if args.dry_run or not args.cache.is_dir():
         return _publish(args, prefetched=prefetched)
     try:
@@ -212,7 +220,13 @@ def _publish(args: argparse.Namespace, *, prefetched: dict | None = None) -> int
     cache = args.cache.resolve()
     epub_root = args.epub.resolve()
 
-    if not cache.is_dir():
+    try:
+        scope = publication_scope(args, "C")
+        wanted = scope.select({k.strip() for k in args.only_books.split(",") if k.strip()}) or None
+    except (OSError, ValueError) as exc:
+        print(f"[阻断] {exc}", file=sys.stderr)
+        return 1
+    if not cache.is_dir() and not (scope.preview and args.dry_run and not cache.exists()):
         print(f"错误: 缓存目录不存在: {cache}", file=sys.stderr)
         return 1
     if not epub_root.is_dir():
@@ -220,14 +234,16 @@ def _publish(args: argparse.Namespace, *, prefetched: dict | None = None) -> int
         return 1
 
     onedrive_dir = args.chinese_onedrive.resolve() if args.chinese_onedrive else None
-    args.no_upload = enforce_upload_block(epub_root, args.no_upload)
+    args.no_upload = enforce_upload_block(epub_root, args.no_upload) or bool(scope.preview)
 
     # Baseline = manifest.json, which records the last-published cache/EPUB state.
     baseline = load_manifest(cache)
     # A forced rebuild must retain the published baseline of unselected books.
     published_baseline = baseline or {}
     if baseline is None:
-        if args.force:
+        if scope.preview and not any((cache / "chinese-text").glob("*")):
+            baseline = {}
+        elif args.force:
             print("警告: 未找到清单，--force 模式将把 EPUB/ 全部视为变更。", file=sys.stderr)
             baseline = {}
         else:
@@ -262,11 +278,6 @@ def _publish(args: argparse.Namespace, *, prefetched: dict | None = None) -> int
             return 1
 
     # Scan EPUB/ as the current (user-edited) state.
-    wanted = (
-        {item.strip() for item in args.only_books.split(",") if item.strip()}
-        if args.only_books
-        else None
-    )
     scoped = args.pattern != "*" or wanted is not None
     print("扫描 EPUB/ ...")
     epub_stats: dict[str, list] = {}
@@ -322,7 +333,7 @@ def _publish(args: argparse.Namespace, *, prefetched: dict | None = None) -> int
             continue
         scoped_baseline[path] = digest
     changes = detect_changes(current, scoped_baseline)
-    changes = {k: v for k, v in changes.items() if k.startswith("chinese-text/")}
+    changes = {k: v for k, v in changes.items() if k.startswith("chinese-text/") and scope.permits(k)}
 
     if not changes:
         print("\n没有检测到变更。")
@@ -404,7 +415,10 @@ def _publish(args: argparse.Namespace, *, prefetched: dict | None = None) -> int
             return 1
 
     print("\n== 发布前只读预检（EPUB/ 中文 + 缓存日文）==")
-    if not validate_publication(epub_root, cache / "japanese-text", list(changes)):
+    jp_root = japanese_reference(epub_root.parent) if scope.preview else cache / "japanese-text"
+    if scope.preview and not jp_root.exists():
+        jp_root = None
+    if not validate_publication(epub_root, jp_root, list(changes)):
         print("错误: 发布预检未通过，已停止打包、上传与缓存覆盖。", file=sys.stderr)
         return 1
 

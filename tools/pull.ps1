@@ -34,6 +34,12 @@ try {
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $OutputEncoding = [Console]::OutputEncoding
 
+# Resolve the same branch scope as both Python publishers before taking a
+# cache lease or reading any incoming book. Japanese sources remain shared.
+$scopeScript = Join-Path $PSScriptRoot 'prerelease.py'
+$reserved = @(& python $scopeScript pull-scope --epub $EpubDirectory --cache $CacheDirectory)
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
 # Hold our own OS lock for the entire transaction, including nested Python
 # calls. It survives termination of a parent publisher or Python wrapper.
 if (-not $WhatIf) {
@@ -313,6 +319,9 @@ if (-not [string]::IsNullOrWhiteSpace($OnlyBooks)) {
             $key.EndsWith('/.') -or $key.EndsWith('/..')) {
             throw "-OnlyBooks 需要逗号分隔的完整 side/书目录键：$key"
         }
+        if ($key -match '^chinese-text/【([^】]+)】' -and $reserved -contains $Matches[1]) {
+            throw "预发布中文卷不能拉取到正式缓存：$key"
+        }
         $selectedBooks[$key] = $true
     }
 }
@@ -349,6 +358,10 @@ foreach ($source in $sources) {
 
     foreach ($epubFile in $epubFiles) {
         $book = $epubFile.BaseName
+        if ($source.Name -eq 'chinese-text' -and $book -match '^【([^】]+)】' -and $reserved -contains $Matches[1]) {
+            Write-Host "[跳过] 预发布中文卷：$book"
+            continue
+        }
         $stateKey = "$($source.Name)`t$book"
 
         if (-not $Force) {

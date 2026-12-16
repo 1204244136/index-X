@@ -57,6 +57,7 @@ from alignment_rules import (
 )
 from epub_ids import book_id, is_packaging_header, japanese_book_id
 from line_similarity import L1_MATCH_THRESHOLD, LineInfo, compute_similarity, parse_line
+from sync_core import japanese_reference
 from xhtml_structure import books_by_id
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -589,7 +590,7 @@ def main():
         parser.error("--cache 与 --root/--jp-root 不能同时使用")
     cache = args.cache if args.cache is not None else REPO_ROOT / ".cache" / "epub-work"
     cn_root = args.root if args.root is not None else (cache / "chinese-text" if args.cache is not None else REPO_ROOT / "EPUB")
-    jp_root = args.jp_root if args.jp_root is not None else cache / "japanese-text"
+    jp_root = args.jp_root or japanese_reference(REPO_ROOT, args.cache)
 
     batch = args.batch or args.target is None
     if args.strict and not batch:

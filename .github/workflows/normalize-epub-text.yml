@@ -34,6 +34,7 @@ concurrency:
 
 jobs:
   normalize:
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
 
     steps:

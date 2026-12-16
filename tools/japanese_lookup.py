@@ -26,7 +26,6 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_JP_BASE = os.path.join(REPO_ROOT, ".cache", "epub-work", "japanese-text")
 
 sys.path.insert(0, os.path.join(REPO_ROOT, "tools"))
 if __package__:
@@ -35,6 +34,9 @@ else:
     from cli_output import configure_output
 from xhtml_text import strip_ruby_annotations  # noqa: E402  注音剥除规则的唯一实现
 from epub_ids import header_of, historical_work_id  # noqa: E402
+from sync_core import japanese_reference  # noqa: E402
+
+DEFAULT_JP_BASE = str(japanese_reference(Path(REPO_ROOT)))
 
 
 _RUBY_PATTERN = re.compile(r"<ruby\b[^>]*>(.*?)</ruby>", re.I | re.S)

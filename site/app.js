@@ -226,7 +226,7 @@
   });
 
   /* ── Catalog Rendering & Filtering ── */
-  var catalog = window.INDEX_X_CATALOG || { summary: { doneTotal: 0, pendingTotal: 0 }, series: [], books: [] };
+  var catalog = window.INDEX_X_CATALOG || { series: [], books: [] };
   var overviewEl = document.getElementById("series-overview");
   var activeSeriesNameEl = document.getElementById("active-series-name");
   var resetSeriesBtn = document.getElementById("reset-series-btn");
@@ -243,17 +243,86 @@
     expanded: false
   };
 
+  function formatNumberRanges(ids) {
+    var numbers = ids
+      .map(function (id) { return parseInt(String(id).split("_")[1], 10); })
+      .filter(function (n) { return !isNaN(n); })
+      .sort(function (a, b) { return a - b; });
+    if (!numbers.length) return "0";
+    var chunks = [];
+    var start = numbers[0];
+    var prev = numbers[0];
+    for (var i = 1; i < numbers.length; i++) {
+      if (numbers[i] === prev + 1) {
+        prev = numbers[i];
+      } else {
+        chunks.push(start === prev ? String(start) : start + "–" + prev);
+        start = numbers[i];
+        prev = numbers[i];
+      }
+    }
+    chunks.push(start === prev ? String(start) : start + "–" + prev);
+    return chunks.join("、");
+  }
+
+  function computeProgressValues(books) {
+    var doneBooks = books.filter(function (b) { return b.status === "done"; });
+    var pendingCount = books.length - doneBooks.length;
+    var pairedCount = doneBooks.filter(function (b) {
+      return b.id !== "S0_00" && String(b.source || "").indexOf("仅中文") === -1;
+    }).length;
+    var s3Ids = doneBooks.filter(function (b) { return b.series === "S3"; }).map(function (b) { return b.id; });
+    var s4Ids = doneBooks.filter(function (b) { return b.series === "S4"; }).map(function (b) { return b.id; });
+    var s5Count = doneBooks.filter(function (b) { return b.series === "S5"; }).length;
+    return {
+      all: books.length,
+      done: doneBooks.length,
+      pending: pendingCount,
+      paired: pairedCount,
+      S3: formatNumberRanges(s3Ids),
+      S4: formatNumberRanges(s4Ids),
+      S5: s5Count
+    };
+  }
+
+  var progressValues = computeProgressValues(catalog.books || []);
+  document.querySelectorAll("[data-progress]").forEach(function (el) {
+    var key = el.getAttribute("data-progress");
+    if (key && Object.prototype.hasOwnProperty.call(progressValues, key)) {
+      el.textContent = String(progressValues[key]);
+    }
+  });
+
   var ALL_SERIES_CARD = {
     key: "all",
     code: "ALL",
     name: "全部系列总览",
-    done: catalog.summary ? catalog.summary.doneTotal : 82,
-    pending: catalog.summary ? catalog.summary.pendingTotal : 8,
+    done: progressValues.done,
+    pending: progressValues.pending,
     desc: "汇总 S1 旧约、S2 新约、S3 创约、S4 某暗部的少女共栖、S5 外典系列、S6 日期短篇与外传及 S0 阅读说明的全部卷目。"
   };
 
   function getSeriesCardItems() {
-    return [ALL_SERIES_CARD].concat(catalog.series || []);
+    var countsBySeries = {};
+    (catalog.books || []).forEach(function (book) {
+      if (!countsBySeries[book.series]) {
+        countsBySeries[book.series] = { done: 0, pending: 0 };
+      }
+      if (book.status === "done") countsBySeries[book.series].done += 1;
+      else countsBySeries[book.series].pending += 1;
+    });
+    var seriesItems = (catalog.series || []).map(function (item) {
+      var counts = countsBySeries[item.key] || { done: 0, pending: 0 };
+      return {
+        key: item.key,
+        code: item.code,
+        name: item.name,
+        done: counts.done,
+        pending: counts.pending,
+        desc: item.desc
+      };
+    });
+    return [ALL_SERIES_CARD].concat(seriesItems);
   }
 
   function getActiveSeriesMeta() {
@@ -338,7 +407,7 @@
 
     var statusEl = document.createElement("span");
     statusEl.className = "book-status " + (book.status === "done" ? "done" : "pending");
-    statusEl.textContent = book.status === "done" ? "已成品" : "待制作";
+    statusEl.textContent = book.status === "done" ? "已成品" : (book.preview ? "预发布" : "待收录");
 
     top.appendChild(idEl);
     top.appendChild(statusEl);
@@ -396,7 +465,7 @@
       var labels = {
         all: "全部状态",
         done: "已成品",
-        pending: "待制作"
+        pending: "待收录"
       };
       statusTabsEl.querySelectorAll("[data-status]").forEach(function (btn) {
         var key = btn.getAttribute("data-status") || "all";

@@ -42,11 +42,12 @@ from alignment_rules import (  # noqa: E402
     TEXTUAL_IMAGE_HEADERS,
 )
 from epub_ids import japanese_book_id  # noqa: E402
+from sync_core import japanese_reference  # noqa: E402
 from xhtml_structure import books_by_id, header_index, pair_structure_problems  # noqa: E402
 from xhtml_text import visible_text_of  # noqa: E402
 
 DEFAULT_EPUB = REPO_ROOT / "EPUB"
-DEFAULT_JP = REPO_ROOT / ".cache" / "epub-work" / "japanese-text"
+DEFAULT_JP = japanese_reference(REPO_ROOT)
 DEFAULT_OUT = REPO_ROOT / ".cache" / "epub-work" / "paired-text-check.tsv"
 
 # 截断判据：中文引号内长度上限、日文对应行可见长度下限。

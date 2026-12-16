@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 TOOLS_DIR = Path(__file__).resolve().parents[1]
 if str(TOOLS_DIR) not in sys.path:
@@ -100,6 +101,65 @@ class IllustrationMappingTests(unittest.TestCase):
         code, out, err = self.run_main("--jp-root", str(self.jp_root), "--cn-root", str(self.cn_root))
         self.assertEqual(code, 0, out + err)
         self.assertIn("已核锚点 2 个／问题 0 条", out)
+
+    def _registered_book(self):
+        self.doc = self.root / "docs" / "illustration-text-mapping.md"
+        self.doc.parent.mkdir()
+        archive = self.root / "EPUB"
+        archive.mkdir()
+        catalog = self.root / "site" / "catalog-data.js"
+        catalog.parent.mkdir()
+        catalog.write_text(
+            'window.INDEX_X_CATALOG = {"books": [{"id": "S1_01", "series": "S1", "title": "中文测试", "source": "网翻", "status": "pending", "preview": true}]};\n',
+            encoding="utf-8",
+        )
+        self.write_doc([make_row(jp_line="3", cn_line="3", state="待重新嵌字")], [
+            RETYPESET_HEADER, RETYPESET_SEP,
+            "| S1_01 | S1_01-Illustrations1.jpg | 高 | 对白 | 旧句 | 新句 | 1 |",
+        ])
+        return archive, catalog
+
+    def test_registered_book_defers_only_cn_in_full_check(self):
+        archive, registry = self._registered_book()
+        args = ["--cn-root", str(archive), "--jp-root", str(self.jp_root), "--json"]
+        code, out, err = self.run_main(*args)
+        self.assertEqual(code, 0, err + out)
+        result = json.loads(out)
+        self.assertEqual(result["checked"], 1)
+        self.assertIn("预发布 S1_01 中文稿未覆盖（映射 1 条、重嵌 1 条）", result["notes"][0])
+        self.assertEqual(self.run_main(*args, "--book", "S1_01")[0], 1)
+        with patch.object(cim, "current_git_branch", return_value="prerelease/S1_01"):
+            self.assertEqual(self.run_main(*args)[0], 1)
+        with patch.object(cim, "current_git_branch", return_value="prerelease/S1_02"):
+            self.assertEqual(self.run_main(*args)[0], 0)
+        registry.unlink()
+        self.assertEqual(self.run_main(*args)[0], 1)
+
+    def test_registered_book_checks_present_files_and_japanese(self):
+        archive, _ = self._registered_book()
+        args = ["--cn-root", str(archive), "--jp-root", str(self.jp_root), "--json"]
+        self.write_doc([make_row(jp_line="2", cn_line="3")])
+        code, out, _ = self.run_main(*args)
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out)["problems"][0]["side"], "jp")
+        (self.cn_root / "【S1_01】中文测试").rename(archive / "【S1_01】中文测试")
+        self.write_doc([make_row(jp_line="3", cn_line="2")])
+        code, out, _ = self.run_main(*args)
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out)["notes"], [])
+        self.assertEqual(json.loads(out)["problems"][0]["side"], "cn")
+        self.write_doc([make_row(jp_line="3", cn_line="3")])
+        self.assertEqual(self.run_main(*args)[0], 0)
+
+    def test_external_source_and_invalid_registry_fail_closed(self):
+        archive, catalog = self._registered_book()
+        other = self.root / "staging"
+        other.mkdir()
+        self.assertEqual(self.run_main("--cn-root", str(other))[0], 1)
+        catalog.write_text('window.INDEX_X_CATALOG = {"books": [{"id": "S1_01", "status": "done", "preview": true}]};\n', encoding="utf-8")
+        code, _, err = self.run_main("--cn-root", str(archive))
+        self.assertEqual(code, 1)
+        self.assertIn("预发布书目", err)
 
     def test_escaped_pipe_in_cell_is_read_back(self):
         self.write_doc([make_row(jp_line="3", note=r"A\|B")])

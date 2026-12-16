@@ -64,15 +64,17 @@ from collections import Counter
 from pathlib import Path
 
 if __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     from .cli_output import configure_output
 else:
     from cli_output import configure_output
 from xhtml_text import strip_ruby_annotations
+from sync_core import japanese_reference
 from title_rules import split_heading_markup
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_EPUB = REPO_ROOT / "EPUB"
-DEFAULT_JP = REPO_ROOT / ".cache" / "epub-work" / "japanese-text"
+DEFAULT_JP = japanese_reference(REPO_ROOT)
 DEFAULT_OUT = REPO_ROOT / ".cache" / "epub-work"
 DEFAULT_RULINGS = REPO_ROOT / "docs" / "translation-name-rulings.md"
 

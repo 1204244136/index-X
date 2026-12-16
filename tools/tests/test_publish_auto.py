@@ -541,7 +541,9 @@ class IntegrationTests(unittest.TestCase):
         self.fx.onedrive_jp.mkdir()
         return cache_target, epub_target
 
-    def test_prerelease_branch_blocks_upload_but_syncs_locally(self):
+    def test_upload_fallback_stays_local_when_git_branch_becomes_visible_late(self):
+        # This fixture has no Git checkout. Exercise the secondary upload guard
+        # independently of the worktree policy covered by test_prerelease.
         self._edit_both_directions()
         state = self.fx.cache / "pull-state.tsv"
         buffer = io.StringIO()
@@ -573,7 +575,7 @@ class IntegrationTests(unittest.TestCase):
             sorted([f"{BOOK_CN}.epub", f"{BOOK_CN2}.epub"]),
         )
 
-    def test_low_level_publishers_block_upload_on_prerelease_branch(self):
+    def test_low_level_publishers_repeat_the_branch_upload_check(self):
         import publish
         import publish_epub
         self._edit_both_directions()

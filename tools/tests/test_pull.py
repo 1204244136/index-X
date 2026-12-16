@@ -224,8 +224,8 @@ class PullTests(unittest.TestCase):
         # supplies a deterministic barrier without adding hooks to the tool.
         controlled_tools = self.fx.root / "controlled-tools"
         controlled_tools.mkdir()
-        for name in ("sync_lock.py", "file_transaction.py", "cli_output.py"):
-            shutil.copy2(TOOLS / name, controlled_tools / name)
+        for source in TOOLS.glob("*.py"):
+            shutil.copy2(source, controlled_tools / source.name)
         marker = self.fx.root / "powershell-ready.txt"
         release = self.fx.root / "powershell-release.txt"
         quoted_marker = str(marker).replace("'", "''")
@@ -284,6 +284,8 @@ class PullTests(unittest.TestCase):
         (workspace / "tools").mkdir(parents=True)
         (workspace / ".cache" / "epub-work").mkdir(parents=True)
         shutil.copy2(TOOLS / "pull.ps1", workspace / "tools" / "pull.ps1")
+        for source in TOOLS.glob("*.py"):
+            shutil.copy2(source, workspace / "tools" / source.name)
         self.external()
         result = subprocess.run(
             [legacy, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(workspace / "tools" / "pull.ps1"),

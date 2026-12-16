@@ -49,6 +49,7 @@ from check_translation_spec import audit_book as audit_translation_spec
 from epub_ids import book_id
 from notes_core import NOTEFILE_RE
 from package_cache_epubs import PackageError, validate_book
+from sync_core import CATALOG_DATA_PATH, current_git_branch, japanese_reference, preview_books
 from text_norm import BOLD_RULE_ID, audit_xhtml_text
 
 _SIDE_PREFIXES: dict[str, str] = {
@@ -389,6 +390,29 @@ def _run_diff_illustration_scan(
     return True
 
 
+def _check_prerelease_scope(repo: Path, assessment: TierAssessment) -> None:
+    """在有预发布登记的真实归档内，按写入归属核对本批路径。"""
+    if not (repo / CATALOG_DATA_PATH).is_file():
+        return
+    branch = current_git_branch(repo)
+    books = preview_books(repo)
+    if branch and branch.startswith("prerelease/"):
+        key = branch.removeprefix("prerelease/")
+        if key not in books:
+            raise ValueError(f"{key} 未登记，先在 master 登记预发布作品")
+        invalid = [*assessment.non_epub_files,
+                   *(p for p in assessment.epub_files if not p.startswith(f"EPUB/{books[key]}/"))]
+        if invalid:
+            raise ValueError(f"预发布工作树只允许修改 {key} 成品，请拆分：" + "、".join(invalid))
+    elif branch == "master":
+        for path in assessment.epub_files:
+            if any(path.startswith(f"EPUB/【{key}】") for key in books):
+                raise ValueError(f"主线不能混入预发布稿：{path}")
+        if set(assessment.non_epub_files) & {CATALOG_DATA_PATH, "docs/work-correspondence.md"}:
+            from prerelease import check_guard
+            check_guard(repo)
+
+
 def _run_doc_gates_if_needed(
     assessment: TierAssessment,
     repo_root: Path,
@@ -420,13 +444,17 @@ def _run_doc_gates_if_needed(
         eff_doc = _resolve_illustration_doc(repo_root, cn_root, illu_doc)
         if eff_doc is not None and cn_root.is_dir():
             has_jp = jp_root is not None and jp_root.is_dir()
+            mapping_notes: list[str] = []
             ic, probs, errs = check_illustration_mapping(
                 eff_doc,
                 jp_root if has_jp else None,
                 cn_root=cn_root,
                 check_jp=has_jp,
                 check_cn=True,
+                notes=mapping_notes,
             )
+            for note in mapping_notes:
+                print(f"[提示] {note}")
             print(f"插图映射联动检查：已核锚点 {ic} 个／问题 {len(probs) + len(errs)} 条")
             problems.extend(f"插图映射格式错误：{err}" for err in errs)
             for p in probs:
@@ -488,14 +516,16 @@ def main(argv: list[str] | None = None) -> int:
                 epub_root=args.source,
                 book_filter=set(keys) if keys else None,
             )
-        except RuntimeError as exc:
+            if args.source.resolve() == repo_root / "EPUB":
+                _check_prerelease_scope(repo_root, assessment)
+        except (OSError, ValueError, RuntimeError) as exc:
             print(f"错误：{exc}", file=sys.stderr)
             return 2
         for line in format_assessment(assessment):
             print(line)
 
         if eff_jp_root is None and not args.cn_only:
-            auto_jp = repo_root / ".cache" / "epub-work" / "japanese-text"
+            auto_jp = japanese_reference(repo_root)
             if auto_jp.is_dir():
                 eff_jp_root = auto_jp
             elif args.require_jp:

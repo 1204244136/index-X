@@ -433,8 +433,9 @@ class AlignmentCliOutputTests(unittest.TestCase):
             book.mkdir(parents=True)
             (book / "S1_01-01.xhtml").write_text(xhtml(["<p>中文</p>"]), encoding="utf-8")
             output, errors = io.StringIO(), io.StringIO()
-            with patch.object(check_alignment, "DEFAULT_ROOT", root), patch.object(
-                    check_alignment, "DEFAULT_CACHE", Path(tmp) / "cache"):
+            with (patch.object(check_alignment, "REPO_ROOT", Path(tmp)),
+                  patch.object(check_alignment, "DEFAULT_ROOT", root),
+                  patch.object(check_alignment, "DEFAULT_CACHE", Path(tmp) / ".cache" / "epub-work")):
                 with patch.object(sys, "argv", ["check_alignment.py", "--strict"]):
                     with redirect_stdout(output), redirect_stderr(errors):
                         self.assertEqual(check_alignment.main(), 0)

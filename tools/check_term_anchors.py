@@ -38,11 +38,12 @@ from alignment_rules import (  # noqa: E402
 )
 from check_translation_table import body_markup, load_rulings, norm_anchor  # noqa: E402
 from epub_ids import book_id, japanese_book_id  # noqa: E402
+from sync_core import japanese_reference  # noqa: E402
 from xhtml_structure import books_by_id, header_index, pair_structure_problems  # noqa: E402
 from xhtml_text import text_of_without_ruby_compact, text_of_without_ruby_compact_str  # noqa: E402
 
 DEFAULT_EPUB = REPO_ROOT / "EPUB"
-DEFAULT_JP = REPO_ROOT / ".cache" / "epub-work" / "japanese-text"
+DEFAULT_JP = japanese_reference(REPO_ROOT)
 DEFAULT_RULINGS = REPO_ROOT / "docs" / "translation-name-rulings.md"
 DEFAULT_OUT = REPO_ROOT / ".cache" / "epub-work" / "term-anchor-check.tsv"
 

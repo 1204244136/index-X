@@ -1,3 +1,4 @@
+# 各工作树的独立缓存与报告均留在本地
 .cache/
 .venv/
 .venv-vector/

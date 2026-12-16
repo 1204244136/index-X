@@ -7,6 +7,8 @@
 - 流程 B：缓存有未发布修改   -> 打包上传 OneDrive + 同步 EPUB/（publish.py）
 - 流程 C：EPUB/ 有改动       -> 打包上传 OneDrive + 增量覆盖缓存（publish_epub.py）
 
+预发布分支只执行本卷流程 C，禁用 OneDrive 并使用独立缓存。
+
 本工具与 manifest.json 基线比对，判断改动只出现在哪一处，再调用上述既有工具，
 因此日常只需记住这一条命令。判定口径：
 
@@ -53,9 +55,11 @@ from sync_core import (  # noqa: E402
     UNIX_TO_DOTNET_TICKS_OFFSET,
     detect_changes,
     find_conflicts,
+    initialize_preview,
     missing_baseline_sides,
     onedrive_book_matches_cache,
     onedrive_book_matches_dir,
+    publication_scope,
     read_pull_state,
     upload_block_reason,
 )
@@ -202,6 +206,9 @@ def onedrive_epub_path(source_dirs: dict[str, Path | None], book_key: str) -> Pa
 def in_scope(book_key: str, args: argparse.Namespace) -> bool:
     """与 --side / --pattern / --only-books 完全一致地判断一本书是否在本次范围内。"""
     side, book = book_key.split("/", 1)
+    scope = getattr(args, "sync_scope", None)
+    if scope and not scope.permits(book_key):
+        return False
     if args.side != "all" and side != SIDE_MAP[args.side]:
         return False
     if not fnmatch.fnmatch(book.casefold(), args.pattern.casefold()):
@@ -543,6 +550,12 @@ def prepare_plan(args: argparse.Namespace) -> PublicationPlan:
             return builder.finish('noop')
         requested = set(assessment.epub_books)
         builder.emit(f"  --from-git 识别：命中 {len(requested)} 本（{', '.join(sorted(requested))}）")
+    try:
+        scope = args.sync_scope = publication_scope(args, "auto")
+        requested = scope.select(requested)
+    except (OSError, ValueError) as exc:
+        builder.emit(f"[阻断] {exc}", error=True)
+        return builder.finish('blocked')
     args.only_books_scope = requested
 
     if args.force and args.source == "auto":
@@ -552,7 +565,7 @@ def prepare_plan(args: argparse.Namespace) -> PublicationPlan:
             error=True,
         )
         return builder.finish('blocked')
-    if not cache.is_dir():
+    if not cache.is_dir() and not (scope.preview and args.dry_run and not cache.exists()):
         builder.emit(f"错误: 缓存目录不存在: {cache}", error=True)
         return builder.finish('blocked')
     if not epub_root.is_dir():
@@ -561,9 +574,15 @@ def prepare_plan(args: argparse.Namespace) -> PublicationPlan:
 
     block = None if args.no_upload else upload_block_reason(epub_root)
     if block:
-        builder.emit(f"[上传阻断] {block}：流程 B/C 自动追加 --no-upload，只更新本地缓存与清单。")
+        builder.emit(f"[上传阻断] {block}：自动追加 --no-upload，只更新本地缓存与清单。")
         args.no_upload = True
 
+    if scope.preview:
+        if not args.no_upload:
+            args.no_upload = True
+        args.side = "chinese"
+    elif scope.excluded and not requested and args.side != "japanese":
+        builder.emit("  正式同步排除预发布中文卷：" + "、".join(sorted(scope.excluded)))
     source_dirs: dict[str, Path | None] = {
         "chinese-text": args.chinese_onedrive,
         "japanese-text": args.japanese_onedrive,
@@ -572,7 +591,9 @@ def prepare_plan(args: argparse.Namespace) -> PublicationPlan:
     # 清单基线：改动判别的唯一参照
     baseline = load_manifest(cache)
     if baseline is None:
-        if args.force:
+        if scope.preview and not any((cache / "chinese-text").glob("*")):
+            baseline = {}
+        elif args.force:
             builder.emit("警告: 未找到清单，--force 模式按方向全量重做。", error=True)
             baseline = {}
         else:
@@ -711,7 +732,7 @@ def prepare_plan(args: argparse.Namespace) -> PublicationPlan:
         if key.startswith("chinese-text/") and in_scope(key, args)
     }
 
-    drifted, drift_notes = detect_onedrive_drift(cache, source_dirs, args)
+    drifted, drift_notes = ([], []) if scope.preview else detect_onedrive_drift(cache, source_dirs, args)
     overlap = set(cache_changes) & set(epub_changes)
     conflict_details = {
         book_key: find_conflicts(
@@ -759,7 +780,8 @@ def prepare_plan(args: argparse.Namespace) -> PublicationPlan:
         for book_key in drifted:
             builder.emit(f"    {describe_book(book_key)}")
     else:
-        builder.emit("  OneDrive 有外部更新（pull-state 不一致）：无")
+        builder.emit("  预发布仅在本地同步，未查询 OneDrive。" if scope.preview else
+                     "  OneDrive 有外部更新（pull-state 不一致）：无")
     if converged:
         builder.emit(
             f"  同一本书两侧都有改动，但缓存侧内容已包含在 EPUB/ 中："
@@ -840,6 +862,9 @@ def prepare_plan(args: argparse.Namespace) -> PublicationPlan:
             )
         cache_books, epub_books = set(), set()
     cache_books, epub_books = sorted(cache_books), sorted(epub_books)
+    if scope.preview and cache_books:
+        builder.emit("[阻断] 预发布缓存有独立改动，不能反写归档。请先核对本卷差异。", error=True)
+        return builder.finish("blocked")
 
     # 流程 A 只在 auto / --from onedrive 下执行：显式指定本地方向时不做隐式的反向拉取。
     commands: list[tuple[str, list[str]]] = []
@@ -978,6 +1003,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     token = _PREFETCHED_SCAN.set(None)
     try:
+        try:
+            initialize_preview(args, "auto")
+        except (OSError, ValueError) as exc:
+            print(f"[阻断] {exc}", file=sys.stderr)
+            return 1
         if args.dry_run or not args.cache.is_dir():
             return run_plan(prepare_plan(args))
         try:

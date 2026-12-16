@@ -366,6 +366,8 @@ def main() -> int:
         return 1
 
     try:
+        if (REPO_ROOT / ".git").is_file() and not cache.is_relative_to(REPO_ROOT / ".cache"):
+            raise ValueError("联接工作树只能更新自己的缓存清单")
         with cache_lock(cache):
             if args.update_books:
                 files = load_manifest(cache)

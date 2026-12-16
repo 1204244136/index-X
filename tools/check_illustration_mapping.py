@@ -30,10 +30,11 @@ if __package__:
 else:
     from cli_output import configure_output
     from epub_ids import book_id
+from sync_core import current_git_branch, japanese_reference, preview_book_ids
 
 REPO_ROOT = TOOLS_DIR.parent
 DEFAULT_DOC = REPO_ROOT / "docs" / "illustration-text-mapping.md"
-DEFAULT_JP_ROOT = REPO_ROOT / ".cache" / "epub-work" / "japanese-text"
+DEFAULT_JP_ROOT = japanese_reference(REPO_ROOT)
 DEFAULT_CN_ROOT = REPO_ROOT / "EPUB"
 
 COLUMNS = (
@@ -443,6 +444,20 @@ def _check_side_anchor(
     }
 
 
+def _deferred_cn_books(doc: Path, cache: _SideCache) -> set[str]:
+    """只在本仓库的全表检查中，延后其他工作树才有的预发布中文稿。"""
+    root = doc.resolve().parent.parent
+    if (doc.resolve() != root / "docs" / DEFAULT_DOC.name
+            or cache.root.resolve() != root / "EPUB"):
+        return set()
+    registered = preview_book_ids(root)
+    if not registered:
+        return set()
+    branch = current_git_branch(root)
+    return {vol for vol in registered
+            if branch != f"prerelease/{vol}" and cache.vol(vol) is None}
+
+
 def check(
     doc: Path,
     jp_root: Path | None = DEFAULT_JP_ROOT,
@@ -452,6 +467,7 @@ def check(
     books: set[str] | None = None,
     check_jp: bool = True,
     check_cn: bool = False,
+    notes: list[str] | None = None,
 ) -> tuple[int, list[dict[str, object]], list[str]]:
     """执行映射校验，返回 `(已校验锚点数, 问题列表, 文档解析错误列表)`。"""
     rows, retypeset_rows, errors = read_doc(doc)
@@ -463,6 +479,20 @@ def check(
 
     jp_cache = _SideCache(jp_root) if (check_jp and jp_root is not None) else None
     cn_cache = _SideCache(cn_root) if (check_cn and cn_root is not None) else None
+    deferred: set[str] = set()
+    if cn_cache is not None and books is None:
+        try:
+            deferred = _deferred_cn_books(doc, cn_cache)
+        except (ValueError, OSError) as exc:
+            return 0, [], [f"读取预发布书目失败：{exc}"]
+        if notes is not None:
+            for vol in sorted(deferred):
+                count = sum(1 for r in rows if r["卷号"] == vol and (
+                    r["中文图片"] not in _DASHES or r["中文正文文件"] not in _DASHES))
+                pending = sum(r["卷号"] == vol for r in retypeset_rows)
+                if count or pending:
+                    notes.append(f"预发布 {vol} 中文稿未覆盖（映射 {count} 条、重嵌 {pending} 条），"
+                                 f"请在本卷工作树用 --book {vol} 核验")
 
     checked = 0
     problems: list[dict[str, object]] = []
@@ -488,7 +518,7 @@ def check(
                 checked += 1
             _record(prob)
 
-        if cn_cache is not None:
+        if cn_cache is not None and row["卷号"] not in deferred:
             had_anchor, prob = _check_side_anchor(
                 cn_cache,
                 "cn",
@@ -505,6 +535,8 @@ def check(
 
     if cn_cache is not None:
         for rrow in target_retypeset:
+            if rrow["卷号"] in deferred:
+                continue
             key = (rrow["卷号"], rrow["中文图片"])
             if key in seen_retypeset_imgs:
                 continue
@@ -940,6 +972,7 @@ def main(argv: list[str] | None = None) -> int:
         books=books,
         check_jp=check_jp,
         check_cn=check_cn,
+        notes=notes,
     )
 
     if args.json:

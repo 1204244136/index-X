@@ -287,6 +287,16 @@ class ChangeTierUnitTests(unittest.TestCase):
             self.assertIn("G1", formatted)
             self.assertIn("[G1 软升级自检]", formatted)
 
+            # 新书首次导入时没有任何已跟踪文件，也必须识别真实书目和路径。
+            third = "【S3_12】预发布"
+            new_file = repo / "EPUB" / third / "OEBPS" / "Text" / "S3_12-01_Prologue.xhtml"
+            new_file.parent.mkdir(parents=True)
+            new_file.write_bytes(f1.read_bytes())
+            added = assess_git_changes(repo, book_filter={f"chinese-text/{third}"})
+            self.assertEqual(added.tier, "G3")
+            self.assertEqual(added.epub_books, (f"chinese-text/{third}",))
+            self.assertEqual(added.epub_files, (new_file.relative_to(repo).as_posix(),))
+
 
 if __name__ == "__main__":
     unittest.main()

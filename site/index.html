@@ -91,7 +91,7 @@
 
           <div class="metrics-grid">
             <div class="metric-card">
-              <div class="metric-val">82 册</div>
+              <div class="metric-val"><span data-progress="done">82</span> 册</div>
               <div class="metric-label">EPUB 已成品归档</div>
             </div>
             <div class="metric-card">
@@ -99,7 +99,7 @@
               <div class="metric-label">旧约至外传全系列</div>
             </div>
             <div class="metric-card">
-              <div class="metric-val">80 册</div>
+              <div class="metric-val"><span data-progress="paired">80</span> 册</div>
               <div class="metric-label">中日逐行对齐精校</div>
             </div>
             <div class="metric-card">
@@ -210,7 +210,7 @@
                 </div>
                 <div class="example-x-card">
                   <span class="ex-tag">X 系列同卷对照</span>
-                  <p class="example-x-text">全系列对照日文原版逐行精校，已覆盖旧约 25 册、新约 23 册、创约 1–11 卷、暗部 1–5 卷与外典 9 篇，并配合自动化体检拦截常见错字与漏译。</p>
+                  <p class="example-x-text">全系列对照日文原版逐行精校，已覆盖旧约 25 册、新约 23 册、创约 <span data-progress="S3">1–11</span> 卷、暗部 <span data-progress="S4">1–5</span> 卷与外典 <span data-progress="S5">9</span> 篇，并配合自动化体检拦截常见错字与漏译。</p>
                 </div>
               </div>
             </div>
@@ -454,7 +454,7 @@
                 </div>
                 <div class="example-x-card">
                   <span class="ex-tag">X 系列同卷对照</span>
-                  <p class="example-x-text">全库 82 册统一采用精简 CSS 与固定 XHTML 模板，正文统一使用直角引号 <code>「」</code>，并内置移动端多列分页与插图防裁切规则。</p>
+                  <p class="example-x-text">全库 <span data-progress="done">82</span> 册统一采用精简 CSS 与固定 XHTML 模板，正文统一使用直角引号 <code>「」</code>，并内置移动端多列分页与插图防裁切规则。</p>
                 </div>
               </div>
             </div>
@@ -635,7 +635,7 @@
           <div>
             <span class="section-kicker">03 · Catalog &amp; Progress</span>
             <h2 class="section-title">全系列收录进度总览</h2>
-            <p class="section-sub">当前已收录成品 <strong>82 册</strong>（其中 80 册拥有中日双侧逐行对齐工作源），另有 <strong>8 册</strong>已有日文工作源占位、待汉化入库。点击下方任意系列卡片即可切换查看对应卷目。</p>
+            <p class="section-sub">当前已收录成品 <strong><span data-progress="done">82</span> 册</strong>（其中 <span data-progress="paired">80</span> 册拥有中日双侧逐行对齐工作源），另有 <strong><span data-progress="pending">8</span> 册</strong>待收录，含预发布卷。点击下方任意系列卡片即可切换查看对应卷目。</p>
           </div>
           <div class="head-tip-box">
             <div class="head-tip-title">底本选用策略</div>
@@ -652,9 +652,9 @@
               <button id="reset-series-btn" class="reset-series-btn" type="button" hidden>返回全部</button>
             </div>
             <div id="status-tabs" class="segmented-control" role="group" aria-label="按制作状态筛选">
-              <button class="seg-btn is-active" type="button" data-status="all">全部状态 (90)</button>
-              <button class="seg-btn" type="button" data-status="done">已成品 (82)</button>
-              <button class="seg-btn" type="button" data-status="pending">待制作 (8)</button>
+              <button class="seg-btn is-active" type="button" data-status="all">全部状态 (<span data-progress="all">90</span>)</button>
+              <button class="seg-btn" type="button" data-status="done">已成品 (<span data-progress="done">82</span>)</button>
+              <button class="seg-btn" type="button" data-status="pending">待收录 (<span data-progress="pending">8</span>)</button>
             </div>
           </div>
           <div class="toolbar-right">

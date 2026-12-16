@@ -407,6 +407,24 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(code0, 0, out0.getvalue() + err0.getvalue())
         self.assertIn("G0", out0.getvalue())
 
+        # 主线已有共享映射，本工作树仅挂载日文参考；仍需单列未覆盖的中文稿。
+        shared_jp = self.root / "shared-jp"
+        shared_jp.mkdir()
+        original_doc = doc.read_text(encoding="utf-8")
+        doc.write_text(
+            original_doc +
+            "| S1_03 | — | — | — | — | — | S1_03-Illustrations1.jpg | 原句 | S1_03-01_Chapter.xhtml | 6 | 原句 | 无需重嵌 | |\n",
+            encoding="utf-8",
+        )
+        with (patch("publish_preflight.japanese_reference", return_value=shared_jp) as reference,
+              patch("check_illustration_mapping.preview_book_ids", return_value={"S1_03"}),
+              patch("publish_preflight.audit_project_docs", return_value=[]),
+              contextlib.redirect_stdout(io.StringIO()) as output):
+            self.assertEqual(main(["--source", str(cn), "--from-git", "--require-jp"]), 0)
+            reference.assert_called_once_with(repo.resolve())
+            self.assertIn("预发布 S1_03 中文稿未覆盖", output.getvalue())
+        doc.write_text(original_doc, encoding="utf-8")
+
         # G1：只改第二卷 1 行普通字，单入口自动识别单本并过检
         chap2_target.write_text(
             chap2_target.read_text(encoding="utf-8").replace("第二卷正文内容。", "第二卷正文修订。"),

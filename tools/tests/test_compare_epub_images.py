@@ -383,12 +383,13 @@ class ImageCompareSourceCliTests(unittest.TestCase):
 
     def test_defaults_read_archive_without_chinese_cache(self):
         self.make_pair()
-        cache = self.root / "cache"
+        cache = self.root / ".cache" / "epub-work"
         japanese_cache = cache / "japanese-text"
-        cache.mkdir()
+        cache.mkdir(parents=True)
         self.jp.rename(japanese_cache)
-        with patch.object(image_compare, "DEFAULT_ROOT", self.cn, create=True), patch.object(
-                image_compare, "DEFAULT_CACHE", cache, create=True):
+        with (patch.object(image_compare, "REPO_ROOT", self.root),
+              patch.object(image_compare, "DEFAULT_ROOT", self.cn),
+              patch.object(image_compare, "DEFAULT_CACHE", cache)):
             code, output, errors = self.invoke()
         self.assertEqual(code, 0, errors)
         payload = json.loads((self.output / "report.json").read_text(encoding="utf-8"))

@@ -19,7 +19,7 @@ Usage:
     python tools/publish.py
     python tools/publish.py --side chinese --pattern "*S1_01*"
     python tools/publish.py --force          # treat all files as changed (full rebuild)
-    python tools/publish.py --no-upload      # skip OneDrive upload (automatic on prerelease/* branches)
+    python tools/publish.py --no-upload      # skip OneDrive upload
     python tools/publish.py --sync-only      # only sync changed files to EPUB/, no packaging/upload
     python tools/publish.py --only-books "chinese-text/【S1_01】..."  # restrict to these books
 """
@@ -59,6 +59,7 @@ from sync_core import (  # noqa: E402
     detect_changes,
     enforce_upload_block,
     missing_baseline_sides,
+    publication_scope,
     remove_pull_state_record,
     sync_file_changes,
     upload_book,
@@ -256,7 +257,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--force", action="store_true", help="treat all files as changed"
     )
     parser.add_argument(
-        "--no-upload", action="store_true", help="skip OneDrive upload (automatic on prerelease/* branches)"
+        "--no-upload", action="store_true", help="skip OneDrive upload (prerelease worktrees cannot use this direction)"
     )
     parser.add_argument(
         "--sync-only",
@@ -321,6 +322,12 @@ def _filter_scoped(
 def _publish(args: argparse.Namespace, *, prefetched: dict | None = None) -> int:
     cache = args.cache.resolve()
     epub_root = args.epub.resolve()
+    try:
+        sync_scope = publication_scope(args, "B")
+        sync_scope.select({k.strip() for k in args.only_books.split(",") if k.strip()})
+    except (OSError, ValueError) as exc:
+        print(f"[阻断] {exc}", file=sys.stderr)
+        return 1
 
     if not cache.is_dir():
         print(f"错误: 缓存目录不存在: {cache}", file=sys.stderr)
@@ -440,7 +447,7 @@ def _publish(args: argparse.Namespace, *, prefetched: dict | None = None) -> int
         scoped_baseline = baseline
 
     # Detect changes
-    changes = detect_changes(current, scoped_baseline)
+    changes = {k: v for k, v in detect_changes(current, scoped_baseline).items() if sync_scope.permits(k)}
 
     if not changes:
         print("\n没有检测到变更。")

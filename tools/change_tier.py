@@ -469,7 +469,7 @@ def classify_changes(
             if touched_packaging_or_container or len(epub_files) >= 5:
                 extra_checks_list.append("python tools/check_epub_validity.py <书目录> --structural --strict（calibre 结构复核）")
             if touched_images:
-                extra_checks_list.append("python tools/compare_epub_images.py --root EPUB --jp-root .cache/epub-work/japanese-text ...（核对图片一一对应）")
+                extra_checks_list.append("python tools/compare_epub_images.py --root EPUB ...（核对图片一一对应）")
             if len(epub_files) >= 5 or any("A" in status_by_path.get(p, "") or "?" in status_by_path.get(p, "") for p in epub_files):
                 for wid in work_ids:
                     extra_checks_list.append(f"python tools/check_translation_spec.py --pattern \"*{wid}*\"（审阅 warning 级提示）")
@@ -520,7 +520,8 @@ def assess_git_changes(
             epub_prefix = "EPUB"
 
     status_proc = subprocess.run(
-        ["git", "-C", str(resolved_repo), "-c", "core.quotePath=false", "status", "--porcelain=v1", "-z"],
+        ["git", "-C", str(resolved_repo), "-c", "core.quotePath=false", "status", "--porcelain=v1",
+         "--untracked-files=all", "-z"],
         capture_output=True,
     )
     if status_proc.returncode != 0:

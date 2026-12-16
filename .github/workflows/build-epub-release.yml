@@ -24,6 +24,7 @@ concurrency:
 
 jobs:
   release-epubs:
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
 
     steps:
@@ -97,6 +98,7 @@ jobs:
           python tools/tests/run_tests.py
           python tools/check_project_docs.py
           python tools/check_speech_habits.py
+          python tools/prerelease.py guard
           python tools/publish_preflight.py --source EPUB
 
       - name: Create EPUB files

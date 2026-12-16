@@ -27,6 +27,7 @@ from proofread_packets import (  # noqa: E402
     write_new_artifacts,
 )
 from proofread_results import assemble_result, coverage_summary, validate_result
+from sync_core import japanese_reference
 
 
 REPO = Path(__file__).resolve().parents[1]
@@ -60,7 +61,7 @@ def build_parser() -> argparse.ArgumentParser:
     prepare = commands.add_parser("prepare", help="验证人工切片，冻结来源与最小上下文包")
     prepare.add_argument("--report-root", type=Path, required=True)
     prepare.add_argument("--jp-base", type=Path,
-                         default=REPO / ".cache/epub-work/japanese-text")
+                         default=japanese_reference(REPO))
     prepare.add_argument("--cn-base", type=Path, default=REPO / "EPUB")
     prepare.add_argument("--plan", type=Path, help="显式 JSON 归属；省略则读 slices/ids/*.txt")
     prepare.add_argument("--max-input-chars", type=int, default=60000,

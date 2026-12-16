@@ -18,8 +18,12 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
-from cli_output import configure_output
-from file_transaction import atomic_write_bytes
+if __package__:
+    from .cli_output import configure_output
+    from .file_transaction import atomic_write_bytes
+else:
+    from cli_output import configure_output
+    from file_transaction import atomic_write_bytes
 
 LOCK_FILENAME = ".sync.lock"
 MEMBER_PREFIX = ".sync-participant-"

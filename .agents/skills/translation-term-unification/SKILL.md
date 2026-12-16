@@ -29,7 +29,7 @@ description: index-X（某系列 EPUB 档案）译名／术语统一工作流。
 3. **只改行内文字，不增删物理行**，不动标签、属性、注音、资源引用、标题结构；标题语言保护规则见 `docs/translation-spec.md` 五.6；改完中日行数必须不变。
 4. **写入落点只有 `EPUB/`**（内容写入的唯一权威落点）。`.cache/` 一律只读，仅用于分析与中日对照。改完由 `publish_auto.py` 回流 OneDrive 与缓存。
 5. **任务脚本与映射数据不留仓库**：一次性修订属 `AGENTS.md`「工具与记录的边界」，不新增 `tools/fix_*.py`、`tools/*_overrides.json`。定位／替换脚本放在临时目录，跑完删除；复核与回退用 `git show` / `git revert`。
-6. **提交与裁定登记分工**：本次修改事实统一由提交承载，格式见 [提交规范](../../../docs/commit-spec.md)。「什么算裁定」的判据见 `docs/translation-name-rulings.md` §一，本文件不复述。**新增裁定条目必须经维护者确认；agent 只能提出候选与依据，不得自行写入裁定表**。
+6. **提交与裁定登记分工**：本次修改事实统一由提交承载，格式见 [提交规范](../../../docs/commit-spec.md)。「什么算裁定」的判据见 `docs/translation-name-rulings.md` §一，本文件不复述。**新增裁定条目必须经维护者确认；agent 只能提出候选与依据，不得自行写入裁定表**。涉及预发布卷的分树修改与共享裁定归属见[预发布维护](../../../docs/agents/prerelease.md)。
 
 ## 三、判定口径
 

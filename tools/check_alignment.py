@@ -30,6 +30,7 @@ import sys
 from pathlib import Path
 
 if __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     from .cli_output import configure_output
 else:
     from cli_output import configure_output
@@ -43,6 +44,7 @@ from alignment_rules import (
     template_exempt,
 )
 from epub_ids import book_id, content_sequence, is_list_packaging_header, is_packaging_header, japanese_book_id
+from sync_core import japanese_reference
 from xhtml_slots import LINE_BODY_FIRST, LINE_H1, LINE_H2, SLOT_COUNT
 from xhtml_structure import line_kind, PB_RE, books_by_id
 
@@ -616,7 +618,7 @@ def main() -> int:
     args = ap.parse_args()
     cache = args.cache or DEFAULT_CACHE
     cn_root = args.root or (cache / "chinese-text" if args.cache is not None else DEFAULT_ROOT)
-    jp_root = args.jp_root or cache / "japanese-text"
+    jp_root = args.jp_root or japanese_reference(REPO_ROOT, args.cache)
     if args.root is not None and not cn_root.is_dir():
         print(f"中文成品目录不存在：{cn_root}", file=sys.stderr)
         return 2

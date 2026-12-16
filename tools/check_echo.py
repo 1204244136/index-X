@@ -76,6 +76,7 @@ from alignment_rules import (  # noqa: E402
     TEXTUAL_IMAGE_HEADERS,
 )
 from xhtml_structure import header_index, pair_structure_problems  # noqa: E402
+from sync_core import japanese_reference  # noqa: E402
 
 KANA = r"\u3040-\u30ff"
 HAN = r"\u4e00-\u9fff"
@@ -1999,7 +2000,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="呼应一致性检查（只读，输出候选供回原文判定）")
     parser.add_argument("--book", action="append", default=[], help="作品号，如 S1_01；可重复")
     parser.add_argument("--root", type=Path, default=REPO_ROOT / "EPUB", help="中文成品根目录（默认 EPUB/）")
-    parser.add_argument("--jp-root", type=Path, default=REPO_ROOT / ".cache/epub-work/japanese-text",
+    parser.add_argument("--jp-root", type=Path, default=japanese_reference(REPO_ROOT),
                         help="日文参考根目录")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="输出目录")
     parser.add_argument("--min-frag", type=int, default=12, help="片段多译的最短日文字数")

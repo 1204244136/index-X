@@ -60,13 +60,15 @@ from typing import Any, Iterable, List, Optional, Tuple
 if __package__:
     from .cli_output import configure_output
     from .epub_ids import header_of, work_id as epub_work_id
+    from .sync_core import japanese_reference
 else:
     from cli_output import configure_output
     from epub_ids import header_of, work_id as epub_work_id
+    from sync_core import japanese_reference
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CN_CACHE = REPO_ROOT / ".cache" / "epub-work" / "chinese-text"
-DEFAULT_JP_CACHE = REPO_ROOT / ".cache" / "epub-work" / "japanese-text"
+DEFAULT_JP_CACHE = japanese_reference(REPO_ROOT)
 DEFAULT_EPUB_DIR = REPO_ROOT / "EPUB"
 
 # 小字假名映射到大字假名

@@ -28,12 +28,14 @@ from pathlib import Path
 from typing import Iterable
 
 if __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     from .cli_output import configure_output
 else:
     from cli_output import configure_output
 from alignment_rules import NON_PAIR_WORK_IDS, pairing_header_of
 from epub_ids import japanese_book_id
 from image_signature import dhash_image, hamming
+from sync_core import japanese_reference
 from xhtml_structure import books_by_id
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -876,7 +878,7 @@ def main(argv: list[str] | None = None) -> int:
     cache = (args.cache or DEFAULT_CACHE).resolve()
     cn_root = (args.root if args.root is not None else
                (cache / "chinese-text" if args.cache is not None else DEFAULT_ROOT)).resolve()
-    jp_root = (args.jp_root or cache / "japanese-text").resolve()
+    jp_root = (args.jp_root or japanese_reference(REPO_ROOT, args.cache)).resolve()
     missing = [f"{label}目录不存在：{root}" for label, root in (
         ("中文成品", cn_root), ("日文参考", jp_root)) if not root.is_dir()]
     if missing:

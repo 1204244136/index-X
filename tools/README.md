@@ -173,11 +173,11 @@ python tools/check_alignment.py --jp-root .cache/epub-work/japanese-text --requi
 
 ## 簇索引
 
-每个工具**只属于一个簇**：有 `__main__` 的 `.py` 进 C1–C6，无 `__main__` 的 `.py` 进 C0；`pull.ps1` 与两个配置 JSON 按消费它们的入口簇归属（`pull.ps1` → C1，BW 规则配置 → C2）。「入口数」是该簇成员表的行数；C0 是横向参考层，排在最后。各簇直达：[C1](#c1-同步与发布)、[C2](#c2-导入与交稿往返)、[C3](#c3-成品结构与配对修复)、[C4](#c4-门禁与体检)、[C5](#c5-内容质量)、[C6](#c6-检索与统计)、[C0](#c0-共享内核)。
+每个工具**只属于一个簇**：有 `__main__` 的 `.py` 进 C1–C6，无 `__main__` 的 `.py` 进 C0；`pull.ps1` 与配置 JSON 按消费它们的入口簇归属（`pull.ps1` → C1，BW 规则配置 → C2）。「入口数」是该簇成员表的行数；C0 是横向参考层，排在最后。各簇直达：[C1](#c1-同步与发布)、[C2](#c2-导入与交稿往返)、[C3](#c3-成品结构与配对修复)、[C4](#c4-门禁与体检)、[C5](#c5-内容质量)、[C6](#c6-检索与统计)、[C0](#c0-共享内核)。
 
 | 簇 | 定位（管什么／不管什么） | 入口数 | 主要门禁 |
 | --- | --- | --- | --- |
-| C1 同步与发布 | 三副本数据流、基线清单、打包与发布前检查；不管内容对错 | 8 | 预检、基线完整性、冲突方向 |
+| C1 同步与发布 | 三副本数据流、基线清单、打包、发布前检查与单卷预发布守门；不管内容对错 | 9 | 预检、基线完整性、冲突方向 |
 | C2 导入与交稿往返 | 源 ↔ 成品的构建（交稿 → 成品、成品 → 交稿、BW 分页源 → 章节）；不管成品的后续结构与规范 | 13 | 材料七项、逐章物理行数 |
 | C3 成品结构与配对修复 | 写盘型结构修复；不负责判定通过与否（判定在 C4） | 10 | 逐边界数量、行数与块对应 |
 | C4 门禁与体检 | 只读阻断与诊断；不修内容 | 16 | strict 非零即阻断 |
@@ -199,6 +199,20 @@ python tools/check_alignment.py --jp-root .cache/epub-work/japanese-text --requi
 | `manifest.py` | `python tools/manifest.py --update-books chinese-text/某书目录` | 写 `manifest.json` 基线；与同步入口共用缓存锁 | 只按已确认状态更新，不得掩盖未发布变化【P2】 | `test_publish_auto.py`、`test_sync_and_rename.py`、`test_sync_lock.py` |
 | `sync_lock.py` | `python tools/sync_lock.py --cache <缓存根> -- <命令及参数...>` | 缓存级互斥；包装子命令，受控继承同一锁 | 锁忙时退出 1；退出后自动释放；不判断内容取舍【无】 | `test_sync_lock.py` |
 | `publish_preflight.py` | `python tools/publish_preflight.py --from-git` / `--source EPUB [--jp-root …]` | 只读；自动识别 Git 分档（`G0`–`G3`）或校验显式范围，写显式报告 | 任一硬错误非零，不推进该书发布与基线；**含 `text_norm` 0 命中、`check_translation_spec.audit_book` 的 error 级**（P1–P26）与 `check_epub_health` 的 `note-structure`【P3】 | `test_publish_preflight.py` |
+| `prerelease.py` | `python tools/prerelease.py status` | 只读守门；不写盘、不建分支、不改书目、不推送、不上传 | 预发布分支只能含本卷 `EPUB/`；归档、站点书目与作品对照表失配即阻断【P3】 | `test_prerelease.py` |
+
+### 单卷预发布
+
+`python tools/prerelease.py <子命令>` 为纯只读守门器；建分支、独立 worktree、`rebase` 与 `merge --ff-only` 转正均使用原生 Git，步骤与分工见[预发布维护](../docs/agents/prerelease.md)。
+
+| 子命令 | 行为 |
+| --- | --- |
+| `status` | 核对 `master`、`EPUB/`、`site/catalog-data.js` 预发布标记、本地分支与关联 worktree，报告领先／落后数与越界改动；存在越界或归属错误时非零退出。 |
+| `guard` | 校验正式 `EPUB/`、`site/catalog-data.js` 与 `docs/work-correspondence.md` 中的已成品／预发布集合及书名一致且无重叠，供本地与 CI 调用。 |
+| `check <作品号> [--require-jp]` | 核对无越界改动后，以 `git archive` 提取不可变提交中的本卷成品到临时目录，按当前主线规则运行 `publish_preflight.py` 与跨书 UUID 唯一性核验。 |
+| `pull-scope --epub <EPUB> --cache <CACHE>` | 供 `pull.ps1` 在加锁前调用，输出正式拉取必须跳过的预发布中文作品号。 |
+
+预发布工作树的中文镜像由 `publish_auto.py` 首次本地同步时初始化。预检、配对、呼应、译名、原文检索等入口通过 `sync_core.japanese_reference()` 自动优先本工作树日文参考，缺失时只读复用主工作树日文源（显式指定参考目录时沿用指定位置）。主线 `check_illustration_mapping.py` 全表检查单列已登记但正文尚未入库的预发布映射，点名 `--book` 或缺失正式目录仍按错误阻断。正式 Release、Pages 与自动规范化 workflow 仅在 `master` 执行，Release 额外运行 `guard`。
 
 ### 统一入口
 
@@ -231,7 +245,7 @@ B 不是 agent 的常规编辑入口，只用于同步器／导入流程已生�
 
 两者支持 `--cache`、`--epub`、`--pattern`、`--only-books`、`--no-upload`、`--force` 和外部目标路径；B 有 `--side`、`--sync-only`，C 有 `--overwrite-cache`。删除随增量镜像传播；`--no-upload` 只省外部上传，不应被描述为完成分发。`--sync-only` 不打包上传，不创建新的已上传事实。B/C 在处理完选书后按成功书目一次合并新旧文件哈希，再保存清单。
 
-**预发布分支上传阻断**：`--epub` 所在 Git 工作区的当前分支名以 `prerelease/` 开头时，`publish_auto.py`、`publish.py`、`publish_epub.py` 自动按 `--no-upload` 执行，并输出 `[上传阻断]` 提示：不打包上传 OneDrive，B 的整本删除也不删外部 `.epub`，`pull-state.tsv` 不推进；本地缓存、归档与清单照常同步。统一入口在计划中标注「跳过 OneDrive 上传」，并给 B/C 子命令追加 `--no-upload`。阻断不提供命令行开关绕过，正式发布须在合并回非预发布分支后执行；`--epub` 不在 Git 工作区内、HEAD 游离或 git 不可用时不触发阻断。流程 A（拉取）不受影响。判定与提示由 `sync_core.upload_block_reason()`／`enforce_upload_block()` 统一提供，测试见 `test_sync_and_rename.py`、`test_publish_auto.py`。
+**预发布分支同步边界**：`prerelease/<作品号>` 必须使用独立 Git worktree。`publish_auto.py`、`publish_epub.py` 只允许本卷中文归档走流程 C，自动追加 `--no-upload`，写入该 worktree 自己的 `.cache/epub-work/`，不查询或推进 OneDrive；`publish.py` 和 `pull.ps1` 在预发布工作树中拒绝反向拉取、流程 B 或跨卷选书。主线同步通过 `prerelease.py pull-scope` 排除在 `site/catalog-data.js` 标为预发布或尚未入库的中文卷，避免把预发布内容误判为删除或覆盖；游离 HEAD、未知分支和生产目标路径默认阻断。判定逻辑集中于 `sync_core.py`，测试见 `test_prerelease.py`、`test_sync_and_rename.py`、`test_publish_auto.py`。
 
 C 的 `--overwrite-cache` 以归档为准，全量重建本次受影响的缓存书，清除其独有增删改；普通 C 仍按变化文件增量镜像。冲突书未显式覆盖时计入失败，其他正常书可完成，但整批返回 1；只为成功书推进清单。B 按书识别“目录已不存在且检测结果全部为删除”的整本删除，与普通修改同批处理；现存书仍执行完整预检。整书删除只在中文侧清理归档；先验证外部目标，再将归档、外部包与 pull-state 纳入同一回滚事务，删除或状态更新失败时恢复这些目标。
 
@@ -932,7 +946,7 @@ python tools/tests/run_tests.py
 | `path_safety.py` | 无 CLI（共享模块） | ZIP 路径安全、解包残留识别与显式报告目标冲突检查 | 【无】 | `test_path_safety.py` |
 | `proofread_packets.py` | 无 CLI（共享模块） | 复核清单、冻结来源与逐片读取，写入仅由显式 apply 入口触发 | 【无】 | `test_proofread_packets.py` |
 | `proofread_results.py` | 无 CLI（共享模块） | 显式判定装配、日文引句核验和有效报告对账 | 【无】 | `test_proofread_results.py` |
-| `sync_core.py` | 无 CLI（共享模块） | 差异、镜像、上传状态与拉取状态 | 【无】 | `test_publish_auto.py`、`test_sync_and_rename.py` |
+| `sync_core.py` | 无 CLI（共享模块） | 差异、镜像、上传状态、拉取状态、预发布书目读取、分支同步范围与只读日文参考路径 | 【无】 | `test_publish_auto.py`、`test_sync_and_rename.py`、`test_prerelease.py` |
 | `xhtml_slots.py` | 无 CLI（共享模块） | 固定行模板 L1–L6 的槽位行号与名称常量；译注页固定 h1 常量 `NOTE_H1` | 【无】 | 由调用方测试覆盖：`test_alignment.py`、`test_bw_preprocess.py`、`test_heading_breaks.py` |
 | `xhtml_structure.py` | 无 CLI（共享模块） | 物理行类型、保守配对与页边界修复前提 | 【无】 | `test_xhtml_structure.py` |
 | `xhtml_template.py` | 无 CLI（共享模块） | 固定模板纯重建 | 【无】 | `test_xhtml_and_merge.py` |
@@ -955,7 +969,7 @@ python tools/tests/run_tests.py
 | `xhtml_slots.py` | 固定行模板 L1–L6 的槽位行号与名称常量（唯一来源）；译注页固定 h1 常量 `NOTE_H1`（唯一来源，`docx2epub.py` 与 `import_build_text.py` 共用） | 槽位判定策略：配对／分页／合并三类契约的宽严不同，留在各入口实现；译注页结构判据留在 `check_epub_health.find_note_structure_problems` |
 | `xhtml_structure.py` | 物理行类型、保守配对与页边界修复前提 | 语义拆合或猜测未确认偏移 |
 | `notes_core.py` | Note 解析和阅读顺序 | 同步、发布方向 |
-| `sync_core.py` | 差异、镜像、上传状态与拉取状态 | 冲突取舍和方向选择 |
+| `sync_core.py` | 差异、镜像、上传状态、拉取状态、分支同步范围与只读日文参考路径 | 冲突取舍和方向选择 |
 | `edit_safety.py` | 写目标与显式暂存范围的限制 | 决定修改语义是否正确 |
 | `path_safety.py` | ZIP 路径安全、解包残留识别及报告与受保护输入／输出路径的冲突检查 | 内容／语言规范 |
 | `epub_structure.py` | 共用的容器、OPF spine、XML 与资源引用检查；`opf_relations` 返回有序 manifest/spine 事实，`xml_references`／`css_references` 返回有序原始引用，`resolve_reference` 解析书内路径 | 工具编排与成品模板选择；事实采集入口不负责文件选择、XML 解析与异常处理、重复 ID／缺项／媒体类型判定、锚点采集及体检的存在性／越界／fragment 策略 |

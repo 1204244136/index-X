@@ -76,6 +76,7 @@ from check_alignment import (
     afterword_offset, allowed_pair_differences, check_file, has_body, order_swap_offset,
     pair_problems,
 )
+from sync_core import japanese_reference
 
 from line_similarity import (L1_MATCH_THRESHOLD, LineInfo as LineData,
                              compute_similarity as compute_heuristic_sim, parse_line)
@@ -990,7 +991,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--cache 与 --root/--jp-root 不能同时使用")
     cache = args.cache if args.cache is not None else CACHE_DEFAULT
     cn_root = args.root if args.root is not None else (cache / "chinese-text" if args.cache is not None else ROOT_DIR / "EPUB")
-    jp_root = args.jp_root if args.jp_root is not None else cache / "japanese-text"
+    jp_root = args.jp_root or japanese_reference(ROOT_DIR, args.cache)
     notes: list[str] = []
     try:
         units = collect_pairing_units(
