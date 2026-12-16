@@ -140,19 +140,16 @@ class SemanticPipelineTests(unittest.TestCase):
                     semantic.SemanticStructureError, f"{missing} 缺少可核验正文"):
                 semantic.run_vector_analysis(japanese, chinese, object())
 
-    def test_confirmed_afterword_rule_limits_l2_to_shared_body(self):
+    def test_s5_appended_afterword_fails_before_l2(self):
         with tempfile.TemporaryDirectory() as tmp:
             cache = Path(tmp)
             add_unit(cache, "S5_01_03", 6)
             jp = next((cache / "japanese-text").rglob("*.xhtml"))
             jp.write_text(jp.read_text(encoding="utf-8").replace(
                 "</body>", "<p>あとがき</p>\n" + "<p>后记</p>\n" * 10 + "</body>"), encoding="utf-8")
-            with patch.object(semantic, "get_embedding_model", return_value=object()), \
-                    patch.object(semantic, "run_vector_analysis", return_value=PASS_ANALYSIS) as analyse:
-                self.assertEqual(semantic.run_pipeline(cache, strict=True), 0)
-            self.assertEqual(len(analyse.call_args.args[0]), len(analyse.call_args.args[1]))
-            report = (cache / "semantic-alignment-summary.tsv").read_text(encoding="utf-8-sig")
-            self.assertIn("后记迁出", report)
+            with patch.object(semantic, "get_embedding_model") as model:
+                self.assertEqual(semantic.run_pipeline(cache, strict=True), 1)
+                model.assert_not_called()
 
     def test_invalid_xml_fails_structure_before_loading_model(self):
         with tempfile.TemporaryDirectory() as tmp:

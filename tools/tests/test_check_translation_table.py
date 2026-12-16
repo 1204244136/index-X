@@ -833,13 +833,15 @@ class TranslationHostTests(unittest.TestCase):
                                 None, self.HOST)
         self.assertEqual(recs[0]["status"], "missing")
 
-    def test_repo_mapping_registers_the_known_host(self):
-        """仓库映射表必须含已确认的 S5_02_03→S5_02_01。"""
-        try:
-            from alignment_rules import TRANSLATION_HOST
-        except ImportError:  # pragma: no cover
-            self.skipTest("无法导入 alignment_rules")
-        self.assertEqual(TRANSLATION_HOST.get("S5_02_03"), "S5_02_01")
+    def test_s5_names_must_be_in_their_own_book(self):
+        from alignment_rules import TRANSLATION_HOST
+
+        for source, host in (("S5_01_03", "S5_01_01"), ("S5_02_03", "S5_02_01")):
+            with self.subTest(source=source):
+                recs, _, _ = compare(self.ENTRY, {source: "テスト"},
+                                     {source: "正文", host: "译文"}, None, TRANSLATION_HOST)
+                self.assertEqual(recs[0]["status"], "missing")
+                self.assertEqual(recs[0]["cn_host"], "")
 
 
 class SettledAnchorTests(unittest.TestCase):

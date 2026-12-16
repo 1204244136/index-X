@@ -229,6 +229,20 @@ class DiffCliInputTests(unittest.TestCase):
             self.assertIn("S1_01-02", report.read_text(encoding="utf-8-sig"))
             self.assertEqual(self.invoke([*argv, "--strict"])[0], 1)
 
+    def test_s5_residual_afterword_is_a_line_count_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp)
+            for side in ("chinese-text", "japanese-text"):
+                book = cache / side / "【S5_01_03】外典"
+                book.mkdir(parents=True)
+                body = "<html><body>\n<p>正文</p>\n"
+                if side == "japanese-text":
+                    body += "<p>あとがき</p>\n" + "<p>後書。</p>\n" * 10
+                (book / "S5_01_03-06.xhtml").write_text(body + "</body></html>\n", encoding="utf-8")
+            code, out, _ = self.invoke(["--cache", str(cache), "--no-progress", "--strict"])
+            self.assertEqual(code, 1)
+            self.assertIn("行数不等 JP14 vs CN3", out)
+
     def test_unknown_selected_work_is_not_silently_dropped(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

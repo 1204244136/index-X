@@ -688,7 +688,7 @@ def compare(entries: list[dict[str, str]], jp_books: dict[str, str],
     不会被误报成术语未落地。
 
     `translation_host` 是**译文归属映射**（`alignment_rules.TRANSLATION_HOST`）：
-    某作品的部分中文译文落在另一本书时（如 S5_02_03 的中文后记归入 S5_02_01），
+    某作品的部分中文译文落在另一本书时，
     只在本作品的中文侧找会误报未落地。给了映射后，自己书未命中时**再到归属书找**，
     命中则在 `cn_host` 标出实际所在的书。
 

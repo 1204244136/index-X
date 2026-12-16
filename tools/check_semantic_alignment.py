@@ -73,7 +73,7 @@ if __package__:
 else:
     from cli_output import configure_output
 from check_alignment import (
-    afterword_offset, allowed_pair_differences, check_file, has_body, order_swap_offset,
+    allowed_pair_differences, check_file, has_body, order_swap_offset,
     pair_problems,
 )
 from sync_core import japanese_reference
@@ -615,11 +615,6 @@ def strict_pair_lines(
         return japanese, chinese, problems, ""
     rules = allowed_pair_differences(header, japanese, chinese) or ()
     note = ""
-    if "afterword-moved" in rules:
-        start = afterword_offset(japanese, chinese)
-        assert start is not None
-        japanese = japanese[:start - 1] + japanese[-1:]
-        note = "已确认后记迁出；L2 同行范围只含两侧共同正文，迁出后记不参与"
     if "section-order" in rules:
         start = order_swap_offset(japanese, chinese)
         assert start is not None

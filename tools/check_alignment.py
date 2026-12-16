@@ -89,7 +89,6 @@ _L6_WRAPPED_P_RE = re.compile(
 _H12_OPEN_LINE_RE = re.compile(r"^\s*<h[12]\b")
 _H1_SEARCH_RE = re.compile(r"<h1\b", re.I)
 _H2_SEARCH_RE = re.compile(r"<h2\b")
-_BODY_CLOSE_LINE_RE = re.compile(r"^\s*</body", re.I)
 
 def read_lines(path: Path) -> list[str]:
     return path.read_text(encoding="utf-8", errors="ignore").splitlines()
@@ -207,10 +206,6 @@ def h2_lines(lines: list[str]) -> list[int]:
     return [i + 1 for i, line in enumerate(lines) if "<h2" in line and _H2_SEARCH_RE.search(line)]
 
 
-def standalone_br_lines(lines: list[str]) -> list[int]:
-    return [i + 1 for i, line in enumerate(lines) if ("<br" in line or "<BR" in line) and BR_LINE_RE.match(line)]
-
-
 def _scan_anchors(lines: list[str]) -> tuple[list[int], list[int], list[int], list[int], list[int]]:
     """单趟采集 pair_problems_raw 所需的 5 类行号，保持与独立辅助函数完全同口径。"""
     h2s: list[int] = []
@@ -239,40 +234,8 @@ def _scan_anchors(lines: list[str]) -> tuple[list[int], list[int], list[int], li
 
 
 PAIR_RULE_LABELS = {
-    "afterword-moved": "中文侧后记移入合订卷内另一部作品（见 alignment_rules.PAIR_RULES）",
     "section-order": "中文侧小节标题在分页边界前、日文快照在后（见 alignment_rules.PAIR_RULES）",
 }
-
-
-def afterword_offset(japanese: list[str], chinese: list[str]) -> int | None:
-    """日文末尾的「あとがき」整段（含空行与 `<br/>`）在中文侧本就不存在。
-
-    返回「あとがき」独占行的行号（1 起）；形状不符返回 None。成立条件必须**完全**
-    解释掉行数差异，否则不吃这条例外（日文的 `</body></html>` 在页尾，中文的也在
-    页尾，所以两边都比到闭合行之前）：
-      1. 日文某行独占 `<p>あとがき</p>`，且其后到页尾至少 10 行（整个后记）；
-      2. 日文去掉该行及其后全部正文后，**行数与中文侧闭合行之前相等**；
-      3. 截断后的 `<br/>` 位置与中文侧一致。
-
-    中文侧的后记被有意合并到同一合订卷的另一部作品里
-    （`S5_01_03-Information.xhtml` 明写「（后记在【S5_01_01】…神裂火织篇 中）」）。
-    """
-    def without_closing(lines: list[str]) -> list[str]:
-        return lines[:-1] if lines and _BODY_CLOSE_LINE_RE.match(lines[-1]) else lines
-
-    cn_head = without_closing(chinese)
-    for index, line in enumerate(japanese, 1):
-        if line.strip() != "<p>あとがき</p>":
-            continue
-        if len(japanese) - index < 10:
-            return None
-        jp_head = japanese[:index - 1]
-        if len(jp_head) != len(cn_head):
-            return None
-        if standalone_br_lines(jp_head) != standalone_br_lines(cn_head):
-            return None
-        return index
-    return None
 
 
 def order_swap_offset(japanese: list[str], chinese: list[str]) -> int | None:
@@ -316,8 +279,6 @@ def allowed_pair_differences(header: str, japanese: list[str],
     rule = PAIR_RULES.get(header)
     if rule is None:
         return None
-    if rule == "afterword-moved":
-        return ("afterword-moved",) if afterword_offset(japanese, chinese) else None
     if rule == "section-order":
         return ("section-order",) if order_swap_offset(japanese, chinese) is not None else None
     return None
@@ -331,9 +292,6 @@ def apply_pair_rules(header: str, japanese: list[str], chinese: list[str],
         return problems, ""
     remaining = []
     for problem in problems:
-        if "afterword-moved" in rules and (
-                problem.startswith("行数") or problem.startswith("<br/> 位置")):
-            continue
         if "section-order" in rules and (
                 problem.startswith("h2 位置") or problem.startswith("图片行")):
             continue
@@ -359,28 +317,17 @@ def pair_problems_raw(header: str, japanese: list[str], chinese: list[str]) -> l
         problems.append(f"图片行 JP{japanese_images} vs CN{chinese_images}")
     if japanese_br != chinese_br:
         problems.append(f"<br/> 位置 JP{japanese_br} vs CN{chinese_br}")
-    # Evaluate new anchors over the reviewed common range/order, so exceptions
-    # cannot hide unrelated differences or report intentional moved backmatter.
-    rules = allowed_pair_differences(header, japanese, chinese) or ()
-    if rules:
-        jp_common, cn_common = japanese, chinese
-        if "afterword-moved" in rules:
-            offset = afterword_offset(japanese, chinese)
-            jp_common = japanese[:offset - 1] + japanese[-1:]
-        if "section-order" in rules:
-            offset = order_swap_offset(japanese, chinese)
+    # 对已确认的小节顺序互换，仅还原中文的相邻两行后重算标题和分页位置。
+    if PAIR_RULES.get(header) == "section-order":
+        offset = order_swap_offset(japanese, chinese)
+        if offset is not None:
             cn_common = list(chinese)
             cn_common[offset - 1], cn_common[offset] = cn_common[offset], cn_common[offset - 1]
-        for label, matcher in (("h1 位置", _H1_SEARCH_RE), ("pb 位置", PB_RE)):
-            jp_positions = [i for i, line in enumerate(jp_common, 1) if matcher.search(line)]
-            cn_positions = [i for i, line in enumerate(cn_common, 1) if matcher.search(line)]
-            if jp_positions != cn_positions:
-                problems.append(f"{label} JP{jp_positions} vs CN{cn_positions}")
-    else:
-        if jp_h1 != cn_h1:
-            problems.append(f"h1 位置 JP{jp_h1} vs CN{cn_h1}")
-        if jp_pb != cn_pb:
-            problems.append(f"pb 位置 JP{jp_pb} vs CN{cn_pb}")
+            _, _, _, cn_h1, cn_pb = _scan_anchors(cn_common)
+    if jp_h1 != cn_h1:
+        problems.append(f"h1 位置 JP{jp_h1} vs CN{cn_h1}")
+    if jp_pb != cn_pb:
+        problems.append(f"pb 位置 JP{jp_pb} vs CN{cn_pb}")
     return problems
 
 
@@ -504,6 +451,11 @@ def audit_roots(
             checked += 1
             allow_packaging = bool(allow_list) and is_list_packaging_header(header)
             problems = [] if template_exempt(book) else check_file(lines, allow_packaging)
+            # Cold Game 不参与逐行比较，不能依靠行数差识别误留的合订卷后记。
+            if side == "日" and header == "S5_02_03-01":
+                for number, line in enumerate(lines, 1):
+                    if "あとがき" in line and TAG_RE.sub("", line).strip() == "あとがき":
+                        problems.append(f"L{number} 残留合订卷后记，应独立收录于 S5_02_01-10")
             add(side, book, relative(path), header, False, problems)
 
     paired_jp: set[str] = set()
@@ -579,6 +531,7 @@ def audit_roots(
         check_side(cn_id, cn_all, "中", is_list_packaging_header)
         if len(bad) == before:
             add("中", cn_id, relative(cn_dir), "-", False, [],
+                "已登记非同一形态，仅单侧模板检查" if cn_id in NON_PAIR_WORK_IDS else
                 "无日文对应作品，仅单侧模板检查")
     for jp_id, jp_dir in sorted(jp_books.items(), key=lambda item: item[0] or ""):
         if jp_id is None or jp_id in paired_jp:
@@ -589,6 +542,7 @@ def audit_roots(
         check_side(jp_id, jp_all, "日", False)
         if len(bad) == before:
             add("日", jp_id, relative(jp_dir), "-", False, [],
+                "已登记非同一形态，仅单侧模板检查" if jp_id in NON_PAIR_WORK_IDS else
                 "无中文对应作品，仅单侧模板检查")
 
     # A directory-level note is not evidence that any XHTML was inspected.

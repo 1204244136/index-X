@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from xml.etree import ElementTree as ET
 from pathlib import Path
 from unittest.mock import patch
 
@@ -48,6 +49,81 @@ def create_source(source: Path, pages: tuple[int, ...] = (1, 2), *, vol: int = 1
         for info in splitter._zip_infos(entries):
             archive.writestr(info, entries[info.filename])
     return path
+
+
+class AnthologyAfterwordTests(unittest.TestCase):
+    def source(self, root: Path, vol: int, *, replace: tuple[str, str] | None = None):
+        spec = splitter.SPLIT_SPECS[vol - 1]
+        afterword = spec["afterword"]
+        page = afterword.page
+        path = create_source(root, tuple(range(1, page + 1)), vol=vol)
+        with zipfile.ZipFile(path) as z:
+            entries = {k: z.read(k) for k in z.namelist()}
+        name = f"item/xhtml/p-{page:03d}.xhtml"
+        prefix = entries[name].decode().split("<h1>")[0]
+        blocks = ["", "", "<p>あとがき</p>",
+                  "<p><br/></p>", "<p><br/></p>", f"<p>{afterword.opening}</p>"]
+        for n in range(1, sum(afterword.groups[:2])):
+            blocks.append(f"<p>段落{n}</p>")
+        blocks += ["<p><br/></p>", "<p><br/></p>", "<p>謝辞</p>", "<p>読者へ</p>",
+                   "<p><br/></p>", "<p>結び</p>", "<p>その二</p>", "<p><br/></p>", "<p>追記</p>",
+                   '<div class="align-end">', "<p><ruby>鎌池和馬<rt>かまちかずま</rt></ruby></p>", "</div>"]
+        entries[name] = (prefix + "\n".join(blocks) + "\n</div>\n</body>\n</html>\n").encode()
+        opening = "item/xhtml/p-002.xhtml"
+        entries[opening] = entries[opening].replace("章2".encode(), (
+            '<ruby>海<rt>うみ</rt></ruby><img alt="R"/>').encode())
+        if replace:
+            old, new = replace
+            for key in entries:
+                entries[key] = entries[key].replace(old.encode(), new.encode())
+        with zipfile.ZipFile(path, "w") as z:
+            for info in splitter._zip_infos(entries):
+                z.writestr(info, entries[info.filename])
+        return spec
+
+    def test_first_two_volumes_pair_with_first_work_and_only_once(self):
+        for vol, expected, breaks in ((1, 19, [7, 10, 13, 16]), (2, 20, [9, 11, 14, 17])):
+            with self.subTest(vol=vol), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                spec = self.source(root, vol)
+                first, middle, last = splitter.prepare_split_plans(root, [spec])
+                name = f"item/xhtml/{first.book_id}-10.xhtml"
+                content = first.entries[name].decode().splitlines()
+                self.assertEqual(len(content), expected)
+                self.assertEqual(content[3:5], ["<h1>あとがき</h1>", ""])
+                self.assertEqual([n for n, line in enumerate(content, 1) if line == "<br/>"], breaks)
+                self.assertIn("<rt>かまちかずま</rt>", content[-2])
+                self.assertFalse(any("あとがき".encode() in v for b in (middle, last) for v in b.entries.values()))
+                self.assertNotIn("item/nav.xhtml", middle.entries)
+                for b in (first, last):
+                    opf = ET.fromstring(b.entries["item/standard.opf"])
+                    refs = {m.get("id"): m.get("href") for m in opf.findall(".//{*}manifest/{*}item")}
+                    order = [refs[m.get("idref")] for m in opf.findall(".//{*}spine/{*}itemref")]
+                    self.assertEqual(refs["nav"], "nav.xhtml")
+                    nav = ET.fromstring(b.entries["item/nav.xhtml"])
+                    links = nav.findall(".//{*}a")
+                    self.assertEqual([a.get("href") for a in links], order)
+                    if b is first:
+                        self.assertEqual(links[-1].text, "あとがき")
+                        self.assertEqual(links[1].text, "海R")
+                        self.assertEqual("item/" + order[-1], name)
+                    else:
+                        self.assertIn(b'<p class="pb">', b.entries["item/" + order[-1]])
+
+    def test_changed_source_fails_before_installation(self):
+        for old, new in [
+            ("<p>あとがき</p>", "<p>付録</p>"),
+            ("<p>謝辞</p>", ""),
+            ("<p>読者へ</p>", "<p><br/></p><p>読者へ</p>"),
+            ("鎌池和馬<rt>", "別人<rt>"),
+            ('<itemref idref="page27"/>', '<itemref idref="page26"/>'),
+            ("<p>正文26</p>", "<p>あとがき</p>"),
+        ]:
+            with self.subTest(old=old), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                spec = self.source(root, 1, replace=(old, new))
+                with self.assertRaises(ValueError):
+                    splitter.prepare_split_plans(root, [spec])
 
 
 class SplitPreflightTests(unittest.TestCase):

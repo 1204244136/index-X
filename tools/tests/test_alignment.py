@@ -184,43 +184,17 @@ class AlignmentTests(unittest.TestCase):
             self.assertNotIn("同一物理行包含多个正文块", report)   # 模板项已豁免
             self.assertIn("内容序 -00 非法", report)               # 其它检查仍生效
 
-    def test_pair_rules_only_cancel_the_problem_they_explain(self):
-        """确认过的例外只抵消它解释得了的问题项，其余差异照报。"""
+    def test_s5_final_chapter_rejects_a_residual_afterword(self):
         header = "S5_01_03-06"
-        jp = xhtml(["<p>一</p>", "<p>本文</p>"]).splitlines()
-        cn = xhtml(["<p>一</p>"]).splitlines()          # 少一行
-        # 没有「あとがき」形状 → 规则不生效，行数差异必须保留
-        self.assertIn("行数", " ".join(check_alignment.pair_problems(header, jp, cn)))
-
-        # 后记形状成立：日文比中文多出「あとがき」+ 10 行，
-        # 去掉这段后行数与 <br/> 位置都与中文一致（两侧闭合行都在页尾）。
-        # 注意日文的 `</body></html>` 在页尾，扣除的是「あとがき」到闭合行之间的正文。
-        cn_after = xhtml(["<p>一</p>"]).splitlines()
-        jp_after = cn_after[:-1] + ["<p>あとがき</p>"] + ["<p>后</p>"] * 10 + ["</body></html>"]
-        self.assertEqual(check_alignment.afterword_offset(jp_after, cn_after), 7)
-        self.assertEqual(check_alignment.pair_problems(header, jp_after, cn_after), [])
-        # 行数差确实被规则解释掉了（不抵消的话会报 18 vs 7）
-        self.assertIn("行数", " ".join(check_alignment.pair_problems_raw(
-            header, jp_after, cn_after)))
-
-        # 中文侧另有 <br/> 差异 → 规则不得把它一起放掉，但同时仍抵消行数项
-        cn_br = cn_after[:3] + ["<br/>"] + cn_after[3:]
-        self.assertIsNone(check_alignment.afterword_offset(jp_after, cn_br))
-        problems = check_alignment.pair_problems(header, jp_after, cn_br)
-        self.assertTrue(problems)
+        cn = xhtml(['<p class="pb">全都毁掉。</p>']).splitlines()
+        jp = xhtml(['<p class="pb">全部ぶっ壊すだけだ。</p>']).splitlines()
+        self.assertEqual(check_alignment.pair_problems(header, jp, cn), [])
+        # 故事结尾若又接上一份后记，行数、分页与空段差异均应照报。
+        old = jp[:-1] + ["<p>あとがき</p>", "<br/>"] + ["<p>後書。</p>"] * 10 + [jp[-1]]
+        problems = check_alignment.pair_problems(header, old, cn)
+        self.assertIn(f"行数 {len(old)} vs {len(cn)}", problems)
         self.assertTrue(any(p.startswith("<br/> 位置") for p in problems))
-
-        # 日文尾部与「后记」形状不符（没有独占的 あとがき 行）→ 例外不成立
-        jp_no_marker = cn_after[:-1] + ["<p>本文</p>"] * 11 + ["</body></html>"]
-        self.assertIsNone(check_alignment.afterword_offset(jp_no_marker, cn_after))
-        self.assertTrue(check_alignment.pair_problems(header, jp_no_marker, cn_after))
-
-    def test_afterword_rule_requires_an_afterword(self):
-        lines = xhtml(["<p>一</p>"]).splitlines()
-        self.assertIsNone(check_alignment.afterword_offset(lines, lines))
-        # 后面不足 10 行
-        short = ["<p>一</p>", "<p>あとがき</p>", "<p>x</p>", "</body></html>"]
-        self.assertIsNone(check_alignment.afterword_offset(short, short))
+        self.assertIsNone(check_alignment.allowed_pair_differences(header, old, cn))
 
     def test_section_order_rule_requires_a_pure_swap(self):
         jp = ["<h1>t</h1>", "", "<p>a</p>", '<p><img src="x"/></p>', "<h2>6</h2>", "<p>b</p>"]
@@ -240,7 +214,6 @@ class AlignmentTests(unittest.TestCase):
         self.assertEqual(
             alignment_rules.PAIR_RULES,
             {
-                "S5_01_03-06": "afterword-moved",
                 "S5_01_02-09": "section-order",
                 "S1_05-02": "right-wrapper",
                 "S1_05-03": "right-wrapper",
@@ -250,11 +223,27 @@ class AlignmentTests(unittest.TestCase):
                 "S5_04_01-09": "right-wrapper",
             })
         for header, rule in alignment_rules.PAIR_RULES.items():
-            self.assertIn(rule, ("afterword-moved", "section-order", "right-wrapper"), header)
+            self.assertIn(rule, ("section-order", "right-wrapper"), header)
 
     def test_fixed_layout_work_is_not_paired(self):
-        """S5_02_03 日文是一页式固定版式，与中文文本化重排无法逐行对应。"""
+        """S5_02_03 的中日标题与留白位置不同，无法逐行对应。"""
         self.assertIn("S5_02_03", alignment_rules.NON_PAIR_WORK_IDS)
+
+    def test_cold_game_single_side_rejects_a_residual_afterword(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cn, jp = Path(tmp) / "cn", Path(tmp) / "jp"
+            for root in (cn, jp):
+                directory = root / "【S5_02_03】书"
+                directory.mkdir(parents=True)
+                (directory / "S5_02_03-01.xhtml").write_text(xhtml(["<p>本文にあとがきと書く。</p>"]), encoding="utf-8")
+            rows, bad, _ = check_alignment.audit_roots(cn, jp)
+            self.assertEqual(bad, [])
+            self.assertEqual(sum("非同一形态" in row[6] for row in rows), 2)
+            file = next(jp.rglob("*.xhtml"))
+            file.write_text(xhtml(["<p>正文。</p>", "<p>あとがき</p>", "<p>署名</p>"]), encoding="utf-8")
+            _, bad, _ = check_alignment.audit_roots(cn, jp)
+            self.assertEqual(len(bad), 1)
+            self.assertIn("L7 残留合订卷后记", bad[0][5])
 
     def test_one_sided_body_is_reported_not_silently_skipped(self):
         """只有一侧有正文时是真实结构差异，必须报告。

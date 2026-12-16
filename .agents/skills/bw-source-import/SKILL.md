@@ -42,6 +42,8 @@ python tools/split_s5_epubs.py 显式源目录 --packed-out 显式打包暂存 -
 
 默认预览；两个输出路径必填且**视为显式暂存**，不能位于仓库缓存或 OneDrive。`SPLIT_SPECS` 是已确认源卷与页区间的唯一实现数据，新增卷先核对页区间再改规格。全部源、规格、页区间、资源与产物契约在输出前完成验证。
 
+拆分产物已完成预处理与章节合并，按 `--merged --check` 与 `check_alignment.py --strict --require-jp` 核验；外典后记来源与边界见[拆分合同](../../../tools/README.md#s5-合订卷拆分)。
+
 ### 2. 分页预处理
 
 ```powershell

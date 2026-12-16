@@ -137,11 +137,24 @@ class LoadPairsTests(unittest.TestCase):
             self.assertEqual(rows, [])
             self.assertTrue(any("非同一形态" in n for n in notes))
 
+    def test_s5_afterwords_and_the_last_ordinary_chapter_are_paired(self):
+        for work, suffix in (("S5_01_01", "10"), ("S5_02_01", "10"), ("S5_01_03", "06")):
+            with self.subTest(work=work), tempfile.TemporaryDirectory() as tmp:
+                cn_root, jp_root = build_fixture(Path(tmp), work)
+                cn = next(cn_root.rglob("*.xhtml"))
+                jp = next(jp_root.rglob("*.xhtml"))
+                seq = f"{work}-{suffix}"
+                role = "Afterwords" if suffix == "10" else "Chapter5"
+                cn.rename(cn.with_name(f"{seq}_{role}.xhtml"))
+                jp.rename(jp.with_name(f"{seq}.xhtml"))
+                rows, notes = load_pairs(work, cn_root, jp_root)
+                self.assertEqual(notes, [])
+                self.assertEqual({r["seq"] for r in rows}, {seq})
+
     @patch("check_echo.MANUAL_ALIGNMENT_HEADERS", frozenset({"S1_02-01"}))
     def test_skips_registered_pair_exceptions_and_packaging(self):
         cases = [
             ("S2_14", "02", "文本化图片"),
-            ("S5_01_03", "06", "afterword-moved"),
             ("S5_01_02", "09", "section-order"),
             ("S1_02", "01", "人工对齐"),
         ]

@@ -351,24 +351,6 @@ def section_order_swap(pairs: list[AlignedPair]) -> bool:
     return False
 
 
-def afterword_moved(jp_raw: list[str], cn_raw: list[str]) -> bool:
-    """是否为已确认的 afterword-moved 例外形状。
-
-    直接复用 `check_alignment.afterword_offset`，避免两处各写一份判定而漂移；
-    该模块不可用时保守返回 False（照常报告差异，不静默吞掉）。
-    """
-    try:
-        from check_alignment import afterword_offset
-    except ImportError:
-        try:
-            from tools.check_alignment import afterword_offset
-        except ImportError:
-            return False
-    return afterword_offset(jp_raw, cn_raw) is not None
-
-
-
-
 def run_batch(cache: Path, only_diff: bool, progress: bool, tsv_path: Path | None,
               works: list[str] | None = None, *, cn_root: Path | None = None,
               jp_root: Path | None = None, strict: bool = False) -> int:
@@ -492,12 +474,7 @@ def run_batch(cache: Path, only_diff: bool, progress: bool, tsv_path: Path | Non
             ])
             continue
         if len(jl) != len(cl):
-            # afterword-moved 例外：中文侧后记被有意合并到同一合订卷的另一部作品，
-            # 日文末尾的「あとがき」整段在中文侧本就不该有（同 check_alignment 口径）。
-            if header in PAIR_RULES and PAIR_RULES[header] == "afterword-moved" and afterword_moved(jp_raw, cn_raw):
-                notes.append(f"已确认例外：{PAIR_RULES[header]}")
-            else:
-                problems.append(f"行数不等 JP{len(jl)} vs CN{len(cl)}")
+            problems.append(f"行数不等 JP{len(jl)} vs CN{len(cl)}")
         pairs = align_lines(jl, cl)
         conflicts = structural_conflicts(pairs)
         # section-order 例外：中日仅「图片行 ↔ h2 行」一处互换，属已确认的合法差异。

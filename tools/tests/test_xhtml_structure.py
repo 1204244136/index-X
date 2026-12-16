@@ -91,9 +91,9 @@ class SharedStructureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cn, jp = Path(tmp) / 'cn', Path(tmp) / 'jp'
             for side in (cn, jp):
-                book = side / '【S5_01_03】书'
+                book = side / '【S5_01_02】书'
                 book.mkdir(parents=True)
-                (book / 'S5_01_03-06.xhtml').write_text('')
+                (book / 'S5_01_02-09.xhtml').write_text('')
             self.assertEqual(list(iter_content_pairs(cn, jp)), [])
 
     def test_required_reference_rejects_missing_books_and_headers(self):
