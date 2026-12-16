@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -327,8 +328,13 @@ class PrereleaseSyncGuardTests(unittest.TestCase):
             "-CacheDirectory", str(self.cache), "-EpubDirectory", str(self.master / "EPUB"),
             "-ChineseSourceDirectory", str(source), "-Side", "chinese", "-WhatIf",
         ]
+        env = os.environ.copy()
+        env.pop("USERPROFILE", None)
+        env["HOME"] = str(self.root)
         for extra, code in (([], 0), (["-OnlyBooks", self.key], 1)):
-            result = subprocess.run(args + extra, capture_output=True, encoding="utf-8", errors="replace")
+            result = subprocess.run(
+                args + extra, env=env, capture_output=True, encoding="utf-8", errors="replace",
+            )
             self.assertEqual(result.returncode, code, result.stdout + result.stderr)
             self.assertIn("预发布中文卷", result.stdout + result.stderr)
 

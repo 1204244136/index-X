@@ -1,7 +1,7 @@
 ﻿[CmdletBinding()]
 param(
-    [string]$ChineseSourceDirectory = (Join-Path $env:USERPROFILE 'OneDrive\某系列\X系列\EPUB'),
-    [string]$JapaneseSourceDirectory = (Join-Path $env:USERPROFILE 'OneDrive\某系列\日文原文'),
+    [string]$ChineseSourceDirectory,
+    [string]$JapaneseSourceDirectory,
     [string]$CacheDirectory,
     [string]$EpubDirectory,
     [ValidateSet('all', 'chinese', 'japanese')]
@@ -17,12 +17,20 @@ param(
 $ErrorActionPreference = 'Stop'
 
 # Windows PowerShell 5.1 leaves $PSScriptRoot empty while binding the parameters of an
-# advanced script, so script-relative defaults have to be resolved after binding.
+# advanced script, and non-Windows runners do not define $env:USERPROFILE, so defaults
+# are resolved after binding.
+$defaultHome = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
+if (-not $PSBoundParameters.ContainsKey('ChineseSourceDirectory')) {
+    $ChineseSourceDirectory = [System.IO.Path]::Combine($defaultHome, 'OneDrive', '某系列', 'X系列', 'EPUB')
+}
+if (-not $PSBoundParameters.ContainsKey('JapaneseSourceDirectory')) {
+    $JapaneseSourceDirectory = [System.IO.Path]::Combine($defaultHome, 'OneDrive', '某系列', '日文原文')
+}
 if (-not $PSBoundParameters.ContainsKey('CacheDirectory')) {
-    $CacheDirectory = Join-Path $PSScriptRoot '..\.cache\epub-work'
+    $CacheDirectory = [System.IO.Path]::Combine($PSScriptRoot, '..', '.cache', 'epub-work')
 }
 if (-not $PSBoundParameters.ContainsKey('EpubDirectory')) {
-    $EpubDirectory = Join-Path $PSScriptRoot '..\EPUB'
+    $EpubDirectory = [System.IO.Path]::Combine($PSScriptRoot, '..', 'EPUB')
 }
 
 # Python CLI output is UTF-8; Windows PowerShell must decode native output the same way.
