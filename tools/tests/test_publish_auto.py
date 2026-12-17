@@ -12,7 +12,10 @@ from unittest.mock import patch
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
 
+# 分片测试会复用进程。先加载两个发布入口，避免预检模块首次导入时绑定模拟的 Git 分支函数。
+import publish  # noqa: E402
 import publish_auto  # noqa: E402
+import publish_epub  # noqa: E402
 from manifest import load_manifest, save_manifest, scan_cache, scan_epub  # noqa: E402
 from sync_core import UNIX_TO_DOTNET_TICKS_OFFSET  # noqa: E402
 
@@ -576,8 +579,6 @@ class IntegrationTests(unittest.TestCase):
         )
 
     def test_low_level_publishers_repeat_the_branch_upload_check(self):
-        import publish
-        import publish_epub
         self._edit_both_directions()
         cn_onedrive = ["--chinese-onedrive", str(self.fx.onedrive_cn)]
         commands = (
@@ -860,7 +861,6 @@ class ConfiguredTargetIntegrationTests(unittest.TestCase):
         self.assertIn("分叉", "\n".join(item.text for item in plan.diagnostics))
 
     def test_sync_only_only_books_allows_missing_other_side_baseline(self):
-        import publish
         from manifest import load_manifest, save_manifest
         fx = Fixture(Path(self._tmp.name) / "missing-side")
         fx.onedrive_cn.mkdir()
