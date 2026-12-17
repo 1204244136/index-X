@@ -8,9 +8,9 @@ description: index-X 新书成品生成工作流（交稿 docx＋图片素材＋
 文档职责与入口见 [文档索引](../../../docs/README.md)。命令合同见 [工具说明](../../../tools/README.md)，
 仓库级规约（编号、表头、固定行模板、写入边界）见 [AGENTS.md](../../../AGENTS.md)，版式条文见 [命名规范](../../../docs/epub-naming-spec.md)、[结构规范](../../../docs/epub-structure-spec.md)、[排版规范](../../../docs/epub-css-layout-spec.md) 与 [成品构成规范](../../../docs/epub-artifact-spec.md)。
 
-本 skill 管「把一份交稿 + 一套素材做成一卷可发布的成品」。译文用词、译名取舍不在本流程内：
-那属于 `translation-term-unification` 与 `proofread-review`，本流程**只做结构**——不改译文用词，
-只按日文工作源把段落边界、空行、插图与注脚位置对齐。
+本 skill 管「把一份交稿 + 一套素材做成一卷可发布的成品」。录入时先按第 1 步规范交稿中的单位和译注用语，
+再按日文工作源对齐段落、空行、插图与注脚。其它译名取舍和译文修订分别走
+`translation-term-unification` 与 `proofread-review`，不借结构对齐改写译文。
 
 材料或工具受阻时，先按 [资料访问与受阻说明](../../../docs/agents/reference-access.md) 定位现有来源、恢复可生成输入，再由智能体解释仍需补充的最小材料。
 
@@ -54,7 +54,12 @@ python tools/import_materials.py --docx 交稿.docx --images 图片素材目录 
 | 5 包装页与容器 | `import_build_wrappers.py` | 包装页 ＋ nav/ncx/opf/mimetype/container/style.css | 缺正文或缺图 → 先补前两步 |
 | 6 规范化与门禁 | `text_norm.py` 等既有门禁 | 字符级规范化 | 门禁非零 → 按报告修，不许放宽门禁 |
 
-### 1. 交稿清单（材料形状门禁）
+### 1. 交稿规范化与清单
+
+保留收到的原件，在**交稿工作副本**中逐处核对以下两项，再生成段落清单和对齐计划。由 TXT 转成交稿时也在这一步处理。
+
+- **重量单位**（[翻译规范 一.6](../../../docs/translation-spec.md#一标点与字形)）：重量用「千克」，不用「公斤」。对照日文核实数量及约数，先区分 `キロ` 表示重量还是距离。
+- **译注中的出处推测**（[翻译规范 三.2](../../../docs/translation-spec.md#三注音译注与换页成品表现)）：检查行内和独占成段的译注。将 `neta` 按所指写成「名称可能取自……」「原型可能是……」等书面表达，保留推测语气。被注词与正文用字要一致。
 
 ```powershell
 python tools/import_docx_outline.py 交稿.docx --check
@@ -89,7 +94,7 @@ python tools/import_align_plan.py 交稿.docx --work S4_04 --book-dir "【S4_04�
 
 **纪律**：
 
-1. 只动结构，不改用词。`split` 的 `into` 只能是原句按语义切分（最多补一个句末「。」），
+1. 本步只动结构。`split` 的 `into` 只能按语义切分第 1 步处理后的原句（最多补一个句末「。」），
    不得改写、增译、漏字。
 2. 不为凑行数添加原始作品里不存在的空行或标签；`insert_br_after` 只在日文真有 `<br/>` 时用。
 3. 日文原文是只读参考，不修改；不齐的账记在计划里，不记在日文侧。
@@ -145,7 +150,8 @@ python tools/check_translation_spec.py --cache EPUB --pattern "*S4_04*"    # 审
 ```
 
 - `publish_preflight.py`（带 `--jp-root`）已一次涵盖字符规范化 0 命中、中日行模板与对齐、健康检查、译注顺序与结构、翻译规范 error 级、术语锚点、整句截断与插图映射核对；若新卷彩图含对白／引文，须同步补入 `docs/illustration-text-mapping.md` 正文行位／原句，并再跑一次预检确认 0 问题。
-门禁非零就修内容或计划后重跑，不得放宽门禁。`check_translation_spec` 的 P6／P7／P15 之类属于用词与写法层，按用户当轮的范围决定是否处理；要处理就走术语／校对 skill，不在本流程里顺手改。
+- **回查第 1 步**：即使预检通过，也要查看 `check_translation_spec.py` 的 P9、P23 报告。重量仍用「公斤」或译注仍用 `neta` 时，回到交稿工作副本修正，更新清单和计划，重新生成受影响的内容并复检。这两项须在导入时处理完，不能因检查级别是 warning 而留待通校。
+- 门禁非零就修内容或计划后重跑，不得放宽门禁。P6／P7／P15 等其它用词与写法提示按用户当轮范围决定是否进入术语统一或校对流程。
 
 ## 三、发布与提交
 
