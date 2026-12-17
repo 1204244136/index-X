@@ -143,6 +143,11 @@ def is_body_style(style: str) -> bool:
     return style.casefold() in ("normal", "")
 
 
+def is_afterword_title(title: str) -> bool:
+    """交稿预检和章节命名共用同一组后记标题。"""
+    return re.match(r"^(?:后记|後記|あとがき|跋)(?:\s|$)", title.strip()) is not None
+
+
 def is_number(text: str) -> bool:
     return bool(re.fullmatch(r"[0-9０-９]{1,4}", text.strip()))
 

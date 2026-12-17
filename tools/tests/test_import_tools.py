@@ -114,6 +114,53 @@ def sample_plan(jp_dir: Path, work: str = "S4_04", docx: Path | None = None) -> 
 
 
 class DocxOutlineTests(unittest.TestCase):
+    def test_language_review_locates_body_and_each_note_without_blocking(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            docx = write_docx(Path(tmp) / "稿.docx", [
+                {"style": "Heading1", "runs": ["序章"]},
+                {"runs": ["重三十公", "斤。想像一下。~~【*译注：可能取自甲。】【*译注：neta乙。】"]},
+                {"runs": ["（*译注：neta丙。）"]},
+                {"runs": ["|汉字[カナ]。"]},
+            ])
+            original = docx.read_bytes()
+            out = Path(tmp) / "outline.json"
+            summary = Path(tmp) / "summary.txt"
+            with contextlib.redirect_stdout(io.StringIO()) as check_output:
+                self.assertEqual(import_docx_outline.main([str(docx), "--check"]), 0)
+            with contextlib.redirect_stdout(io.StringIO()) as outline_output:
+                self.assertEqual(import_docx_outline.main(
+                    [str(docx), "--out", str(out), "--summary", str(summary)]), 0)
+            report = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(report["blocking"], [])
+            self.assertEqual(docx.read_bytes(), original)
+            self.assertIn("三十公斤", report["rows"][1]["text"])
+            summary_text = summary.read_text(encoding="utf-8")
+            for item in ("段 1 正文 P9", "段 1 正文 P15", "段 1 正文 P2",
+                         "段 1 译注 2 P23", "段 2 译注 1 P23", "段 3 正文 P10"):
+                self.assertEqual(sum(item + " " in w for w in report["warnings"]), 1)
+                self.assertIn(item + " ", check_output.getvalue())
+                self.assertIn(item + " ", outline_output.getvalue())
+                self.assertIn(item + " ", summary_text)
+            self.assertNotIn(" P8 ", summary_text)
+
+    def test_language_review_respects_domains_and_exemptions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            docx = write_docx(Path(tmp) / "稿.docx", [
+                {"style": "Heading1", "runs": ["第一章   开场"]},
+                {"style": "Heading2", "runs": ["1"]},
+                {"runs": ["十公里长跑，重三十千克。类似地铁。く字形。"]},
+                {"runs": ["<b>洽奈儿</b>【*译注：名称可能取自甲・乙（カナ）。】。"]},
+                {"style": "Heading1", "runs": ["后记"]},
+                {"runs": ["あとがき"]},
+                {"style": "Heading1", "runs": ["尾声"]},
+                {"runs": ["残留カナ。"]},
+            ])
+            out = Path(tmp) / "outline.json"
+            self.assertEqual(import_docx_outline.main([str(docx), "--out", str(out)]), 0)
+            warnings = json.loads(out.read_text(encoding="utf-8"))["warnings"]
+            self.assertEqual(len(warnings), 1, warnings)
+            self.assertIn("段 7 正文 P8 ", warnings[0])
+
     def test_outline_counts_and_reports_notes(self):
         with tempfile.TemporaryDirectory() as tmp:
             docx = write_docx(Path(tmp) / "稿.docx", [

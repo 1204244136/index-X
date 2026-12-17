@@ -315,7 +315,7 @@ python tools/package_cache_epubs.py --source EPUB --output output/epubs --patter
 | `merge_bw_pages.py` | `python tools/merge_bw_pages.py 分页目录 --book S4_05 --dry-run` | 预览默认；`--apply` 必须显式 `--out` | 表头、作品号、序号冲突阻断；边界疑点报告人工【无】 | `test_xhtml_and_merge.py`、`test_image_title_merge.py`、`test_import_output_boundaries.py`、`test_bw_pagebreaks.py` |
 | `split_s5_epubs.py` | `python tools/split_s5_epubs.py 源目录 --packed-out … --unpacked-out …` | 预览默认；两个输出路径必填，视作显式暂存 | 全部源、页区间与产物先预检；失败不输出【无】 | `test_split_s5_epubs.py`、`test_bw_preprocess.py` |
 | `import_materials.py` | `python tools/import_materials.py --docx … --images … --info … --intro … --work … --book-dir … --jp-root … --template …` | 只读；终端报告 | 七类材料逐项核对，缺项非零并给索取清单【无】 | `test_import_tools.py`、`test_import_review_regressions.py` |
-| `import_docx_outline.py` | `python tools/import_docx_outline.py 交稿.docx --check` | 只读；写显式 `--out`／`--summary` | 交稿形状与全部输出目标预检，写入失败整批回滚【无】 | `test_import_tools.py`、`test_import_review_regressions.py` |
+| `import_docx_outline.py` | `python tools/import_docx_outline.py 交稿.docx --check` | 只读；写显式 `--out`／`--summary` | 交稿形状与全部输出目标预检，按段提示翻译规范疑点，写入失败整批回滚【无】 | `test_import_tools.py`、`test_import_review_regressions.py` |
 | `import_align_plan.py` | `python tools/import_align_plan.py 交稿.docx --work S4_04 --book-dir … --out …` | 只读；写显式清单／计划骨架／缺口报告 | 自动骨架章节一一对应；全部输出目标预检，写入失败整批回滚【无】 | `test_import_tools.py`、`test_import_review_regressions.py` |
 | `import_build_text.py` | `python tools/import_build_text.py 计划.json --out "EPUB/…" --apply` | 写 `<书目录>/OEBPS/Text/*.xhtml` | 逐章物理行数必须等于日文，任何一章不齐整批不写【无】 | `test_import_tools.py`（含不写盘反例） |
 | `import_images.py` | `python tools/import_images.py suggest --src 素材目录 --jp-dir … --work S4_04` | `suggest` 读取两侧图片，按需写建议报告；`apply` 子命令加 `--apply` 后写 `<书目录>/OEBPS/Images/*` | 归档名必须带作品号前缀、源文件可解码；低置信指纹需人工确认。正文插图可为 0（数量是否与计划一致由 `import_build_text.py` 渲染时逐行断言）【无】 | `test_import_tools.py` |
@@ -345,14 +345,15 @@ python tools/import_build_wrappers.py .cache/epub-work/import/plan.json --templa
 ```
 
 - `import_materials.py` 是**材料门禁**：交稿、图片素材、制作信息、简介、作品号与书目录名、日文工作源、模板书七项逐项核对。作品号与计划校验共用完整作品号口径，支持 S5 独立作品与 `S6_YY.MM.DD` 日期短篇。缺项非零退出并输出缺失项；智能体按资料访问与导入流程定位、恢复或说明，齐备前不生成成品，不得自拟封面、简介或制作信息。三副本待发布状态需人工用 `publish_auto.py --dry-run` 确认。
-- `import_docx_outline.py` 只读诊断，写显式 `--out` 清单与 `--summary` 汇总。阻断项：无 Heading 1、段内换行（`w:br`）、注音／译注记号未闭合；提示项：全角空格、段内制表符、独占成段的译注。
+- `import_docx_outline.py` 只读诊断，写显式 `--out` 清单与 `--summary` 汇总。无 Heading 1、段内换行（`w:br`）、注音／译注记号未闭合等结构问题阻断导入。全角空格、段内制表符和独占成段的译注等只作提示。
+- 交稿检查复用 `check_translation_spec.audit_line`，按标题、正文、后记和译注的适用范围提示疑点。段号为清单的 `idx`，译注按段内出现顺序从 1 编号。每段正文和每条译注分别列出各类提示的首例。提示见终端、`--summary` 及 JSON 的 `warnings`，TSV 列不变。`--check` 同样显示提示。提示中的级别沿用成品规则，不改变交稿检查退出码。工具不改稿，也不能替代对照日文、核查译名裁定和检查渲染后的成品。
 - `import_align_plan.py` 按**日文物理行**逐行比对（日文一行＝一个行单元，中文侧允许 1:2），输出 `1:1`／`1:2`／`1:0`／`0:1` 关系与建议改动，并生成计划骨架。改动类型只有 `split`／`merge_prev`／`insert_br_after`／`drop`／`note_to_prev` 五种，`para` 用清单里的段落序号。章标题识别覆盖 `引子／序章／第N章／行间（可带副标题，`行　间` 的排版空格先折叠）／深度N（外典书库的专用后缀，写作 `DepthN`）／终章／后记／尾声`；识别不出的条目骨架留空 `fname`，由人工在计划里补。计划是任务工作产物，放 `.cache/epub-work/import/`，不提交。
 - 自动计划骨架先比较交稿章数与日文内容文件数，存在未匹配章节时阻断，不写出截断的计划；显式 `--plan` 保留人工确认的章节映射，逐项核对其引用。交稿清单、汇总、计划与缺口报告的全部输出目标在首次写入前统一校验：避开输入交稿／计划、素材、日文参考和成品目录，输出之间也不能重叠；路径别名按实际目标检查。接入点：`volume-import` 第 1、2 步。
 - `import_build_text.py` 渲染正文（固定行模板、`<ruby>`、Note 页与脚注引用）。**写盘前逐章断言物理行数与日文一致，任何一章不齐整批不写**；只清段落首尾的 ASCII 空格与不换行空格，段内全角空格（对齐／分字）原样保留。译注正文在正文渲染时已由 `esc_ruby` 转成可安全嵌入的行内 XML（含 `<ruby>`／`<b>`），写 Note 页时**原样写入**，不得二次转义（否则译注里的注音会退化成 `&lt;ruby&gt;` 字面文本）。
 - 计划的章节 `fname` 必须是单个 `.xhtml` 文件名，按不区分大小写判重；绝对路径、目录分隔符及越界输出阻断。正文工具在任何写入前逐项核对实际目标。显式 `--report` 在预览时可写报告，但须避开计划、交稿、素材、日文参考和成品目录；执行模式的报告与正文写入一并回滚。
 - `import_images.py`：`suggest` 每次运行只需为每幅日文原图计算一次 dHash，各份素材取距离最小的候选，同距取文件排序在前者。`apply` 复制并校验作品号前缀、可解码性与指纹，低置信项必须人工看图。`apply` 子命令与 `import_build_wrappers.py` 的显式 `--report` 在预览时也写计划报告，标明未产出；执行成功的报告标明已写入。两入口在任何写入前检查报告目标，拒绝覆盖计划／制作材料，或落入素材、模板、日文参考及成品目录，路径别名同样检查；报告原子写入，执行模式的报告与本批成品写入一并回滚。
 - `import_build_wrappers.py` 从模板书取样式表、container 与 calibre 元数据块，生成包装页（Cover／Information／Introduction，计划里有 `role=illustration` 彩页时再加 Illustrations）与 `nav.xhtml`／`toc.ncx`／`content.opf`／`mimetype`。`--info`／`--intro` 是页面 L4 起的内容行（第 1 行 h1、第 2 行空行占位），由用户素材决定；简介页文件名默认 `<作品号>-Introduction.xhtml`，计划里写 `intro_fname` 可让它占某个内容序（S5 外典书库用 `-01`，与日文侧整页作品扉页同序）；manifest 的 item id 用 `id-t{n}`，避免与 metadata 的 `id-1`／`id-2` 冲突（calibre 会报 `DuplicateId`）；`--calibre-id` 默认省略——由智能体生成成品时不写入 `<dc:identifier>calibre:…</dc:identifier>`（不照抄模板书库号），仅在用户显式指定时传入。
-- 六步之后走 `publish_preflight.py --source EPUB --jp-root .cache/epub-work/japanese-text --only-books …`（单入口覆盖字符规范化 0 命中、对齐、健康、译注、翻译规范 error 级、术语锚点与截断），再补跑 `check_epub_validity.py` 与按需审阅 `check_translation_spec.py` warning 报告，最后走 C1 发布。
+- 六步之后走 `publish_preflight.py --source EPUB --jp-root .cache/epub-work/japanese-text --only-books …`（单入口覆盖字符规范化 0 命中、对齐、健康、译注、翻译规范 error 级、术语锚点与截断），再补跑 `check_epub_validity.py` 和 `check_translation_spec.py --root EPUB --pattern "*S4_04*"`（替换为本卷作品号）。按[新书导入流程](../.agents/skills/volume-import/SKILL.md)审阅完整报告，修正已核实的问题并复检后走 C1 发布。
 
 `import_align_plan.py` 在一次调用中解析交稿并分章一次，自动生成的计划骨架与缺口报告使用相同的章节和段落序号。
 

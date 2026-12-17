@@ -5,7 +5,7 @@
 插图占位、独占译注段，以及每段的行内记号统计（`|基文[注音]`、`<b>`、`【*译注】`、
 段内换行/制表符/可疑空白）。后续 `import_align_plan.py` 与 `import_build_text.py`
 都吃同一份清单口径，本工具是这条链的**材料门禁**：交稿形状不合格时非零退出，
-不允许下游继续。
+不允许下游继续。另按段提示正文和译注的翻译规范疑点，供生成计划前核对。
 
 只写显式 `--out`／`--summary`，不碰 EPUB、缓存与 OneDrive。
 
@@ -27,8 +27,10 @@ if __package__:
     from .cli_output import configure_output
 else:
     from cli_output import configure_output
+from check_translation_spec import audit_line
 from docx_source import (ILLUS_RE, NOTE_BRACKET_RE, NOTE_PAREN_RE, RUBY_RE,
-                         SUSPECT_WHITESPACE, chapter_kind, read_docx)
+                         SUSPECT_WHITESPACE, chapter_kind, esc, esc_ruby,
+                         extract_notes, is_afterword_title, read_docx)
 from file_transaction import atomic_write_bytes, rollback_paths
 from path_safety import require_report_target
 
@@ -82,6 +84,37 @@ def collect(paragraphs: list[dict]) -> dict:
     return {"rows": rows}
 
 
+def language_warnings(rows: list[dict]) -> list[str]:
+    """按交稿段号定位疑点。每段正文和每条译注分开检查，相同提示只展示首例。"""
+    warnings = []
+
+    def review(idx: int, label: str, line: str, kind: str) -> None:
+        seen = set()
+        for rule, severity, message, example in audit_line(line, kind):
+            if (rule, message) not in seen:
+                seen.add((rule, message))
+                warnings.append(f"段 {idx} {label} {rule} [{severity}] {message.rstrip('，')}　{example}")
+
+    section = "content"
+    for row in rows:
+        kind, idx, text = row["kind"], row["idx"], row["text"]
+        if kind == "h1":
+            section = "after" if is_afterword_title(text) else "content"
+        if kind in ("blank", "img") or row["markers"]["unclosed_marks"]:
+            continue
+        if kind in ("h1", "h2"):
+            review(idx, "标题", f"<{kind}>{esc(text)}</{kind}>", section)
+            continue
+        # 沿用正文渲染顺序，避免把译注中的日文引文或注音误报为正文残留。
+        notes: list[str] = []
+        body = extract_notes(esc_ruby(text.strip(" \u00a0")), notes, "preview")
+        if kind == "p":
+            review(idx, "正文", body, section)
+        for number, note in enumerate(notes, 1):
+            review(idx, f"译注 {number}", note, "note")
+    return warnings
+
+
 def audit(rows: list[dict]) -> tuple[list[str], list[str]]:
     blocking: list[str] = []
     warnings: list[str] = []
@@ -108,11 +141,12 @@ def audit(rows: list[dict]) -> tuple[list[str], list[str]]:
         warnings.append(f"段内出现全角空格/不换行空格/首尾空白：{ws[:10]}；逐字导入前须确认是否原意")
     note_only = [row["idx"] for row in rows if row["kind"] == "note-only"]
     if note_only:
-        warnings.append(f"独占成段的译注：{note_only}；成品须在计划里用 note_to_prev 挂到上一段")
+        warnings.append(f"独占成段的译注：{note_only}。读者注用 note_to_prev，确认是制作指示的用 drop")
     unnumbered = [row["idx"] for row in rows if row["kind"] == "img" and ILLUS_RE.match(row["text"].strip())
                   and ILLUS_RE.match(row["text"].strip()).group(1) is None]
     if unnumbered and kinds["img"] > len(unnumbered):
         warnings.append("插图占位混用带编号与不带编号两种写法，须在计划里显式给出图片顺序")
+    warnings.extend(language_warnings(rows))
     return blocking, warnings
 
 
@@ -158,7 +192,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--format", choices=("tsv", "json"), default=None,
                         help="清单格式；默认按 --out 扩展名")
     parser.add_argument("--summary", type=Path, help="摘要输出文件；缺省打印到终端")
-    parser.add_argument("--check", action="store_true", help="只做材料门禁，不写清单")
+    parser.add_argument("--check", action="store_true", help="检查交稿形状并提示翻译规范疑点，不写清单")
     parser.add_argument("--top", type=int, default=5, help="终端样例条数")
     args = parser.parse_args(argv)
 

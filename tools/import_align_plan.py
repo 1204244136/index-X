@@ -37,7 +37,7 @@ if __package__:
     from .cli_output import configure_output
 else:
     from cli_output import configure_output
-from docx_source import chapter_kind, read_docx, split_chapters
+from docx_source import chapter_kind, is_afterword_title, read_docx, split_chapters
 from epub_ids import book_id, content_sequence
 from file_transaction import atomic_write_bytes, rollback_paths
 from import_plan import PlanError, apply_ops, load_plan, sha256_file
@@ -143,7 +143,7 @@ def suggest_chapter(title: str, sequence: int, interlude: int) -> dict:
             main = f"行间　{cn_numeral(value)}"
         return {**base, "suffix": f"Between_the_Lines{value}", "h1_main": main,
                 "h1_sub": None, "nav": main}
-    elif re.match(r"^后记$|^後記$|^あとがき$|^跋$", head):
+    elif is_afterword_title(head):
         return {**base, "suffix": "Afterwords", "h1_main": "后记", "h1_sub": None, "nav": "后记"}
     elif re.match(r"^特典|^番外|^Special", head, re.I):
         return {**base, "suffix": "Special", "h1_main": head, "h1_sub": None, "nav": title.strip()}

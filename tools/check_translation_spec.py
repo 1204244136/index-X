@@ -702,7 +702,7 @@ def check_ruby(line, fkind):
     return hits
 
 
-def check_kana(text, line_no, fn):
+def check_kana(text, line_no=None, fn=None):
     hits = []
     # P8 白名单：「く字形」「コ字形」是规范形状描述符，不按假名残留处理
     for m in KANA_RE.finditer(strip_p8_shape(text)):
@@ -713,6 +713,17 @@ def check_kana(text, line_no, fn):
                      "（形状描述保留「く字形」「コ字形」，已豁免）。",
                      short(example, 60)))
         break  # 每行只报一条
+    return hits
+
+
+def audit_line(line: str, fkind: str, *, errors_only=False) -> list[tuple[str, str, str, str]]:
+    """按成品分区检查一行行内 XML，供交稿预览和归档检查共用。"""
+    hits = [] if errors_only else check_ruby(line, fkind)
+    text = strip_to_text(line)
+    if text.strip():
+        hits.extend(_check_text_from_stripped(text, line, fkind, errors_only=errors_only))
+        if fkind == "content" and not errors_only:
+            hits.extend(check_kana(text))
     return hits
 
 
@@ -732,34 +743,8 @@ def audit_book(text_dir, *, errors_only=False) -> list[tuple[str, int, str, str,
         with open(path, encoding="utf-8-sig") as f:
             lines = f.read().splitlines()
         for ln, line in enumerate(lines, 1):
-            if not errors_only:
-                # ruby 检查（原始行）
-                for cat, sev, msg, ex in check_ruby(line, fkind):
-                    findings.append((fn, ln, cat, sev, msg, ex))
-            text = strip_to_text(line)
-            if not text.strip():
-                continue
-            kana_match = None
-            has_kana = None
-            if fkind == "content" and not errors_only:
-                # P8 白名单：「く字形」「コ字形」是规范形状描述符，先剔除再判假名残留
-                kana_match = KANA_RE.search(strip_p8_shape(text))
-                has_kana = KANA_RE.search(text) is not None
-            # 文本检查（先移除 <style>/<script>/<rt> 块再剥标签）
-            for cat, sev, msg, ex in _check_text_from_stripped(
-                text, line, fkind, errors_only=errors_only, has_kana=has_kana
-            ):
+            for cat, sev, msg, ex in audit_line(line, fkind, errors_only=errors_only):
                 findings.append((fn, ln, cat, sev, msg, ex))
-            # 假名残留（仅正文内容文件）
-            if kana_match is not None:
-                s = max(0, kana_match.start() - 10)
-                example = text[s:kana_match.end() + 20]
-                findings.append((
-                    fn, ln, "P8", "warning",
-                    "正文出现日文假名，疑似漏翻；若为原文引用或特殊效果可忽略"
-                    "（形状描述保留「く字形」「コ字形」，已豁免）。",
-                    short(example, 60),
-                ))
     return findings
 
 

@@ -8,9 +8,9 @@ description: index-X 新书成品生成工作流（交稿 docx＋图片素材＋
 文档职责与入口见 [文档索引](../../../docs/README.md)。命令合同见 [工具说明](../../../tools/README.md)，
 仓库级规约（编号、表头、固定行模板、写入边界）见 [AGENTS.md](../../../AGENTS.md)，版式条文见 [命名规范](../../../docs/epub-naming-spec.md)、[结构规范](../../../docs/epub-structure-spec.md)、[排版规范](../../../docs/epub-css-layout-spec.md) 与 [成品构成规范](../../../docs/epub-artifact-spec.md)。
 
-本 skill 管「把一份交稿 + 一套素材做成一卷可发布的成品」。录入时先按第 1 步规范交稿中的单位和译注用语，
-再按日文工作源对齐段落、空行、插图与注脚。其它译名取舍和译文修订分别走
-`translation-term-unification` 与 `proofread-review`，不借结构对齐改写译文。
+录入时先在交稿工作副本中落实[翻译规范](../../../docs/translation-spec.md)和[已有译名裁定](../../../docs/translation-name-rulings.md)，
+再按日文工作源对齐段落、空行、插图与注脚。**只动结构**的限制仅适用于第 2 步的对齐操作。
+新译名取舍和整卷通校分别走 [术语统一](../translation-term-unification/SKILL.md) 与 [校对复核](../proofread-review/SKILL.md) 流程。
 
 材料或工具受阻时，先按 [资料访问与受阻说明](../../../docs/agents/reference-access.md) 定位现有来源、恢复可生成输入，再由智能体解释仍需补充的最小材料。
 
@@ -47,7 +47,7 @@ python tools/import_materials.py --docx 交稿.docx --images 图片素材目录 
 
 | 步骤 | 入口 | 写什么 | 失败怎么办 |
 | --- | --- | --- | --- |
-| 1 交稿清单 | `import_docx_outline.py` | 只写显式 `--out` 报告 | 有阻断项 → 回交稿修，不改工具 |
+| 1 交稿规范化与清单 | `import_docx_outline.py` | 只写显式清单和摘要 | 修正工作副本中的结构问题与核实的规范问题，再生成清单 |
 | 2 结构比对 | `import_align_plan.py` | 计划骨架 `plan.json` ＋ 缺口报告 | 章节数对不上 → 交稿或日文源有问题，先查清 |
 | 3 正文 | `import_build_text.py` | `<书目录>/OEBPS/Text/*.xhtml` | 行数不齐 → 补计划改动，**不写盘** |
 | 4 图片 | `import_images.py` | `<书目录>/OEBPS/Images/*` | 指纹低置信 → 打开图看过再落位 |
@@ -56,17 +56,23 @@ python tools/import_materials.py --docx 交稿.docx --images 图片素材目录 
 
 ### 1. 交稿规范化与清单
 
-保留收到的原件，在**交稿工作副本**中逐处核对以下两项，再生成段落清单和对齐计划。由 TXT 转成交稿时也在这一步处理。
+保留收到的原件。以下命令中的 `交稿.docx` 均指工作副本，TXT 转成的交稿也按同一流程处理。
+先用 `--check` 查看段号和疑点，对照原文、上下文与现行规范逐项判断，再用修正后的工作副本生成清单和对齐计划。
+
+- **已有明确规则或裁定**：确认适用后在录入时修正，包括标点、字形、单位、译注用语和已有裁定的专名。按日文锚点核实义项，并核对正文、标题与译注中的同一用法。检查器不能自动判定全部译名和语义。
+- **需要结合语境判断**：保留合法例外，如「十公里长跑」的项目名、译注引用的日文原词。遇到证据不足、疑似漏译或需要新裁定的内容，列明位置与待确认点，避免批量替换或擅自补译。
+
+常见处理示例如下。
 
 - **重量单位**（[翻译规范 一.6](../../../docs/translation-spec.md#一标点与字形)）：重量用「千克」，不用「公斤」。对照日文核实数量及约数，先区分 `キロ` 表示重量还是距离。
-- **译注中的出处推测**（[翻译规范 三.2](../../../docs/translation-spec.md#三注音译注与换页成品表现)）：检查行内和独占成段的译注。将 `neta` 按所指写成「名称可能取自……」「原型可能是……」等书面表达，保留推测语气。被注词与正文用字要一致。
+- **译注中的出处推测**（[翻译规范 三.2](../../../docs/translation-spec.md#三注音译注与换页成品表现)）：检查行内和独占成段的译注。将 `neta` 按所指写成「名称可能取自……」「原型可能是……」等书面表达，保留推测语气。被注词与正文用字要一致。注内另有全角圆括号时，外层用 `【*译注：…】`，避免注释在内层右括号处被截断。
 
 ```powershell
 python tools/import_docx_outline.py 交稿.docx --check
 python tools/import_docx_outline.py 交稿.docx --out .cache/epub-work/import/outline.tsv
 ```
 
-输出段落清单（idx／样式／行类型／行内记号统计）与章结构。阻断项包括：没有 Heading 1、
+工具只读交稿。翻译规范提示按清单的 `idx` 定位，译注序号在每段内从 1 开始。结构阻断项包括没有 Heading 1、
 **段内换行（`w:br`）**、注音或译注记号未闭合；提示项包括全角空格、段内制表符、独占成段的译注。
 段内换行必须先回交稿拆段——固定行模板一段一行，工具不会替你猜。
 
@@ -146,12 +152,12 @@ python tools/import_build_wrappers.py .cache/epub-work/import/plan.json `
 python tools/text_norm.py --root "EPUB/【S4_04】某暗部的少女共栖 4" --apply   # 或 --staging 处理暂存
 python tools/publish_preflight.py --source EPUB --jp-root .cache/epub-work/japanese-text --only-books "chinese-text/【S4_04】某暗部的少女共栖 4"
 python tools/check_epub_validity.py "EPUB/【S4_04】某暗部的少女共栖 4" --structural --strict
-python tools/check_translation_spec.py --cache EPUB --pattern "*S4_04*"    # 审阅 warning 级提示
+python tools/check_translation_spec.py --root EPUB --pattern "*S4_04*"    # 审阅本卷完整报告
 ```
 
 - `publish_preflight.py`（带 `--jp-root`）已一次涵盖字符规范化 0 命中、中日行模板与对齐、健康检查、译注顺序与结构、翻译规范 error 级、术语锚点、整句截断与插图映射核对；若新卷彩图含对白／引文，须同步补入 `docs/illustration-text-mapping.md` 正文行位／原句，并再跑一次预检确认 0 问题。
-- **回查第 1 步**：即使预检通过，也要查看 `check_translation_spec.py` 的 P9、P23 报告。重量仍用「公斤」或译注仍用 `neta` 时，回到交稿工作副本修正，更新清单和计划，重新生成受影响的内容并复检。这两项须在导入时处理完，不能因检查级别是 warning 而留待通校。
-- 门禁非零就修内容或计划后重跑，不得放宽门禁。P6／P7／P15 等其它用词与写法提示按用户当轮范围决定是否进入术语统一或校对流程。
+- **回查第 1 步**：即使预检通过，也要审阅本卷完整的翻译规范报告，含 warning 和 info。检查级别决定工具是否阻断，录入时仍须修正核实的规范问题，不能仅因提示不阻断就留待通校。合法例外按语境保留，无须为清零而改写。
+- 交稿有遗漏时回到工作副本修正，更新清单与计划，复核受影响的段号及 `split` 内容，重新生成相应文件并复检。包装页问题回查对应输入。门禁非零时查明原因并重跑，不得放宽门禁。
 
 ## 三、发布与提交
 
