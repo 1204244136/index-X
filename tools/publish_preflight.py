@@ -40,9 +40,9 @@ from check_note_order import check_book
 from check_paired_text import audit_coverage as audit_paired_text
 from check_project_docs import audit as audit_project_docs
 from check_speech_habits import (
-    DEFAULT_CSV as DEFAULT_SPEECH_CSV,
     DEFAULT_RULINGS as DEFAULT_SPEECH_RULINGS,
     check as check_speech_habits_files,
+    export_csv as export_speech_habits_csv,
 )
 from check_term_anchors import audit_coverage as audit_term_coverage
 from check_translation_spec import audit_book as audit_translation_spec
@@ -310,7 +310,7 @@ def validate_publication(cn_root: Path, jp_root: Path | None = None,
                 uniq_imgs = ", ".join(dict.fromkeys(cn_hit_imgs))
                 problems.append(
                     f"【插图文本联动提醒】受影响中文彩图（{uniq_imgs}）："
-                    "请同步更新 docs/illustration-text-mapping.md 对应正文行号／原句，并在最终回复末尾额外提醒受影响的中文插图"
+                    "请同步更新 docs/illustration-text-mapping.tsv 对应正文行号／原句（如涉及待重嵌状态或清单，同步 .md），并在最终回复末尾额外提醒受影响的中文插图"
                 )
             scope += "／插图映射"
 
@@ -426,20 +426,31 @@ def _run_doc_gates_if_needed(
         doc_issues = audit_project_docs(repo_root)
         print(f"项目文档联动检查：问题 {len(doc_issues)} 条")
         problems.extend(f"文档检查: {issue}" for issue in doc_issues)
+    rulings_path = repo_root / "docs" / "translation-name-rulings.md"
+    out_csv_path = repo_root / ".cache" / "character-speech-habits.csv"
     if assessment.touched_rulings_or_habits:
-        csv_path = repo_root / "docs" / "character-speech-habits.csv"
-        rulings_path = repo_root / "docs" / "translation-name-rulings.md"
-        if csv_path.is_file() and rulings_path.is_file():
+        if rulings_path.is_file():
             try:
-                habit_issues, rows, rulings = check_speech_habits_files(csv_path, rulings_path)
-                print(f"说话习惯表联动检查：{rows} 行／§六 {rulings} 条；问题 {len(habit_issues)} 条")
+                habit_issues, rulings = check_speech_habits_files(rulings_path)
+                print(f"说话习惯表联动检查：§6 {rulings} 条；问题 {len(habit_issues)} 条")
                 problems.extend(f"说话习惯表: {issue}" for issue in habit_issues)
-            except ValueError as exc:
+                if not habit_issues:
+                    wrote, _rr, _ep = export_speech_habits_csv(rulings_path, out_csv_path)
+                    if wrote:
+                        print(f"  [自动刷新] 已单向生成本地说话习惯表：{out_csv_path}")
+            except (ValueError, OSError) as exc:
                 problems.append(f"说话习惯表检查失败：{exc}")
         elif repo_root == Path(__file__).resolve().parents[1]:
-            habit_issues, rows, rulings = check_speech_habits_files(DEFAULT_SPEECH_CSV, DEFAULT_SPEECH_RULINGS)
-            print(f"说话习惯表联动检查：{rows} 行／§六 {rulings} 条；问题 {len(habit_issues)} 条")
+            habit_issues, rulings = check_speech_habits_files(DEFAULT_SPEECH_RULINGS)
+            print(f"说话习惯表联动检查：§6 {rulings} 条；问题 {len(habit_issues)} 条")
             problems.extend(f"说话习惯表: {issue}" for issue in habit_issues)
+    elif rulings_path.is_file() and not out_csv_path.is_file():
+        try:
+            wrote, _rulings, habit_issues = export_speech_habits_csv(rulings_path, out_csv_path)
+            if wrote and not habit_issues:
+                print(f"  [自动刷新] 已单向生成本地说话习惯表：{out_csv_path}")
+        except (ValueError, OSError) as exc:
+            print(f"  [警告] 自动生成本地说话习惯表失败：{exc}", file=sys.stderr)
     if assessment.tier == "G0" and assessment.touched_mapping_doc:
         eff_doc = _resolve_illustration_doc(repo_root, cn_root, illu_doc)
         if eff_doc is not None and cn_root.is_dir():

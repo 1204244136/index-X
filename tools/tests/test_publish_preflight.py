@@ -455,6 +455,31 @@ class PreflightTests(unittest.TestCase):
         self.assertIn("【插图文本联动提醒】", out2.getvalue())
         self.assertIn(img_name, out2.getvalue())
 
+    def test_from_git_refreshes_local_speech_habits_csv_on_rulings_change(self):
+        from publish_preflight import _run_doc_gates_if_needed
+        from change_tier import classify_changes
+
+        repo = self.root / "habits_repo"
+        (repo / "docs").mkdir(parents=True)
+        (repo / "docs" / "README.md").write_text("# 文档索引\n", encoding="utf-8")
+        rulings = repo / "docs" / "translation-name-rulings.md"
+        rulings.write_text(
+            "## 6. 角色口癖与自称\n\n"
+            "| 角色 | 日文锚点 | 裁定 | 被否决或并存的候选 | 备注 | 判定 | 机检 |\n"
+            "| --- | --- | --- | --- | --- | --- | --- |\n"
+            "| 甲 | `あ` | **阿** | — | 说明 |  | 是 |\n",
+            encoding="utf-8",
+        )
+        assessment = classify_changes([(" M", "docs/translation-name-rulings.md")], "")
+        with patch("publish_preflight.audit_project_docs", return_value=[]):
+            problems = _run_doc_gates_if_needed(assessment, repo, repo / "EPUB", None, None)
+        self.assertEqual(problems, [])
+        generated = repo / ".cache" / "character-speech-habits.csv"
+        self.assertTrue(generated.is_file())
+        content = generated.read_text(encoding="utf-8")
+        self.assertIn("角色,日文锚点,裁定,被否决或并存的候选,备注,判定,机检", content)
+        self.assertIn("甲,あ,阿,—,说明,,是", content)
+
 
 if __name__ == "__main__":
     unittest.main()

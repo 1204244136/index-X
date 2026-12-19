@@ -485,6 +485,23 @@ else {
     }
 }
 
+if (-not $WhatIf) {
+    $repoRoot = Get-FullPath (Join-Path $PSScriptRoot '..')
+    $repoCache = Join-Path $repoRoot '.cache'
+    if (Test-PathWithin $cacheRoot $repoCache) {
+        $speechScript = Join-Path $PSScriptRoot 'check_speech_habits.py'
+        $speechRulings = Join-Path $repoRoot 'docs\translation-name-rulings.md'
+        if ((Test-Path -LiteralPath $speechScript -PathType Leaf) -and
+            (Test-Path -LiteralPath $speechRulings -PathType Leaf)) {
+            $speechOut = Join-Path $repoCache 'character-speech-habits.csv'
+            & python $speechScript --rulings $speechRulings --export --out $speechOut --quiet
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warning "自动刷新本地说话习惯表失败（check_speech_habits.py 退出码 $LASTEXITCODE）。"
+            }
+        }
+    }
+}
+
 if ($failed -gt 0) {
     exit 1
 }

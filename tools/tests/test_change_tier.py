@@ -46,13 +46,18 @@ class ChangeTierUnitTests(unittest.TestCase):
         self.assertTrue(any("run_tests.py" in item for item in tools_only.extra_checks))
 
         docs_only = classify_changes(
-            [(" M", "docs/translation-name-rulings.md"), (" M", "docs/character-speech-habits.csv")],
+            [(" M", "docs/translation-name-rulings.md")],
             "",
         )
         self.assertEqual(docs_only.tier, "G0")
         self.assertTrue(docs_only.touched_docs)
         self.assertTrue(docs_only.touched_rulings_or_habits)
         self.assertTrue(any("check_speech_habits.py" in item for item in docs_only.extra_checks))
+
+        mapping_tsv = classify_changes([(" M", "docs/illustration-text-mapping.tsv")], "")
+        self.assertEqual(mapping_tsv.tier, "G0")
+        self.assertTrue(mapping_tsv.touched_mapping_doc)
+        self.assertTrue(any("check_illustration_mapping.py" in item for item in mapping_tsv.extra_checks))
 
         typeset_only = classify_changes([(" M", "typeset/data/rules_config.json")], "")
         self.assertEqual(typeset_only.tier, "G0")

@@ -21,9 +21,11 @@ Tier = Literal["G0", "G1", "G2", "G3"]
 
 _RULINGS_OR_HABITS_DOCS = frozenset({
     "docs/translation-name-rulings.md",
-    "docs/character-speech-habits.csv",
 })
-_MAPPING_DOC = "docs/illustration-text-mapping.md"
+_MAPPING_DOCS = frozenset({
+    "docs/illustration-text-mapping.md",
+    "docs/illustration-text-mapping.tsv",
+})
 _IMAGE_PACKAGING_RE = re.compile(r"-(?:Cover|Back_cover|Illustrations|Manga)\.xhtml$", re.I)
 _HEADING_RE = re.compile(r"<h[1-3]\b", re.I)
 _RUBY_TAG_RE = re.compile(r"<(/?)(ruby|rt|rp)\b", re.I)
@@ -275,7 +277,7 @@ def classify_changes(
             non_epub_files.append(path)
             if path in _RULINGS_OR_HABITS_DOCS:
                 touched_rulings_or_habits = True
-            if path == _MAPPING_DOC:
+            if path in _MAPPING_DOCS:
                 touched_mapping_doc = True
             if _is_doc_path(path):
                 touched_docs = True
@@ -312,7 +314,7 @@ def classify_changes(
                 if touched_rulings_or_habits:
                     extra_checks.append("python tools/check_speech_habits.py")
             if touched_mapping_doc:
-                reasons.append("涉及 docs/illustration-text-mapping.md")
+                reasons.append("涉及插图文字映射表（docs/illustration-text-mapping.md/.tsv）")
                 extra_checks.append("python tools/check_illustration_mapping.py")
             if not reasons:
                 reasons.append("仅涉及非 EPUB/ 仓库文件（如 CI 工作流、site/ 或配置）")
@@ -440,7 +442,7 @@ def classify_changes(
     if touched_note_or_intro:
         g2_reasons.append("涉及译注页（*-Note.xhtml）或简介页（*-Introduction.xhtml）")
     if touched_rulings_or_habits:
-        g2_reasons.append("同批修改了译名裁定表或角色说话习惯表")
+        g2_reasons.append("同批修改了译名裁定表")
     if touched_mapping_doc:
         g2_reasons.append("同批修改了插图文字映射表")
 

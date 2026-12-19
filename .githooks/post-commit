@@ -1,0 +1,4 @@
+#!/bin/sh
+HOOK_DIR=$(dirname "$0")
+sh "$HOOK_DIR/sync-speech-habits.sh"
+exit 0
