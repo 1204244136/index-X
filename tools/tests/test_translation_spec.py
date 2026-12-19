@@ -227,7 +227,7 @@ class P15SidiTests(unittest.TestCase):
                 self.assertFalse(self.p15(s), "规范词形不应命中 P15：%s" % s)
 
     def test_compound_prefix_table_is_the_documented_closed_set(self):
-        """字表是封闭集合：改动必须同步 docs/translation-spec.md §一.9。"""
+        """字表是封闭集合：改动必须同步 docs/translation-spec.md §1.9。"""
         self.assertEqual(cts.P15_SIDI_COMPOUND_PREFIX, "类状形近相好恰神酷胜貌疑宛似")
 
 

@@ -233,7 +233,7 @@ class SingleSourceTests(unittest.TestCase):
         """同一锚点 + 相同义项标识重复登记 → 报。"""
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            build(root, "## 五、设定\n\n" + HEADER
+            build(root, "## 5. 设定\n\n" + HEADER
                   + "| `サイド` | 阵营 | 势力 | |\n"
                   + "| `サイド` | 阵营 | 势力 | |\n")
             issues = single_source_issues(root)
@@ -243,7 +243,7 @@ class SingleSourceTests(unittest.TestCase):
         """锚点列的注音锚点写成裸 `<ruby>…</ruby>` → 计入锚点，重复登记仍能报出。"""
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            build(root, "## 五、设定\n\n" + HEADER
+            build(root, "## 5. 设定\n\n" + HEADER
                   + "| <ruby>時間割り<rt>カリキュラム</rt></ruby> | 课程 | 表侧 | |\n"
                   + "| <ruby>時間割り<rt>カリキュラム</rt></ruby> | 课程 | 表侧 | |\n")
             issues = single_source_issues(root)
@@ -253,7 +253,7 @@ class SingleSourceTests(unittest.TestCase):
         """同一锚点带不同义项标识（分层）→ 不报。"""
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            build(root, "## 五、设定\n\n" + HEADER
+            build(root, "## 5. 设定\n\n" + HEADER
                   + "| `人払い`（术式层） | 闲人驱散 | | |\n"
                   + "| `人払い`（世俗清场） | 人群疏散 | | |\n")
             self.assertEqual(single_source_issues(root), [])
@@ -262,7 +262,7 @@ class SingleSourceTests(unittest.TestCase):
         """锚点列只写锚点、义项区分落在「备注」列（原「理由」列）→ 不报。"""
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            build(root, "## 五、设定\n\n"
+            build(root, "## 5. 设定\n\n"
                   + "| 日文锚点 | 裁定 | 被否决或并存的候选 | 备注 |\n| --- | --- | --- | --- |\n"
                   + "| `スフィア` | 天体仪 | — | 装备义项 |\n"
                   + "| `スフィア` | 天体 | — | 组织义项 |\n")
@@ -272,7 +272,7 @@ class SingleSourceTests(unittest.TestCase):
         """锚点与备注都相同 → 仍判重复（列内只写锚点后，义项标识回落到备注列）。"""
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            build(root, "## 五、设定\n\n"
+            build(root, "## 5. 设定\n\n"
                   + "| 日文锚点 | 裁定 | 被否决或并存的候选 | 备注 |\n| --- | --- | --- | --- |\n"
                   + "| `スフィア` | 天体仪 | — | 装备义项 |\n"
                   + "| `スフィア` | 天体仪 | — | 装备义项 |\n")
@@ -283,7 +283,7 @@ class SingleSourceTests(unittest.TestCase):
         """规范正文出现裁定锚点且同行带映射标记 → 报。"""
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            build(root, "## 五、设定\n\n" + HEADER + "| `サイド` | 阵营 | 势力 | |\n",
+            build(root, "## 5. 设定\n\n" + HEADER + "| `サイド` | 阵营 | 势力 | |\n",
                   "示例：`サイド` → 「阵营」。\n")
             issues = single_source_issues(root)
             self.assertTrue(any("出现裁定取值" in issue for issue in issues), issues)
@@ -292,7 +292,7 @@ class SingleSourceTests(unittest.TestCase):
         """规范里的指针行（含裁定表链接）→ 不报。"""
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            build(root, "## 五、设定\n\n" + HEADER + "| `サイド` | 阵营 | 势力 | |\n",
+            build(root, "## 5. 设定\n\n" + HEADER + "| `サイド` | 阵营 | 势力 | |\n",
                   "已裁定锚点见 [译名裁定总表](translation-name-rulings.md)（如 `サイド` → 阵营）。\n")
             self.assertEqual(single_source_issues(root), [])
 
@@ -300,7 +300,7 @@ class SingleSourceTests(unittest.TestCase):
         """带行内白名单标记 → 不报。"""
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            build(root, "## 五、设定\n\n" + HEADER + "| `サイド` | 阵营 | 势力 | |\n",
+            build(root, "## 5. 设定\n\n" + HEADER + "| `サイド` | 阵营 | 势力 | |\n",
                   "示例：`サイド` → 「阵营」。<!-- single-source-ok -->\n")
             self.assertEqual(single_source_issues(root), [])
 
@@ -308,25 +308,64 @@ class SingleSourceTests(unittest.TestCase):
         """引用不存在的裁定表小节 → 报。"""
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            build(root, "## 五、设定\n\n" + HEADER + "| `サイド` | 阵营 | 势力 | |\n",
+            build(root, "## 5. 设定\n\n" + HEADER + "| `サイド` | 阵营 | 势力 | |\n",
                   "见裁定表 §11.9。\n")
             issues = single_source_issues(root)
             self.assertTrue(any("§11.9" in issue for issue in issues), issues)
 
     def test_existing_section_ref_allowed(self):
-        """引用存在的裁定表小节 → 不报。"""
+        """引用存在的裁定表小节与顶层列表条号 → 不报。"""
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            build(root, "## 五、设定\n\n" + HEADER + "| `サイド` | 阵营 | 势力 | |\n\n### 11.1 纠错\n\n"
-                  + HEADER + "| `甲` | 乙 | | |\n",
-                  "见裁定表 §11.1 与 §五。\n")
+            build(root, "## 5. 设定\n\n" + HEADER + "| `サイド` | 阵营 | 势力 | |\n\n"
+                  "### 11.1 纠错\n\n" + HEADER + "| `甲` | 乙 | | |\n\n"
+                  "## 11. 维护\n\n1. 条目一\n2. 条目二\n",
+                  "见裁定表 §11.1、§11.2 与 §5。\n")
             self.assertEqual(single_source_issues(root), [])
+
+    def test_ordered_list_item_ref_checks_bounds(self):
+        """§N.M 支持匹配 ## N. 下的顶层有序列表条号，越界仍报。"""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            build(root, "## 5. 设定\n\n" + HEADER + "| `サイド` | 阵营 | 势力 | |\n\n"
+                  "## 11. 维护\n\n1. 条一\n2. 条二\n",
+                  "见裁定表 §11.2 与 §11.9。\n")
+            issues = single_source_issues(root)
+            self.assertFalse(any("§11.2" in issue for issue in issues), issues)
+            self.assertTrue(any("§11.9" in issue for issue in issues), issues)
+
+    def test_spec_bare_section_ref_checks_own_file(self):
+        """翻译规范裸写 §X 时只核本文件小节，不得误用裁定表小节集合放行。"""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            build(root, "## 5. 设定\n\n## 9. 用字\n\n" + HEADER + "| `サイド` | 阵营 | 势力 | |\n",
+                  "## 1. 标点\n\n详见 §1 与 §9。\n")
+            issues = single_source_issues(root)
+            self.assertTrue(any("引用的本文件小节 §9 不存在" in issue for issue in issues), issues)
+            self.assertFalse(any("§1" in issue for issue in issues), issues)
+
+    def test_chinese_and_mixed_section_numbers_reported(self):
+        """活跃文档出现中文数字节号或中阿混用节号 → 报；白名单注释行放行。"""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            build(root, "## 5. 设定\n\n" + HEADER + "| `サイド` | 阵营 | 势力 | |\n",
+                  "## 1. 标点\n\n详见 §六、§十一.8 与 五.14。\n")
+            (root / "README.md").write_text("详见 §八。<!-- section-num-ok -->\n", encoding="utf-8")
+            issues = single_source_issues(root)
+            self.assertTrue(any("§六" in issue for issue in issues), issues)
+            self.assertFalse(any("README.md" in issue for issue in issues), issues)
+
+            # 单独验证中阿混用触发
+            build(root, "## 5. 设定\n\n" + HEADER + "| `サイド` | 阵营 | 势力 | |\n",
+                  "## 1. 标点\n\n详见 五.14。\n")
+            issues2 = single_source_issues(root)
+            self.assertTrue(any("五.14" in issue for issue in issues2), issues2)
 
     def test_secondary_anchor_checked_and_same_row_variants_deduped(self):
         """同格多锚点的次要锚点也纳入重复与取值检查；同行正字法变体不自报重复。"""
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            build(root, "## 五、设定\n\n" + HEADER
+            build(root, "## 5. 设定\n\n" + HEADER
                   + "| `魔術`／`魔術師` | 魔法／魔法师 | 魔术／魔术师 | |\n"
                   + "| `魔術師` | 魔法师 | 魔术师 | |\n"
                   + "| `ひこーき`／`『ひこーき』` | 飞机 | | |\n",
@@ -340,7 +379,7 @@ class SingleSourceTests(unittest.TestCase):
         """README.md 等活跃文档显式引用失效裁定表小节 → 报。"""
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            build(root, "## 五、设定\n\n" + HEADER + "| `サイド` | 阵营 | 势力 | |\n")
+            build(root, "## 5. 设定\n\n" + HEADER + "| `サイド` | 阵营 | 势力 | |\n")
             (root / "README.md").write_text("详见 [译名裁定总表](docs/translation-name-rulings.md) §7.1。\n", encoding="utf-8")
             (root / "tools").mkdir()
             (root / "tools/README.md").write_text("规则见裁定表 §12。\n", encoding="utf-8")
@@ -355,7 +394,7 @@ class RulingsHistoryTests(unittest.TestCase):
     def test_note_column_date_reported(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            build(root, "## 五、设定\n\n" + HEADER
+            build(root, "## 5. 设定\n\n" + HEADER
                   + "| `サイド` | 阵营 | 势力 | 维护者裁定 2026-10-30 |\n")
             issues = single_source_issues(root)
             self.assertTrue(any("裁定表不记日期" in issue and "理由" in issue for issue in issues), issues)
@@ -363,7 +402,7 @@ class RulingsHistoryTests(unittest.TestCase):
     def test_candidate_column_date_reported(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            build(root, "## 五、设定\n\n" + HEADER
+            build(root, "## 5. 设定\n\n" + HEADER
                   + "| `サイド` | 阵营 | 旧译（2026-10-30 收敛） | |\n")
             issues = single_source_issues(root)
             self.assertTrue(any("裁定表不记日期" in issue for issue in issues), issues)
@@ -371,7 +410,7 @@ class RulingsHistoryTests(unittest.TestCase):
     def test_year_month_form_reported(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            build(root, "## 五、设定\n\n" + HEADER
+            build(root, "## 5. 设定\n\n" + HEADER
                   + "| `サイド` | 阵营 | 势力 | 维护者裁定 2026年10月 全库执行 |\n")
             issues = single_source_issues(root)
             self.assertTrue(any("裁定表不记日期" in issue for issue in issues), issues)
@@ -380,14 +419,14 @@ class RulingsHistoryTests(unittest.TestCase):
         """S6 作品号与标准号里的数字不是记述日期 → 不报。"""
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            build(root, "## 五、设定\n\n" + HEADER
+            build(root, "## 5. 设定\n\n" + HEADER
                   + "| `サイド` | 阵营 | 势力 | `S6_24.06.07`；GB/T 26992-2011 |\n")
             self.assertEqual(single_source_issues(root), [])
 
     def test_line_whitelist_marker_allowed(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            build(root, "## 五、设定\n\n" + HEADER
+            build(root, "## 5. 设定\n\n" + HEADER
                   + "| `サイド` | 阵营 | 势力 | 维护者裁定 2026-10-30 <!-- rulings-date-ok --> |\n")
             self.assertEqual(single_source_issues(root), [])
 

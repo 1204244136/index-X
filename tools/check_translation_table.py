@@ -6,7 +6,7 @@
 对译名表每条条目，先看它的日文锚点（`Base_Ori`）是否出现在该作品的日文侧，
 再检查对应译名（`Base_Trans`）是否出现在中文侧。
 
-依据 `docs/translation-spec.md` 五.2：系列名、专有名词与术语以本项目译名表为准；台版、网翻或维基
+依据 `docs/translation-spec.md` 5.2：系列名、专有名词与术语以本项目译名表为准；台版、网翻或维基
 旧译名不要回改。因此「日文侧出现该锚点、中文侧却找不到表定译名」是需要人工确认
 的信号——既可能是术语未落地／拼写偏差（如 `Miliphone` vs 表定 `Milliphone`），
 也可能是**同形不同义**（表内条目是某作品的能力/组织名，本书里是普通词）。
@@ -170,15 +170,15 @@ def load_plain(path: Path) -> str:
 
 RUBY_PAIR_RE = re.compile(r"<ruby\b[^>]*>(.*?)</ruby>", re.S | re.I)
 RT_INNER_RE = re.compile(r"<rt\b[^>]*>(.*?)</rt>", re.S | re.I)
-# 裁定表锚点列：含注音的锚点直接写成 <ruby>…</ruby>（不加反引号，见 §十一.9 格式约定）
+# 裁定表锚点列：含注音的锚点直接写成 <ruby>…</ruby>（不加反引号，见 §11.9 格式约定）
 RUBY_ANCHOR_RE = re.compile(r"<ruby\b[^>]*>.*?</ruby\s*>", re.S | re.I)
 
-# 判定列的**匹配轴**取值（裁定表 §十一.8）。轴决定「日文侧凭什么认定该锚点出现」：
+# 判定列的**匹配轴**取值（裁定表 §11.8）。轴决定「日文侧凭什么认定该锚点出现」：
 #   留空／`匹配基文`（默认）——只按基文匹配，注音不参与（今天的既有行为）
 #   `严格全文`           ——基文＋注文都要对上：日文侧须有 `<ruby>基文<rt>注文</rt></ruby>`
 #                          这一复合串；裸写基文不在本行范围（如 `人払い` 的术式层）
 #   `匹配注文`           ——只按注文匹配，基文可以是别的字（同一读音的当て字变体）
-# 同一锚点的多行必须声明同一轴；混用退回默认并在 `--audit-rulings` 报出。
+# 同一锚点的多行机判行须声明同一轴（标 `人读` 的行不参与匹配轴合并）；混用退回默认并在 `--audit-rulings` 报出。
 MATCH_BASE = "匹配基文"
 MATCH_FULL = "严格全文"
 MATCH_READING = "匹配注文"
@@ -407,7 +407,7 @@ def load_rulings(path: Path) -> dict[str, dict[str, object]]:
     返回 {归一化日文锚点: {"forms": [可接受写法…], "raw": [原始裁定单元格…],
                           "labels": [义项标识…], "human_only": bool}}。
 
-    解析规则与裁定表 §十一.9 的格式约定一致：
+    解析规则与裁定表 §11.9 的格式约定一致：
       · 锚点列用反引号包裹，**一行的多个反引号内容都算锚点**（如 `魔術`／`魔術師`）；
       · **含注音的锚点写成裸 `<ruby>基文<rt>注文</rt></ruby>`（不加反引号）**，同样计入锚点
         （反引号会把标记当代码原样显示，预览里注音不渲染）；
@@ -417,8 +417,8 @@ def load_rulings(path: Path) -> dict[str, dict[str, object]]:
       · 「判定」列可声明**匹配轴**（`匹配基文`／`严格全文`／`匹配注文`，见模块常量）：
         留空等同 `匹配基文`（只比基文，注音不参与）；`严格全文` 要求日文侧出现
         `<ruby>基文<rt>注文</rt></ruby>` 这一复合串；`匹配注文` 只要求该注文出现在某个
-        ruby 里（基文可以是别的字）。同一锚点的多行须声明同一轴，混用退回默认并由
-        `--audit-rulings` 报出。
+        ruby 里（基文可以是别的字）。同一锚点的多行机判行须声明同一轴（标 `人读` 的行
+        不参与匹配轴合并），混用退回默认并由 `--audit-rulings` 报出。
 
     写法列可以带 `<ruby>` 注音（如 `<ruby>主神之枪<rt>冈格尼尔</rt></ruby>`）；本函数
     只取基文参与匹配（成品侧同样先剥注音），注音层的判定另行处理。
@@ -458,6 +458,12 @@ def load_rulings(path: Path) -> dict[str, dict[str, object]]:
                     if ji is not None and ji < len(cells) else [])
         axis = declared[0] if len(declared) == 1 else MATCH_BASE
         axis_conflict = len(declared) > 1
+        judge_raw = cells[ji].strip() if ji is not None and ji < len(cells) else ""
+        judge_rem = judge_raw
+        for token in ("人读",) + MATCH_AXES:
+            judge_rem = judge_rem.replace(token, "")
+        judge_rem = re.sub(r"[\s／/、＋+·・]+", "", judge_rem)
+        judge_unknown = judge_raw if judge_rem else ""
         forms: list[str] = []
         ruby_forms: list[str] = []
         for part in re.split(r"／", cells[ri]):
@@ -480,7 +486,8 @@ def load_rulings(path: Path) -> dict[str, dict[str, object]]:
                                         "ori_raw": [], "alt_raw": [], "human_only": False,
                                         "machine": False, "rows": [],
                                         "anchor_rts": [], "match_axis": MATCH_BASE,
-                                        "axis_mixed": False, "_axis_flags": [], "_axis_conflict": False})
+                                        "axis_mixed": False, "_axis_flags": [], "_axis_conflict": False,
+                                        "judge_unknown": []})
             for form in forms:
                 if form not in slot["forms"]:
                     slot["forms"].append(form)
@@ -499,7 +506,10 @@ def load_rulings(path: Path) -> dict[str, dict[str, object]]:
             slot["human_only"] = bool(slot["human_only"]) or human
             slot["machine"] = bool(slot["machine"]) or machine
             slot["_axis_conflict"] = bool(slot["_axis_conflict"]) or axis_conflict
-            slot["_axis_flags"].extend(declared if declared else [MATCH_BASE])
+            if not human:
+                slot["_axis_flags"].extend(declared if declared else [MATCH_BASE])
+            if judge_unknown and judge_unknown not in slot["judge_unknown"]:
+                slot["judge_unknown"].append(judge_unknown)
     for slot in out.values():
         axes = slot.pop("_axis_flags", [])
         conflict = bool(slot.pop("_axis_conflict", False))
@@ -512,7 +522,7 @@ def load_rulings(path: Path) -> dict[str, dict[str, object]]:
 def anchor_ruby_pairs(raw: str) -> list[tuple[str, str]]:
     """锚点列的 ruby 块 → `[(基文, 注音)]`，**逐块**返回。
 
-    一格可以写多个独立锚点（如 §八 把 4 个北欧灵装并列写在同一格），也可以把一个名字
+    一格可以写多个独立锚点（如 §8 把 4 个北欧灵装并列写在同一格），也可以把一个名字
     写成逐字分解的多段 ruby（`<ruby>封<rt>ド</rt></ruby><ruby>の<rt>ロ</rt></ruby>…`）。
     前者每块都是完整锚点，后者每块只是碎片——由调用方按基文长度筛。
     """
@@ -547,8 +557,9 @@ def audit_rulings(rulings: dict[str, dict[str, object]],
     | `forms-empty` | 裁定列解析不出任何可接受写法（散文格式或漏填）→ 应改标 `人读` 或补写法 |
     | `ruby-mismatch` | 锚点的 `<rt>` 与译名表 `Ruby_Ori` 不一致 → 应修正 |
     | `homonym-unregistered` | 译名表同一锚点有多种译法，但裁定表未登记 → 收敛时无从判断取哪个 |
-    | `match-axis-mixed` | 同一锚点的多行声明了不同的匹配轴 → 工具退回默认，与标注意图不符 |
+    | `match-axis-mixed` | 同一锚点的多行机判行（不含标 `人读` 的行）声明了不同的匹配轴 → 工具退回默认，与标注意图不符 |
     | `match-axis-unsupported` | 声明了匹配轴，但锚点不是单段 ruby（多段分解或无注音）→ 作用域无从判定 |
+    | `judge-unknown` | `判定` 列含未识别取值 → 除 `人读` 与匹配轴外会静默回退为 `匹配基文` |
 
     同名异物（同一锚点在表内多行）时，各候选都会列出，由人工判断该取哪一行。
     """
@@ -573,6 +584,10 @@ def audit_rulings(rulings: dict[str, dict[str, object]],
             add("forms-empty", key, "裁定", "（空）", "至少一个写法",
                 "散文格式的裁定列应改标 `人读` 或补写法")
 
+        if v.get("judge_unknown"):
+            add("judge-unknown", key, "判定", "／".join(v["judge_unknown"]),
+                "留空／人读／匹配基文／严格全文／匹配注文",
+                "判定列含未识别取值，会被静默回退为 `匹配基文`")
         if v.get("axis_mixed"):
             add("match-axis-mixed", key, "判定", "／".join(v.get("axis_values", [])),
                 "同一匹配轴",
@@ -584,7 +599,7 @@ def audit_rulings(rulings: dict[str, dict[str, object]],
                 "单段 <ruby>基文<rt>注文</rt></ruby>",
                 "匹配轴需要锚点写成单段 ruby 且只带一个 <rt>；多段 ruby 或无注音时无从判定")
 
-        # 锚点列的 ruby 块**逐块**核对：一格多锚点（§八 把 4 个北欧灵装并列写在一格）时
+        # 锚点列的 ruby 块**逐块**核对：一格多锚点（§8 把 4 个北欧灵装并列写在一格）时
         # 每块都要查——早先按「整格多 ruby 就跳过」会连带漏检；逐字分解的碎片（基文只剩
         # 1 个字符）不是独立锚点，跳过。
         for base, rt in anchor_ruby_pairs(ori_raw):
@@ -752,7 +767,7 @@ def compare(entries: list[dict[str, str]], jp_books: dict[str, str],
         for bid in shared:
             jp_text = jp_norm[bid]
             ruby_text = jp_ruby_norm.get(bid, "")
-            # 匹配轴（裁定表 §十一.8）：决定日文侧凭什么认定该锚点出现。
+            # 匹配轴（裁定表 §11.8）：决定日文侧凭什么认定该锚点出现。
             if match_axis == MATCH_READING and anchor_rts:
                 # 匹配注文：基文可以是别的字，按复合串里的注文定位
                 probe = next((f"({rt})" for rt in anchor_rts if f"({rt})" in ruby_text), "")
@@ -1143,7 +1158,7 @@ def _run(argv: list[str] | None = None) -> int:
         lines.append("| — | — | — | 无 |")
     lines += [
         "",
-        "> 判定提示：`docs/translation-spec.md` 五.2 定「专有名词与术语以本项目译名表为准」，"
+        "> 判定提示：`docs/translation-spec.md` 5.2 定「专有名词与术语以本项目译名表为准」，"
         "但 `docs/translation-name-rulings.md` 登记的人为固有差异**不计入待改、不得按表回改**"
         "（本工具已把该清单作为门禁先加载）。待判项既可能是术语未落地/拼写偏差（应改成品），"
         "也可能是**同形不同义**（表内条目是某作品的能力或组织名，本书里是普通词，无需处理）。",

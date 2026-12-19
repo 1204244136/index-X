@@ -9,7 +9,7 @@
   `TRUNCATION_MAX_INNER`，且日文对应行可见长度不小于 `TRUNCATION_MIN_JP`。
   该形态在库内回测无误报，命中即阻断。
 - `ruby-coverage`（报告项，不产生命中）：按配对单元统计日文术语型 ruby 行数
-  与中文 ruby 行数。注音义务是术语级语义判断（`docs/translation-spec.md` 三.1：
+  与中文 ruby 行数。注音义务是术语级语义判断（`docs/translation-spec.md` 3.1：
   普通词、单纯外来语不注音），机器不做命中判定，只把比值低于
   `RUBY_COVERAGE_FLOOR` 的单元列进报告，供人工回原文复核。
 

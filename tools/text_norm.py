@@ -17,8 +17,8 @@
 同步本文件与 `tools/check_translation_spec.py` 的检查项。
 
 另有两条行级规则不放进 RULES（它的处理单位是整行内的 `<b>` 段，不是标签外文本）：
-  bold-punct    把 `<b>` 段内的标点移到加粗外（一.8「加粗落在标点上」）
-  bold-empty    移除空 `<b>` 标签（一.8 / 健康检查）
+  bold-punct    把 `<b>` 段内的标点移到加粗外（1.8「加粗落在标点上」）
+  bold-empty    移除空 `<b>` 标签（1.8 / 健康检查）
 判定标准取自日文傍点自身的字符构成，见下方 BOLD_* 常量。所有规则都只做字符
 级重写——`bold-punct` 会增删 `<b>` 标签，但绝不增删物理行、不改变可见文字与标点
 顺序（移动后去掉标签，纯文本完全一致）。
@@ -81,34 +81,34 @@ def interrobang_order(match: re.Match) -> str:
 RULES: tuple[tuple[str, re.Pattern[str], str, str, str], ...] = (
     # 正文里的全角＆不是 XML 转义。统一成可见文本半角 &，
     # XHTML 源码序列化为合法实体 &amp;，避免裸 & 破坏 XML。
-    ("fullwidth-ampersand", re.compile("\\uFF06"), "&amp;", "一.1", "全角＆ → 半角 &（XHTML 写作 &amp;）"),
+    ("fullwidth-ampersand", re.compile("\\uFF06"), "&amp;", "1.1", "全角＆ → 半角 &（XHTML 写作 &amp;）"),
     # 问叹顺序：见上方 INTERROBANG_RUN 的说明。
-    ("interrobang", INTERROBANG_RUN, interrobang_order, "一.4", "问叹连段重排为「？在前、！在后」"),
+    ("interrobang", INTERROBANG_RUN, interrobang_order, "1.4", "问叹连段重排为「？在前、！在后」"),
     # 省略号后不保留句号。(?!…) 排除「……。……」这类两段独立停顿——删掉会改变
     # 节奏，属判断而非替换，交人工。
-    ("ellipsis-period", re.compile(r"(…+)。(?!…)"), r"\1", "一.5", "删省略号后的句号"),
+    ("ellipsis-period", re.compile(r"(…+)。(?!…)"), r"\1", "1.5", "删省略号后的句号"),
     # 同上，半角句点变体。(?!\d) 避开「….5」这类。
-    ("ellipsis-ascii-dot", re.compile(r"(…+)\.(?!\d)"), r"\1", "一.5", "删省略号后的半角句点"),
+    ("ellipsis-ascii-dot", re.compile(r"(…+)\.(?!\d)"), r"\1", "1.5", "删省略号后的半角句点"),
     # 连续中文句号转省略号（P4）。
-    ("consecutive-periods", re.compile(r"。{2,}"), "……", "一.5", "连续句号 → ……"),
+    ("consecutive-periods", re.compile(r"。{2,}"), "……", "1.5", "连续句号 → ……"),
     # U+2500 BOX DRAWINGS LIGHT HORIZONTAL 被误用作破折号，与全书 U+2014 同形异码。
-    ("dash-codepoint", re.compile("\u2500"), "\u2014", "一.1", "─ (U+2500) → — (U+2014)"),
+    ("dash-codepoint", re.compile("\u2500"), "\u2014", "1.1", "─ (U+2500) → — (U+2014)"),
     # 中文语境半角逗号全角化。限「中文后、中文或省略号前」，只吞 ASCII 空格；
     # 前导字符必须是中文，故千分位「1,000」天然不匹配。
-    ("halfwidth-comma", re.compile(r"([%s]), *(?=[%s…])" % (CJK, CJK)), r"\1，", "一.1",
+    ("halfwidth-comma", re.compile(r"([%s]), *(?=[%s…])" % (CJK, CJK)), r"\1，", "1.1",
      "中文后半角逗号 → ，"),
     # 中文语境半角冒号全角化。限前后紧邻 CJK 表意/符号字符。
-    ("halfwidth-colon", re.compile(r"([%s]): *(?=[%s])" % (CJK, CJK)), r"\1：", "一.1",
+    ("halfwidth-colon", re.compile(r"([%s]): *(?=[%s])" % (CJK, CJK)), r"\1：", "1.1",
      "中文语境半角冒号 → ："),
     # 中文语境半角波浪号全角化。限前后紧邻 CJK 表意/符号字符。
-    ("halfwidth-tilde", re.compile(r"([%s])~ *(?=[%s])" % (CJK, CJK)), r"\1～", "一.1",
+    ("halfwidth-tilde", re.compile(r"([%s])~ *(?=[%s])" % (CJK, CJK)), r"\1～", "1.1",
      "中文语境半角波浪号 → ～"),
     # 编码不可见字符 NBSP。日文原版以全角空格 U+3000 做散字排版
     # （`S3_06-02.xhtml:58` 用 17 个 U+3000），中文侧误用 U+00A0——U+00A0 在 CJK
     # 字体中宽度随字体浮动，多列分页下散开程度会因设备而异，U+3000 固定一字宽。
     # 全库 161 处已逐条核对：159 处是散字排版或署名分隔，2 处在 `<h2>` 标题内
     # （属明显错误，由 E1 一次性删除，不进本规则）。依据 `docs/translation-spec.md` 同节。
-    ("nbsp-to-ideographic-space", re.compile("\u00a0"), "\u3000", "三.2",
+    ("nbsp-to-ideographic-space", re.compile("\u00a0"), "\u3000", "3.2",
      "NBSP (U+00A0) → 全角空格 (U+3000)"),
     # 作补充说明用的六角括号统一为全角圆括号。全库仅 `S1_05-Note.xhtml:21`
     # 的 `〔如神乐〕``〔如盆舞〕` 两处共 4 个字符，同句内 `（舞）``（踊り）`
@@ -119,13 +119,13 @@ RULES: tuple[tuple[str, re.Pattern[str], str, str, str], ...] = (
     # 其语义），`［］` 同理；`〈〉` 是国标单书名号（书名号内嵌套用）亦不在内。
     # 这三类由 `check_translation_spec.py` 的 P18 报告、人工判断，不得自动改写。
     ("tortoise-bracket-aside", re.compile("[〔〕]"),
-     lambda m: "（" if m.group(0) == "〔" else "）", "三.2",
+     lambda m: "（" if m.group(0) == "〔" else "）", "3.2",
      "〔〕 → （）（补充说明用；【】〈〉［］不纳入）"),
-    # 前后文指涉统一为「上文」「下文」（`docs/translation-spec.md` 三.2「互参」）。
+    # 前后文指涉统一为「上文」「下文」（`docs/translation-spec.md` 3.2「互参」）。
     # 全库实测：前文 1 处（`S5_01_02-04_Chapter3.xhtml`）、后文 7 处（均在 Note 页）、
     # 「前后文」2 处。后者是复合词、不指涉，用负向后视豁免；替换值唯一确定、零歧义。
-    ("xref-prev-text", re.compile("前文"), "上文", "三.2", "前文 → 上文（前后文指涉统一）"),
-    ("xref-next-text", re.compile("(?<!前)后文"), "下文", "三.2", "后文 → 下文（前后文指涉统一）"),
+    ("xref-prev-text", re.compile("前文"), "上文", "3.2", "前文 → 上文（前后文指涉统一）"),
+    ("xref-next-text", re.compile("(?<!前)后文"), "下文", "3.2", "后文 → 下文（前后文指涉统一）"),
 )
 
 # ---------------------------------------------------------------------------
@@ -153,7 +153,7 @@ EXTRA_SEPARATORS = "\u2028\u2029\x0b\x0c\x85"
 _RULES_TRIGGER = re.compile(r"[\uFF06\u2500\u00a0〔〕,:~]|！[？?]|…[。.]|。。|[前后]文")
 
 # ---------------------------------------------------------------------------
-# 加粗规则：`<b>` 段内不得含标点（translation-spec 一.8「加粗落在标点上」）。
+# 加粗规则：`<b>` 段内不得含标点（translation-spec 1.8「加粗落在标点上」）。
 #
 # 判定标准从日文傍点自身的字符构成反推（实测日文 8397 个傍点段）：
 #   允许在加粗内 —— 汉字假名、ー(568)、＝(99)、〇 々、全角英数字、％＆♯＃×、
@@ -183,11 +183,11 @@ _BOLD_PLACEHOLDER = "\u0001%d\u0002"
 
 # 报告用：行级规则的标识与展示名（不进 RULES，见模块 docstring）
 BOLD_RULE_ID = "bold-punct"
-BOLD_RULE_SPEC = "一.8"
+BOLD_RULE_SPEC = "1.8"
 BOLD_RULE_DISPLAY = "加粗段内标点移到加粗外"
 
 BOLD_EMPTY_RULE_ID = "bold-empty"
-BOLD_EMPTY_SPEC = "一.8"
+BOLD_EMPTY_SPEC = "1.8"
 BOLD_EMPTY_DISPLAY = "移除空 <b> 标签"
 
 

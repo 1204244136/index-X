@@ -56,6 +56,8 @@ python tools/check_environment.py --profile core
 python -m pip install -r requirements.txt
 python tools/check_environment.py --profile maintenance
 python tools/tests/run_tests.py
+# 启用版本化本地 Git 钩子（切分支、拉取、提交后自动刷新 .cache/character-speech-habits.csv）：
+git config core.hooksPath .githooks
 # 需要按标准库单进程发现器逐一运行全部测试时：
 python -m unittest discover -s tools/tests -p "test_*.py"
 ```
@@ -150,7 +152,7 @@ python tools/check_alignment.py --jp-root .cache/epub-work/japanese-text --requi
 | 核对译名有没有落地 | C4 | `python tools/check_translation_table.py --table 译名表.xlsx --strict` |
 | 查术语有没有被改回裁定表登记的旧形 | C4 | `python tools/check_term_anchors.py --strict`（中日配对；命中即阻断） |
 | 查彩页上的字在正文哪一行／映射表行号有没有漂 | C4 | `python tools/check_illustration_mapping.py` |
-| 查说话习惯表与裁定表有没有漂 | C4 | `python tools/check_speech_habits.py`（`X版` 与 §六 裁定逐字镜像；有问题非零） |
+| 查裁定表 §6 说话习惯结构是否合法／导出本地 CSV | C4 | `python tools/check_speech_habits.py`（加 `--export` 单向生成 `.cache/character-speech-habits.csv`；有问题非零） |
 | 复核一批校对改动 | C5 | `python tools/proofread_review.py --worktree` |
 | 准备复核取证包、分页阅读或验收子报告 | C5 | `python tools/proofread_session.py --help` |
 | 做字符级规范化 | C5 | `python tools/text_norm.py --root EPUB --pattern "*S1_01*" --apply`（默认预览） |
@@ -198,7 +200,7 @@ python tools/check_alignment.py --jp-root .cache/epub-work/japanese-text --requi
 | `package_cache_epubs.py` | `python tools/package_cache_epubs.py --source … --output …` | 只读输入；写显式构建目录 | 容器、XML、资源引用；`mimetype` 首项不压缩，已压缩位图资源直存【无】 | `test_package_cache_epubs.py` |
 | `manifest.py` | `python tools/manifest.py --update-books chinese-text/某书目录` | 写 `manifest.json` 基线；与同步入口共用缓存锁 | 只按已确认状态更新，不得掩盖未发布变化【P2】 | `test_publish_auto.py`、`test_sync_and_rename.py`、`test_sync_lock.py` |
 | `sync_lock.py` | `python tools/sync_lock.py --cache <缓存根> -- <命令及参数...>` | 缓存级互斥；包装子命令，受控继承同一锁 | 锁忙时退出 1；退出后自动释放；不判断内容取舍【无】 | `test_sync_lock.py` |
-| `publish_preflight.py` | `python tools/publish_preflight.py --from-git` / `--source EPUB [--jp-root …]` | 只读；自动识别 Git 分档（`G0`–`G3`）或校验显式范围，写显式报告 | 任一硬错误非零，不推进该书发布与基线；**含 `text_norm` 0 命中、`check_translation_spec.audit_book` 的 error 级**（P1–P26）与 `check_epub_health` 的 `note-structure`【P3】 | `test_publish_preflight.py` |
+| `publish_preflight.py` | `python tools/publish_preflight.py --from-git` / `--source EPUB [--jp-root …]` | 只读；自动识别 Git 分档（`G0`–`G3`）或校验显式范围，写显式报告 | 任一硬错误非零，不推进该书发布与基线；**含 `text_norm` 0 命中、`check_translation_spec.audit_book` 的 error 级**（P1–P27）与 `check_epub_health` 的 `note-structure`【P3】 | `test_publish_preflight.py` |
 | `prerelease.py` | `python tools/prerelease.py status` | 只读守门；不写盘、不建分支、不改书目、不推送、不上传 | 预发布分支只能含本卷 `EPUB/`；归档、站点书目与作品对照表失配即阻断【P3】 | `test_prerelease.py` |
 
 ### 单卷预发布
@@ -400,7 +402,7 @@ python tools/split_s5_epubs.py 显式源目录 --packed-out 显式打包暂存 -
 
 默认预览；两个输出路径均必填，视作显式暂存，不能位于仓库缓存或 OneDrive。`SPLIT_SPECS` 是已确认源卷与页区间的唯一实现数据，新增卷／源重排先核对页区间再改规格。全部指定源、规格、页区间、资源与产物契约在输出前完成验证；源缺失、页缺失或任一契约失败非零退出且不输出成功产物。复用 BW 预处理／合并／资源重命名与容器验证，不另维护第二套导入规则。
 
-前两卷的合订卷后记在原版为独立分页（第一卷 `p-027.xhtml` 归神裂火织篇、第二卷 `p-021.xhtml` 归学艺都市篇），均按[外典表头](../docs/epub-naming-spec.md#一xhtml-表头)生成第十单元，核对页序、标题、分段分隔、底字与读音并保留末篇正文分页边界；四个相关日文包按实际引用收集样式并生成单书 `nav.xhtml`，产物已合并，可直接用 `bw_preprocess.py --merged --check` 核验。Cold Game 仍仅作单侧模板检查，日文 `S5_02_03-01` 残留独占后记标题即阻断。
+前两卷的合订卷后记在原版为独立分页（第一卷 `p-027.xhtml` 归神裂火织篇、第二卷 `p-021.xhtml` 归学艺都市篇），均按[外典表头](../docs/epub-naming-spec.md#1-xhtml-表头)生成第十单元，核对页序、标题、分段分隔、底字与读音并保留末篇正文分页边界；四个相关日文包按实际引用收集样式并生成单书 `nav.xhtml`，产物已合并，可直接用 `bw_preprocess.py --merged --check` 核验。Cold Game 仍仅作单侧模板检查，日文 `S5_02_03-01` 残留独占后记标题即阻断。
 
 ### EPUB → DOCX
 
@@ -518,7 +520,7 @@ python tools/reorder_notes.py --root EPUB --pattern "*S1_01*" --apply --no-backu
 | `check_semantic_alignment.py` | `python tools/check_semantic_alignment.py --work S3_01 --strict` | 只读；写语义诊断报告；L2 模型运行时只读 | strict 全范围 L2；环境失败及未通过结果非零【P4】 | `test_check_semantic_alignment.py`、`test_diff_paired_lines.py` |
 | `check_note_order.py` | `python tools/check_note_order.py --root EPUB` | 只读；写 TSV／JSON／Markdown | 未定义／重复／未引用与阅读顺序问题【无】 | `test_check_note_order.py`；共享规则：`test_docx_and_notes.py` |
 | `check_epub_health.py` | `python tools/check_epub_health.py --root EPUB --strict` | 只读；写显式 TSV／JSON | 单侧项目规约；strict 遇 error 非零【P4】 | `test_check_epub_health.py`（每项含负例） |
-| `check_translation_spec.py` | `python tools/check_translation_spec.py --root EPUB --output 显式报告目录` | 只读；写 TSV／JSON／Markdown | P1–P26 规则报告；**error 级由 `publish_preflight.py` 接入发布阻断**【P3】，warning／info 不自动当缺陷 | `test_translation_spec.py` |
+| `check_translation_spec.py` | `python tools/check_translation_spec.py --root EPUB --output 显式报告目录` | 只读；写 TSV／JSON／Markdown | P1–P27 规则报告；**error 级由 `publish_preflight.py` 接入发布阻断**【P3】，warning／info 不自动当缺陷 | `test_translation_spec.py` |
 | `check_translation_table.py` | `python tools/check_translation_table.py --table 显式译名表.xlsx --strict` | 只读外部 xlsx＋日文缓存＋中文归档＋译名裁定总表；写本地核对报告 | 折叠 → 同形例外 → 裁定表（含注音判定）→ 译名表；strict 存在待判未落地项非零【无】 | `test_check_translation_table.py` |
 | `check_term_anchors.py` | `python tools/check_term_anchors.py --strict`／`--book S5_01_02` | 只读中文归档＋日文缓存＋译名裁定总表；写 `--out` TSV | 日文裁定锚点出现、中文却用裁定表登记的误形时命中；塔罗牌名等语境例外；strict 命中非零【P3】 | `test_check_term_anchors.py` |
 | `check_paired_text.py` | `python tools/check_paired_text.py --book S5_01_02 --strict` | 只读中文归档＋日文缓存；写 `--out` TSV | 对话行「中文只剩短语、日文是完整长句」判整句截断，strict 命中非零【P3】；注音覆盖比值只进报告、不阻断 | `test_paired_text.py` |
@@ -527,8 +529,8 @@ python tools/reorder_notes.py --root EPUB --pattern "*S1_01*" --apply --no-backu
 | `check_project_docs.py` | `python tools/check_project_docs.py` | 只读；终端报告 | 本地链接／锚点、索引登记与回指、工具簇归属、单一来源与裁定表日期（备注／候选列不写日期）；缺项非零【无】 | `test_check_project_docs.py` |
 | `check_environment.py` | `python tools/check_environment.py --profile core` | 只读环境；终端／JSON 报告 | 所选依赖导入或显式本地模型验证失败为 2；不检查书籍【无】 | `test_check_environment.py` |
 | `check_echo.py` | `python tools/check_echo.py --book S1_01 --book S1_02`／`--convention "<日文正则>" --convention-words "<中文正则表>"` | 只读；写 `--out` 候选清单或惯例报告 | 只定位呼应候选（片段多译／同源复现／引述回指／短平行句／术语多译／模式复述／子句跨缝）与全库用词分布，不判定、不阻断【无】 | `test_check_echo.py` |
-| `check_illustration_mapping.py` | `python tools/check_illustration_mapping.py [--doc …] [--cn-root …] [--jp-root …] [--diff [REF]] [--book …] [--json]` | 只读 `docs/illustration-text-mapping.md`、中文 `EPUB/` 与日文缓存（可选执行 Git 差异影响扫描）；写 `--json` 显式报告 | 双向核对物理行号、正文原句、图片存在性与重嵌清单自洽；不一致或触发联动即非零并输出 `【插图文本联动提醒】`；`--diff` 报告改动命中的插图行／目录彩图标题／插图资源；显式缓存／输入缺失或 Git 失败为 2（已接入 CI 与发布检查）【P3】 | `test_check_illustration_mapping.py`、`test_publish_preflight.py` |
-| `check_speech_habits.py` | `python tools/check_speech_habits.py` | 只读 `docs/character-speech-habits.csv` 与译名裁定总表；终端报告 | 表头与列序、`(角色, 口癖)` 唯一、裁定状态与 §六 对齐、`X版` 逐字镜像、§六 锚点反向覆盖（跨角色例外以 `EXEMPT_ANCHORS` 为准）、记号只许出现在规定列、`-` 不得回归；有问题非零，输入缺失为 2（已接入 CI 与发布检查）【无】 | `test_check_speech_habits.py` |
+| `check_illustration_mapping.py` | `python tools/check_illustration_mapping.py [--doc …] [--tsv …] [--cn-root …] [--jp-root …] [--diff [REF]] [--book …] [--json]` | 只读 `docs/illustration-text-mapping.md`／`.tsv`、中文 `EPUB/` 与日文缓存（可选执行 Git 差异影响扫描）；写 `--json` 显式报告 | 双向核对物理行号、正文原句、图片存在性与重嵌清单自洽；拦截 `.md` 与 `.tsv` 双写；不一致或触发联动即非零并输出 `【插图文本联动提醒】`；`--diff` 报告改动命中的插图行／目录彩图标题／插图资源；显式缓存／输入缺失或 Git 失败为 2（已接入 CI 与发布检查）【P3】 | `test_check_illustration_mapping.py`、`test_publish_preflight.py` |
+| `check_speech_habits.py` | `python tools/check_speech_habits.py [--export] [--out …] [--quiet]` | 只读 `docs/translation-name-rulings.md` §6；`--export` 原子写出本地 `.cache/character-speech-habits.csv` | 7 列表头与列序、非空表、`角色`/`日文锚点`/`裁定` 非空、`(角色, 日文锚点)` 唯一、`判定` 与 `机检` 取值合法；有问题非零，输入缺失或结构异常为 2（已接入 CI 与发布检查）【无】 | `test_check_speech_habits.py` |
 
 - **依赖**：`compare_epub_images.py` 与 `image_signature.py` 需要可选的 Pillow，安装见 [独立环境配置](#创建与核验独立环境)；ImageHash 只补充感知哈希。CI 保留标准库运行方式，缺 Pillow 的用例跳过；维护环境安装依赖后实际运行这些用例。
 
@@ -554,28 +556,28 @@ python tools/check_echo.py --book S2_19 --cross-books S2_18        # 限定跨�
 
 引述候选带三级证据：`relation` = `exact`（日语逐字同形）／`wraps`（**引述升级**：引述比被引处更完整更逐字，被引处必须就是引述的版本）／`within`／`fuzzy`；`cn_class` = 中文两侧差异性质；`fragment` = 引述整体改写（fuzzy 且覆盖率不足）时仍被逐字照抄的那一段（≥ `--quote-frag-min`，默认 12 字且含实字），报告里记作 `⇄片段复现`——回忆／转述常是「前半改口、后半照抄」，这一段两侧中文必须对应。默认同时在同文件邻近前文（助词反问 12 行／无助词短反问 6 行）内检索 `だって／だと／とは／ですって／って` 收尾或 4–10 字短问句的「近距引述」，仅保留中文尚未形成对应者，以免漏检无 `『…』` 的局部反问（如 `S1_13-08` L440↔L443 `もう二度と`、`S2_03-02` L178↔L179 `スーツケース`）。`--include-marker-quotes` 额外扫全卷 `って／とか／だって／と+引用动词` 形态的改写式引述（日文措辞与全文不同、中文仍保留引号与回指词），**候选量约为默认的 3 倍且需人工筛**，只在通校收尾专查时开。传入 `--cross-book` 时，类 3 额外对整行独立的 `『…』` 引文在同系列或 `S1`/`S2`/`S3` 主线前序卷中检索跨卷出处（`--cross-books <作品号,...>` 可限定前序作品并隐含开启该模式），输出标注 `[跨卷]` 与出处作品号，仅保留中文存在差异的候选。
 
-短平行句（类 4）补的是类 1／类 2 的长度盲区：类 1 要求日文片段相同，类 2 只收 ≥20 字的行；两句只换一个名词、又短于 20 字时两类都覆盖不到（S2_04-01 L6/L7 的 `たった三人の『木原』`／`たった三人の『グレムリン』` 即此型，只改一侧造成「三名」／「三人的」断裂）。工具按「同文件、行距 ≤ `--short-window`（默认 1）、日文长度 6–24 字、最长公共前后缀 ≥4、序列相似度 ≥0.5、中文不同」收候选，并按差异性质排序：`量词`（两句共享日文数词、中文量词不一致）最高优先，`功能词` 次之，`实词` 最后。实测 S2_04 的 3753 行报出 13 对（L6/L7 为 4.11）；阈值可用 `--short-window／--short-min／--short-max／--short-affix／--short-ratio` 调整。
+短平行句（类 4）补的是类 1／类 2 的长度盲区：按「同文件、行距 ≤ `--short-window`（默认 1）、日文长度 6–24 字、最长公共前后缀 ≥4、序列相似度 ≥0.5、中文不同」收候选，并按差异性质排序：`量词`（共享日文数词、中文量词不一致）最高优先，`功能词` 次之，`实词` 最后。阈值可用 `--short-window／--short-min／--short-max／--short-affix／--short-ratio` 调整。
 
-模式复述（类 6）补的是两个已读源码确认的结构性盲区，合并成一类输出、按盲区分栏：**类 4 只比最长公共前后缀**，共享片段落在中间时前后缀同为 0（S1_09-04 L391「あら。キスの方が良い？」↔ L394「キスの方が良いッ!!」，归一 9/8 字、公共前后缀 0/0、中间共享 `キスの方が良い` 7 字）；**类 2 先按 `len(norm_jp(...)) >= 20` 过滤**，短句整对不进索引，而类 4 的 `--short-max`（默认 24）又把长行挡掉，于是「短句 + 长叙述」谁都不收（同卷 L292 的 13 字短句 ↔ L293 的 89 字长叙述）。工具按「同文件、行距 ≤ `--pattern-window`（默认 6）、最长公共子串 ≥ `--pattern-min-span`（默认 5）且占较短行 ≥ `--pattern-min-share`（默认 0.35）、公共前后缀 < `--pattern-affix`（默认 4，贴边形态仍归类 4、不重复报）」定位共享段，并要求共享段含实字与**谓述成分**（去掉格助词与敬称后仍有平假名——纯专名串因此整批消失）、共享段两侧紧邻的日文本身不同时整对排除（职员表「監督・」「脚本・」形态；长度断档形态要求两侧各有 ≥2 字上下文才比较，单字句末助词不算）、至少一侧是引号对话或「と＋引述动词」。中文侧分两档证据：`单处实词替换`（整行对齐后，共享段映射区间内恰好一处 ≤4 字、含汉字、长度差 ≤1 的实词替换；虚词级不计）；`长行开头复述`／`引述回响`（仅用于长度断档形态——长行以该谓述开头，或该谓述后紧跟「と＋引述动词」，且两侧中文该处有共同的 2 字实词片段）。已被类 1／类 2／类 4 覆盖的对不再重复报。默认开启，`--no-pattern-pairs` 关闭；阈值用 `--pattern-window／--pattern-min-span／--pattern-min-share／--pattern-affix` 调整。全库 79 部实测新增 16 对（S1_09 的两处种子形态均在内），参考脚本列出的 13 条「形态命中但译法一致」反例全部不进候选；S1_08／S2_01／S5_01_01／S4_03 四本合计新增 2 对。
+模式复述（类 6）补两类结构盲区：共享片段落在中间（前后缀均不足 4 字）以及「短句 + 长叙述」长度断档。按「同文件、行距 ≤ `--pattern-window`（默认 6）、最长公共子串 ≥ `--pattern-min-span`（默认 5）且占较短行 ≥ `--pattern-min-share`（默认 0.35）、公共前后缀 < `--pattern-affix`（默认 4）」定位共享段，要求含实字与谓述成分、至少一侧是引号对话或「と＋引述动词」，并按 `单处实词替换`／`长行开头复述`／`引述回响` 分档报告（排除已被类 1／2／4 覆盖的对）。默认开启，`--no-pattern-pairs` 关闭。
 
-子句跨缝（类 7）补前六类对「多句长对话内嵌子句＋跨距离复现＋助词微差」的共同盲区：类 1／类 2 按整句引号或整行匹配，多句台词里的某一句在后文被简短重提、且助词略有调整（如 `S1_13-01` L413 `…平和ボケしてヤキでも回ったか、…` ↔ L501 `多分、平和ボケしてヤキが回ったんだろ`）时，整行相似度不足 0.5 且类 4／类 6 只扫临近短行，前六类均收不到。工具按「引号与 `。！？!?` 切出子句 → 5-gram 倒排（跳过频次超过 30 个子句的常见词段）→ 最长公共子串后向左右各桥接至多 `--clause-max-gap`（默认 2）个**纯假名**字符（不含汉字与片假名，排除实词替换）」对齐共享子句，要求至少一侧位于对话引号内、总共享字数 ≥ `--clause-min-span`（默认 10）且占较短子句 ≥ `--clause-min-share`（默认 0.45）、含汉字与谓述成分且实字总长 ≥ 2；跳过已被类 1／类 2／类 4／类 6 覆盖的对，再用映射窗与中文分句重叠检查过滤已成立逐词对应的行对（仅报译法尚不一致的候选，按双侧引号、含助词微差与共享字数排序，格式 `[gap_a/gap_b]` 标出跨助词位置）。默认开启，`--no-clause-pairs` 关闭。实测 `S1_13` 4155 行在 L413 修正前命中 `平和ボケしてヤキ[でも/が]回った`，修正后消解，全卷输出 9 对候选（双引号 2／跨助词 2）。
+子句跨缝（类 7）补多句长对话内嵌子句跨距离复现且带助词微差的盲区：按引号与 `。！？!?` 切出子句 → 5-gram 倒排（跳过频次 > 30 的常见词段）→ 最长公共子串向左右各桥接至多 `--clause-max-gap`（默认 2）个纯假名字符，要求至少一侧在引号内、总共享字数 ≥ `--clause-min-span`（默认 10）且占较短子句 ≥ `--clause-min-share`（默认 0.45）、含汉字与谓述成分且实字总长 ≥ 2；跳过已被类 1／2／4／6 覆盖的对及中文已逐词对应的行对，按双侧引号、含助词微差与共享字数排序（`[gap_a/gap_b]` 标出跨助词位置）。默认开启，`--no-clause-pairs` 关闭。
 
-术语多译（类 5）补的是类 1 的另一种盲区：类 1 要求「同一日文片段」重复出现，而术语常嵌在各不相同的长句里（S1_03-04 的 `筋ジストロフィー` 在同一卷被译成「肌肉萎缩症」14 处与「肌营养不良症」2 处，类 1–4 全部收不到）。工具按「片假名连写 ≥4 字或汉字连写 ≥3 字」聚合同一术语的出现行，再在中文侧术语位置附近找 2–6 字候选词；要求每种写法至少出现 2 行（不另设占比下限，避免 21–60 行术语漏报 2 行少数异译）、候选词相对全卷的提升倍数 ≥ `--term-lift`（默认 8）、与术语的平均位置偏差 ≤ `--term-drift`（默认 0.12）、两种写法几乎不共现且合起来覆盖全部出现行（`--term-union` 默认 1.0）。默认只收出现 3–60 行的术语（`--term-min-lines`／`--term-max-lines`）。本类对同句修饰语、相邻名词截断与「一句里多个日文词共享一段中文」较敏感，候选量高于类 1，须逐组回原文判定；同一对中文写法被多个日文词命中时只保留位置偏差最小的归属。
+术语多译（类 5）按「片假名连写 ≥4 字或汉字连写 ≥3 字」聚合同一术语的出现行，在中文侧术语位置附近找 2–6 字候选词；要求每种写法至少出现 2 行、提升倍数 ≥ `--term-lift`（默认 8）、与术语的平均位置偏差 ≤ `--term-drift`（默认 0.12）、几乎不共现且合起来覆盖全部出现行（`--term-union` 默认 1.0）。默认只收出现 3–60 行的术语（`--term-min-lines`／`--term-max-lines`）。本类对同句修饰语与相邻名词截断较敏感，须逐组回原文判定。
 
-**降噪规则**（每条都有实测依据，见分片报告）：元数据行（`<title>`／`<meta>`／`<link>`／XML 声明）不参与——各文件这些行同号，会造出假同源对；含长音／重复假名串的行（惨叫、拟声）不进类 2 与类 4——S6_24.06.07 的 190 对里 79 对属此类；类 3 要求**出处必须在引述处之前**（引述是回指前文，方向相反的配对多是误配）；`fuzzy`（仅 n-gram 相似、互不包含）要求覆盖率 ≥ 0.8，不足时改看最长公共片段（≥ `--quote-frag-min`（默认 12）字且含汉字／片假名，纯假名语法串不计）——满足即按 `⇄片段复现` 报出，两条都不满足才丢弃；片段本身是拟声／长音串（2-gram 重复率 ≥0.45）时同样排除；引文不含平假名（纯专名／名词短语，如 `『ブラフマーアストラ』`）不列为候选；类 4 排除中文相同、行距超过窗口与超长行，`量词` 型只作提示，刻意平行（不同说话人、语体、对照句）仍须人工排除。实测降噪幅度：类 3 在 S5_04_01 由 31→2、S5_03_02 由 7→1、S5_01_03 由 86→27；类 2 在 S6_24.06.07 由 190→101。
+**降噪规则**：元数据行（`<title>`／`<meta>`／`<link>`／XML 声明）不参与；含长音／重复假名串的行不进类 2 与类 4；类 3 要求**出处在引述处之前**，`fuzzy` 要求覆盖率 ≥ 0.8，不足时改看最长公共片段（≥ `--quote-frag-min` 默认 12 字且含实字、2-gram 重复率 <0.45，满足即按 `⇄片段复现` 报出）；纯专名／名词短语引文（不含平假名）不列为候选；类 4 排除中文相同、超窗口与超长行。
 
-只读、不判定、不设阈值：输出是**候选**，构成呼应与否、哪一侧该改，必须逐条回日文原文核对（流程与判定纪律见 [校对复核 skill](../.agents/skills/proofread-review/SKILL.md)）。差异性质只是提示——`实词` 不必然是异译（同义改写同样命中），`虚词` 也不必然能并存；中文两侧字形不同不等于必须统一，判断依据是日语侧的语气层。它补的是既有门禁查不到的一维——同一句日文被译成多种说法、同一术语被译成多种写法时，行数、模板、XML、加粗、术语裁定全部照常通过。
+只读、不判定、不设阈值：输出是**候选**，构成呼应与否、哪一侧该改，必须逐条回日文原文核对（流程与判定纪律见 [校对复核 skill](../.agents/skills/proofread-review/SKILL.md)）。差异性质只是提示——`实词` 不必然是异译，`虚词` 也不必然能并存；中文两侧字形不同不等于必须统一，判断依据是日语侧的语气层。
 
 ### 全库惯例统计
 
-候选只说明「应当一致」，不说明往哪边一致。涉及**高频叙述定型**（同一表达在全库出现数十次以上，如 `息を吐く`、`微笑む`、`顔を上げる`）时，只看本卷会得出反向结论——实测 S5_03_02 卷内 `そっと息を吐く` 以「吐气」居多（26 行中吐气 14、叹气 10），据这个局部多数把一处「轻叹一口气」改成「吐气」；而全库该说法是「叹气」占优（226 行中叹气 135、吐气 41），改动方向与全书相反，随后回退（`cbee10ca`）。
+候选只说明「应当一致」，不说明往哪边一致。高频叙述定型本身可能按语境分轨（如 `息を吐く` 已在 [译名裁定总表](../docs/translation-name-rulings.md) §10 裁定按语境分轨、不强行拉齐）；确需统一的表达在卷内倾向与全库冲突时，先用本模式查全库及分卷分布，避免拿局部多数反向改动。
 
 ```powershell
 python tools/check_echo.py --convention "呆れたように息を吐" --convention "そっと息を吐" --convention-words "叹[气了息]|叹息|无奈,吐[出了气]|呼[出了]|呼气"
 python tools/check_echo.py --convention "そっと息を吐" --convention-books "S5_03_02,S3_04" --convention-min-book 5
 ```
 
-多个 `--convention` 各成一组、按给出顺序取首个命中（互斥分组）；日文正则按**连续文本**写即可，注音剥除留下的空格（`呆 れ たように`）会自动忽略。`--convention-words` 是中文侧词表，**词条按正则解释**——中文说法在句中被助词隔开（「叹气」常写作「叹了口气」），按字面比对会大面积漏判（实测 92.5% 的行落进「未分类」）。`--convention-books` 限定作品，`--convention-min-book` 控制分卷分布只列达到该行数的作品。
+多个 `--convention` 各成一组、按给出顺序取首个命中（互斥分组）；日文正则按**连续文本**写即可，注音剥除留下的空格会自动忽略。`--convention-words` 是中文侧词表，**词条按正则解释**（避免助词隔开导致字面漏判）。`--convention-books` 限定作品，`--convention-min-book` 控制分卷分布只列达到该行数的作品。
 
 输出含匹配总数、各词占比、**分卷分布**（用于识别例外卷——同一说法在各卷的倾向可能相反）与未分类样例（据此补词表）。终端与 `convention.md` 同时列出请求作品数、有可靠配对的作品数、模式命中作品数、可靠配对行数，以及部分覆盖、零覆盖的作品号和全部配对告警／跳过原因；重复作品号只统计一次。缺少根目录或没有中日目录交集也明确报告；有可靠配对但模式未命中的作品不算零覆盖。未分类只统计可靠配对中未命中词表的行，跳过的配对不计入它；未分类占比高说明词表覆盖不全，不代表该行没有译法，`0` 命中的词条同理。只统计、不判定，取形方向仍须回原文并结合裁定。
 
@@ -664,9 +666,9 @@ python tools/check_illustration_mapping.py --cn-only
 python tools/check_illustration_mapping.py --diff HEAD
 ```
 
-核对 [插图文字映射表](../docs/illustration-text-mapping.md) 的第四节双向映射行与第五节待重新嵌字清单：逐行回查**中文 `EPUB/`**（默认必查）与**日文工作源缓存**（存在时必查，缺失时自动跳过日文侧并输出提示；显式传入 `--jp-root`、`--jp-only` 或 `--require-jp` 且缺失仍返回 2），验证实体文件、物理行号（含 `a–b` 行区间）、正文原句与映射图片存在性，并核对第四节待重嵌状态与第五节基线清单的自洽性（实际重嵌执行与完成进度不设于本仓库）。
+核对 [插图文字映射表](../docs/illustration-text-mapping.md) 配套的 13 列映射数据 [`illustration-text-mapping.tsv`](../docs/illustration-text-mapping.tsv) 与第五节待重新嵌字清单：逐行回查**中文 `EPUB/`**（默认必查）与**日文工作源缓存**（存在时必查，缺失时自动跳过日文侧并输出提示；显式传入 `--jp-root`、`--jp-only` 或 `--require-jp` 且缺失仍返回 2），验证实体文件、物理行号（含 `a–b` 行区间）、正文原句与映射图片存在性，并核对映射待重嵌状态与第五节基线清单的自洽性（实际重嵌执行与完成进度不设于本仓库）。`--tsv` 可显式指定映射 TSV；缺省自动配对 `--doc` 同目录 `.tsv`，若 `.md` 与 `.tsv` 同时保留 13 列表头则报错防双写，未拆分历史单文件 `.md` 夹具仍兼容。
 
-行号不符时计为 `line_drift`（按原句同文件就近优先、再跨文件重定位给 `suggest_file`／`suggest`），正文原句已被改写则计为 `content_changed` 并伴随非零退出；涉及中文侧问题时同时输出 `【插图文本联动提醒】` 与受影响的中文插图文件名。`--book S1_01` 可按作品筛选；`--limit` 仅截断终端展示条数（0 不限，负数返回 2）；`--diff [REF]`（默认 `HEAD`）扫描 `EPUB/` 改动是否命中已映射插图正文行、含目录彩图（`*-Contents*` 及第五节目录类插图）卷的 `<h1>`/`<h2>` 标题行或插图页／图片资源，仅在命中时打印联动提醒，未命中清单时不追加“无需改图”提示（加 `--fail-on-diff` 时有命中即返回 1）。
+行号不符时计为 `line_drift`（按原句同文件就近优先、再跨文件重定位给 `suggest_file`／`suggest`），正文原句已被改写则计为 `content_changed` 并伴随非零退出；涉及中文侧问题时同时输出 `【插图文本联动提醒】` 与受影响的中文插图文件名。`--book S1_01` 可按作品筛选；`--limit` 仅截断终端展示条数（0 不限，负数返回 2）；`--diff [REF]`（默认 `HEAD`）扫描 `EPUB/` 改动是否命中已映射插图正文行、含目录彩图（`*-Contents*` 及第五节目录类插图）卷的 `<h1>`/`<h2>` 标题行或插图页／图片资源，仅在命中时输出联动提醒（加 `--fail-on-diff` 时有命中即返回 1）。
 
 接入点：`publish_preflight.py`（检查实库 `EPUB/`／`chinese-text/` 或显式 `--illustration-doc` 时按选书阻断）、`proofread_review.py`（`enrich_rows` 为命中插图行打 `illustration_text` 标记并在 `summarize` 输出联动提醒）、`unify_terms_template.py`（预览与写盘命中插图行输出联动提醒）、CI `check-epub-health`（`health` 作业及 release／规范化 workflow 的发布预检）、`translation-term-unification` §S6、`proofread-review` R7／R8、`volume-import` 与 `docs/agents/content-maintenance.md`。
 
@@ -676,13 +678,13 @@ python tools/check_illustration_mapping.py --diff HEAD
 python tools/check_translation_spec.py --cache EPUB --output 显式报告目录
 ```
 
-P1–P26 与规范条款的完整对应表唯一维护于 [翻译规范](../docs/translation-spec.md) 七。检查器只发现可机械形状，warning／info 与例外须人工判断，不自动改正文。`--pattern` 限定书名，`--top` 只控制样例显示；输出 TSV／JSON／Markdown。
+P1–P27 与规范条款的完整对应表唯一维护于 [翻译规范](../docs/translation-spec.md) 七。检查器只发现可机械形状，warning／info 与例外须人工判断，不自动改正文。`--pattern` 限定书名，`--top` 只控制样例显示；输出 TSV／JSON／Markdown。
 
 默认检查 `EPUB/`；`--root` 与兼容参数 `--cache` 可指定中文输入，二者互斥。根目录不存在、XHTML 文件不可读或解码失败、选书没有 XHTML 输入或报告写入失败返回 2；正常产生规范报告仍返回 0，error 级是否阻断由发布预检统一判断。
 
 `audit_book(text_dir)` 是 `main()` 与 `publish_preflight.py` 共用的入口，返回 `(file, line, category, severity, message, example)`；发布预检只取 `severity == "error"`。**注意两处计数粒度不同**：`main()` 的 `emit` 按「行×类别」去重，`audit_book` 不去重、按命中逐条返回——引用计数时须注明粒度。
 
-**P17–P25 只对 `*-Note.xhtml` 判定**（口径见 [翻译规范](../docs/translation-spec.md) 三.2）。其中只有 **`P17`（中文语境半角括号）与 `P20`（括号不配对）是 error 级**并接入发布阻断——这两条在 Note 页回测为零误报。其余七项为 warning／info：`P23`（译注语体缺陷与机械套壳病句）与 `P24`（纯冗余谓语词收敛）因涉及语境判断与逐批维护，仍留在报告级而不接入发布阻断。**`P26`（日期写法与数字域）**对故事体（正文、`Afterwords`、无内容序短篇与特典）四位汉字年份混用「零」、阿拉伯年份／年代／世纪／月日／单月以及全域数字＋空格＋时间单位按 error 级接入发布阻断，故事体单写阿拉伯纯日期以 warning 级报告。
+**P17–P25 只对 `*-Note.xhtml` 判定**（口径见 [翻译规范](../docs/translation-spec.md) 3.2）。其中只有 **`P17`（中文语境半角括号）与 `P20`（括号不配对）是 error 级**并接入发布阻断——这两条在 Note 页回测为零误报。其余七项为 warning／info：`P23`（译注语体缺陷与机械套壳病句）与 `P24`（纯冗余谓语词收敛）因涉及语境判断与逐批维护，仍留在报告级而不接入发布阻断。**`P26`（日期写法与数字域）**对故事体（正文、`Afterwords`、无内容序短篇与特典）四位汉字年份混用「零」、阿拉伯年份／年代／世纪／月日／单月以及全域数字＋空格＋时间单位按 error 级接入发布阻断，故事体单写阿拉伯纯日期以 warning 级报告。
 
 词表与判据常量的唯一来源都在本文件：`P9_EVENT_SUFFIXES`（赛事项目名例外）、`P16_TRADITIONAL`（繁体字表，由 OpenCC `TSCharacters` 生成）、`NOTE_LANG_LABELS`（译注语言标签，取规范译名而非库内多数派）、`NOTE_PREDICATE_CONVERGENCE`（译注纯冗余谓语词收敛）、`NOTE_PREDICATE_GUARD`（词表里的复合词陷阱豁免）、`NOTE_STYLE_BAD_PATTERNS`／`NOTE_REDUNDANT_DEICTIC_LEAD`／`NOTE_ANTIPATTERN_RULES`（P23 语体缺陷、界说冗余指示语与套壳反模式）、`NOTE_EXPLANATORY_ENTRY`（说明型条目豁免）、`NOTE_INVIS_BAD`／`NOTE_INVIS_KEEP`（不可见字符）。只改集合不复制到文档；改变规则语义才更新规范与合同，并运行 `test_translation_spec.py`。
 
@@ -697,7 +699,7 @@ python tools/check_translation_table.py --table 显式译名表.xlsx --strict
 python tools/check_translation_table.py --table 显式译名表.xlsx --audit-rulings
 ```
 
-读取外部表、日文参考、归档中文与《译名裁定总表》；表路径按翻译规范“外部依赖与核验”动态取得。列名支持 `--sheet`、`--ori-col`、`--trans-col`、`--type-col`、`--debuts-col`、`--ruby-ori-col`／`--ruby-trans-col`。`--epub`、`--jp-dir`、`--out`、重复 `--book` 指定范围。判定顺序为**同形例外 → 裁定表 → 译名表**：先按规范折叠查询和源，再查裁定表（锚点列取反引号内容与裸 `<ruby>…</ruby>` 两类——含注音的锚点按裁定表 §十一.9 格式约定不加反引号，预览才渲染注音；同一锚点多条登记合并为候选集合，裁定列 `／` 分隔多写法，判定列标 `人读` 的条目跳过并在报告里单列），未命中才按译名表 `Base_Trans` 判定；裁定写法未落地仍保留为待判项，按下述 `--strict` 口径处理。**注音判定**：裁定条目带注音（`<ruby>基文<rt>注文</rt></ruby>`）且该书日文侧存在带注音的该锚点时，中文侧必须出现裁定的复合串 `基文（注文）`——剥注音的判定分不出 `<rt>Gungnir</rt>` 与 `<rt>冈格尼尔</rt>`。**匹配轴**：判定列还可声明日文侧的认定方式——`匹配基文`（默认，注音不参与）、`严格全文`（日文须写出 `<ruby>基文<rt>注文</rt></ruby>` 复合串，裸写基文不在本行范围，既不判落地也不报未落地）、`匹配注文`（只认注文，基文可以是别的字，同一读音的当て字变体）；同一锚点多行须声明同一轴，混用退回默认。
+读取外部表、日文参考、归档中文与《译名裁定总表》；表路径按翻译规范“外部依赖与核验”动态取得。列名支持 `--sheet`、`--ori-col`、`--trans-col`、`--type-col`、`--debuts-col`、`--ruby-ori-col`／`--ruby-trans-col`。`--epub`、`--jp-dir`、`--out`、重复 `--book` 指定范围。判定顺序为**同形例外 → 裁定表 → 译名表**：先按规范折叠查询和源，再查裁定表（解析规则、`人读` 与 `匹配基文`／`严格全文`／`匹配注文` 匹配轴见裁定表 §11.8–9），未命中才按译名表 `Base_Trans` 判定；裁定条目带注音且日文侧存在该带注音锚点时，中文侧须出现裁定复合串 `基文（注文）`。
 
 注音复合串提取移除 `<rt>`／`<rp>` 后取基文，`<rp>` 的回退括号不组成术语。本书与 `TRANSLATION_HOST` 宿主书使用同一套基文及注音要求；日文原书触发注音核验时，宿主书也须出现正确的复合串，只有基文或错误注音均不算落地。
 
@@ -707,7 +709,7 @@ python tools/check_translation_table.py --table 显式译名表.xlsx --audit-rul
 
 所选范围内同侧重复作品号属于输入错误，即使其中一本没有正文也阻断；诊断列出冲突目录并返回 2，不以覆盖后的单本内容代替完整核验。
 
-正文与 h1/h2/h3 分开收集：标题命中不为正文补足译名落地，也不计入 `--strict`；另写同一报告目录下的 `translation-title-check.tsv`，主 JSON 的 `title_records` 和 Markdown 的标题人工核对节同时展示。标题中的状态仅供人工结合原文判断，不直接产生替换要求。落地未命中只产生待判项，不等于误译；回原文判断普通词／专名、单复数与语境，执行 [术语统一 skill](../.agents/skills/translation-term-unification/SKILL.md)。strict 存在待判未落地项非零。`--audit-rulings` 只核裁定表与译名表：锚点全角英数字母、裁定列解析不出写法（散文格式漏标 `人读`）、锚点 `<rt>` 与 `Ruby_Ori` 不一致（一格多锚点时**逐块**核对，逐字分解的碎片按基文长度跳过）、译名表同锚点多译法未在裁定表登记、同一锚点多行匹配轴混用、声明了匹配轴但锚点不是单段 ruby，出问题非零；改裁定表后重跑。
+正文与 h1/h2/h3 分开收集：标题命中不为正文补足译名落地，也不计入 `--strict`；另写同一报告目录下的 `translation-title-check.tsv`，主 JSON 的 `title_records` 和 Markdown 的标题人工核对节同时展示。标题中的状态仅供人工结合原文判断，不直接产生替换要求。落地未命中只产生待判项，不等于误译；回原文判断普通词／专名、单复数与语境，执行 [术语统一 skill](../.agents/skills/translation-term-unification/SKILL.md)。strict 存在待判未落地项非零。`--audit-rulings` 只核裁定表与译名表：锚点全角英数字母、裁定列解析不出写法（散文格式漏标 `人读`）、`judge-unknown`（`判定` 列含除 `人读` 与匹配轴外的未识别值）、锚点 `<rt>` 与 `Ruby_Ori` 不一致（一格多锚点时**逐块**核对，逐字分解的碎片按基文长度跳过）、译名表同锚点多译法未在裁定表登记、同一锚点多行机判行匹配轴混用（`人读` 行不参与匹配轴合并）、声明了匹配轴但锚点不是单段 ruby，出问题非零；改裁定表后重跑。
 
 ### 术语锚点门禁
 
@@ -716,7 +718,7 @@ python tools/check_term_anchors.py --strict
 python tools/check_term_anchors.py --book S5_01_02 --book S5_01_01 --strict
 ```
 
-`check_translation_table.py` 用译名表的原始写法当锚：表里的 `【魔術】` 带括号，正文裸写 `魔術` 匹配不到。本工具补这一步：中日逐行配对，**日文出现裁定锚点、中文没有裁定写法却含裁定表登记的误形**时命中。规则只从《译名裁定总表》读——锚点取 §五／§六 表中「机检」列填「是」的行（工具直接读取该列，代码与文档都不另存清单），应作取「裁定」列，误形取「被否决或并存的候选」列；新增锚点只需在裁定表标记该行（或用 `--anchor` 临时指定），不复制第二份映射。**纳入条件见裁定表 §四.8**：误形列要能解析成可机械匹配的短词、且无大量合法并存义项；该条件与「判定」列的匹配轴（`人读`／`匹配基文`／`严格全文`／`匹配注文`，见裁定表 §四.7）是两套独立机制，不要混用。
+`check_translation_table.py` 用译名表的原始写法当锚：表里的 `【魔術】` 带括号，正文裸写 `魔術` 匹配不到。本工具补这一步：中日逐行配对，**日文出现裁定锚点、中文没有裁定写法却含裁定表登记的误形**时命中。规则只从《译名裁定总表》读——锚点取 §5／§6 表中「机检」列填「是」的行（应作取「裁定」列，误形取「被否决或并存的候选」列；新增锚点只需在裁定表标记该行，或用 `--anchor` 临时指定）。纳入条件及与「判定」列匹配轴的区分见裁定表 §11.8。
 
 书名、省略与改写也可能缺少裁定写法，因此只报「误形命中且无裁定写法」。逐行文本提取用 `text_of_without_ruby_compact`：`text_of` 把每个标签换成空格，按字注音的 `<ruby>魔</ruby><ruby>術</ruby>` 会读成「魔 術」，`魔術`／`魔術師` 这类锚点将永远匹配不到。同一锚点有多行登记时，机检只取「机检」列为「是」的行：牌名例外行（`魔術師`→魔术师）只作语境豁免说明，不并进无条件写法，否则该锚点的误形会被当成合规写法。**塔罗牌名是语境例外**：`ANCHOR_CONTEXT_EXCEPTIONS` 对 `魔術師` 命中 `タロット`／`大アルカナ`／`カード` 的日文行跳过（中文通行牌名「魔术师」）。已登记非配对作品、人工／结构特例、仅包装页及双侧纯图范围单列为不适用，不计文字核对数。缺书、缺正文表头、空白或仅元数据文件、行数或行类型错位、重复表头及未知选书属于未完成；普通报告可保留部分结果，`--strict` 返回 2。完整覆盖时误形命中返回 1，无命中返回 0；根目录或锚点缺失、报告写入失败为 2。报告默认 `.cache/epub-work/term-anchor-check.tsv`。库函数 `audit_coverage()` 返回命中和覆盖状态，旧 `audit_roots()` 四元组保留兼容。
 
@@ -742,15 +744,16 @@ python tools/check_project_docs.py
 
 只读核验：本地链接与标题锚点；非归档 `docs/**/*.md` 在 [文档索引](../docs/README.md) 的登记；活跃文档开头回指索引的入口（前 20 行内的相对链接；`docs/agents/` 子目录与冻结归档不逐项要求）；`tools/*.py`、`*.ps1`、`*.json` 的说明覆盖；**工具簇归属**。缺项非零，供 CI 和后续文档整改复跑。接入点：CI `check-epub-health` 工作流的 `tool-tests` 作业、`build-epub-release` 发布工作流，以及 `translation-term-unification` §S6（改裁定表／说话习惯表后必跑）。
 
-**工具簇归属**（本文件必须满足的结构合同）：①每个 `tools/` 顶层文件在**恰好一个**簇成员表里出现且只出现一次，成员表的列固定为「工具｜入口命令｜读写范围｜门禁与失败边界｜测试」；②`## 簇索引` 必须覆盖全部簇，且每簇登记的入口数与成员表行数一致；③C1–C6 的行必须给出反引号入口命令，C0 的行必须写「无 CLI」；④「门禁与失败边界」列必须以 `【P<n>】` 指向 [阻塞与恢复](#阻塞与恢复) 的预案或写 `【无】`；⑤`## 路由` 中出现的工具名必须存在于某个成员表；⑥找不到 `## 簇索引` 或任何簇节时报错，不静默跳过。**单一来源检查**（同一规则只在一处写正文，其余处只留指针）：①裁定表主表内「同一锚点 + 相同义项标识」不得重复登记——同行多个反引号锚点与 `<ruby>` 锚点均展开纳入（同行仅括号／引号异写的正字法变体按归一化去重不自撞）；分层与同词异译以不同义项标识并列属合法；锚点列只写锚点时，义项标识回落到「备注」列（原「理由」列）；②翻译规范与译名选取规范正文不得出现裁定表锚点的取值，同行带 `→`／`＝`／「译作」等映射标记即视为复述，指针行（含裁定表链接）与带 `<!-- single-source-ok -->` 白名单标记的行除外；③规范不得复制 `check_translation_spec.py` 的词表（命中 `P9_EVENT_SUFFIXES` 过半即报）；④`translation-spec.md`、`translation-name-selection-spec.md`、`translation-name-rulings.md` 内 `§X` 形式的引用，以及全部活跃文档中显式指明「裁定表／`translation-name-rulings.md` `§X`」的引用，必须指向真实存在的小节。它检查可机械覆盖的合同，不替代对文档语义之间是否重复或冲突的判断。
+**工具簇归属**（本文件必须满足的结构合同）：①每个 `tools/` 顶层文件在**恰好一个**簇成员表里出现且只出现一次，成员表的列固定为「工具｜入口命令｜读写范围｜门禁与失败边界｜测试」；②`## 簇索引` 必须覆盖全部簇，且每簇登记的入口数与成员表行数一致；③C1–C6 的行必须给出反引号入口命令，C0 的行必须写「无 CLI」；④「门禁与失败边界」列必须以 `【P<n>】` 指向 [阻塞与恢复](#阻塞与恢复) 的预案或写 `【无】`；⑤`## 路由` 中出现的工具名必须存在于某个成员表；⑥找不到 `## 簇索引` 或任何簇节时报错，不静默跳过。**单一来源检查**（同一规则只在一处写正文，其余处只留指针）：①裁定表主表内「同一锚点 + 相同义项标识」不得重复登记——同行多个反引号锚点与 `<ruby>` 锚点均展开纳入（同行仅括号／引号异写的正字法变体按归一化去重不自撞）；分层与同词异译以不同义项标识并列属合法；锚点列只写锚点时，义项标识回落到「备注」列（原「理由」列）；②翻译规范与译名选取规范正文不得出现裁定表锚点的取值，同行带 `→`／`＝`／「译作」等映射标记即视为复述，指针行（含裁定表链接）与带 `<!-- single-source-ok -->` 白名单标记的行除外；③规范不得复制 `check_translation_spec.py` 的词表（命中 `P9_EVENT_SUFFIXES` 过半即报）；④`translation-spec.md`、`translation-name-selection-spec.md`、`translation-name-rulings.md` 内 `§X` 引用按同行指明的目标文档校验（未指明跨文件目标时按**本文件自身**小节校验），全部活跃文档中显式指明「裁定表／`translation-name-rulings.md` `§X`」的引用均须指向真实存在的小节。它检查可机械覆盖的合同，不替代对文档语义之间是否重复或冲突的判断。
 
 ### 说话习惯表一致性检查
 
 ```powershell
 python tools/check_speech_habits.py
+python tools/check_speech_habits.py --export
 ```
 
-只读核对 [角色说话习惯表](../docs/character-speech-habits.csv) 与《译名裁定总表》§六 的双向一致性：表头与列序、`(角色, 口癖)` 主键唯一、`类型` 与 `裁定状态` 合法、`规则型` 占位、记号列权限与禁 `-` 回归、`已裁定` 行的 `X版` 与 §六 裁定列逐字镜像（允许 `人读` 标为 `【不处理】`），以及 §六 对盘点表的反向覆盖（按「剥除单元格内反引号＋拆分 `・`／`/`／`／`」匹配多形锚点；跨角色或无字面口癖规则豁免，唯一例外清单在 `EXEMPT_ANCHORS`）。接入点：CI `check-epub-health` 工作流的 `tool-tests` 作业、`build-epub-release` 发布工作流、`translation-term-unification` §S6 与 `docs/agents/content-maintenance.md` 第 3 步（改过裁定表或说话习惯表后必跑）。
+默认只读核对《译名裁定总表》§6「角色口癖与自称」的表格结构（7 列：`角色`、`日文锚点`、`裁定`、`被否决或并存的候选`、`备注`、`判定`、`机检`）：表头与列序、至少一行有效数据、列数正确、`角色`／`日文锚点`／`裁定` 非空、`(角色, 日文锚点)` 清理 Markdown 装饰符后唯一、`判定` 仅含合法词（`人读`／`匹配基文`／`严格全文`／`匹配注文` 或留空）以及 `机检` 仅留空或填 `是`。加 `--export` 时在校验通过后原子写出 7 列本地 CSV（默认 `.cache/character-speech-habits.csv`，UTF-8 无 BOM、LF，不入库；内容未变不重复写盘，有校验问题不覆写）；版本化 `.githooks/`（启用方式见上文「克隆后的运行环境」）以及 `publish_preflight.py`、`pull.ps1` 会自动静默刷新该文件。接入点：CI `check-epub-health` 工作流的 `tool-tests` 作业、`build-epub-release` 发布工作流（均只读检查，不写盘）、`translation-term-unification` §S6 与 `docs/agents/content-maintenance.md` 第 3 步。
 
 ## C5 内容质量
 
@@ -775,11 +778,11 @@ python tools/text_norm.py --root EPUB --pattern "*S1_01*" --apply --report 显�
 
 规则必须**幂等**：同一份文本反复运行结果必须稳定。跨多个标记的连段要整段重排，不能只换相邻一对——`！[？?]` → `？！` 对 `！！！？？？` 既不收敛、产出的交错形态也不满足「问号始终在感叹号左边」，问叹顺序按整段「？在前、！在后」重排（`test_text_norm.py` 有幂等性反例）。
 
-译注页相关规则两条，依据 [翻译规范](../docs/translation-spec.md) 三.2：
+译注页相关规则两条，依据 [翻译规范](../docs/translation-spec.md) 3.2：
 
 - `nbsp-to-ideographic-space`：`U+00A0` → `U+3000`。日文原版以**全角空格**做散字排版（`S3_06-02.xhtml:58` 用 17 个 `U+3000`），中文侧误用 `U+00A0`——后者在 CJK 字体中宽度随字体浮动，多列分页下散开程度会因设备而异。全库 161 处已逐条核对（159 处散字排版或署名分隔，2 处在 `<h2>` 标题内、由存量修复删除）。
 - `tortoise-bracket-aside`：`〔〕` → `（）`。全库仅 `S1_05-Note.xhtml:21` 两处共 4 个字符。**刻意不纳入 `【】`／`〈〉`／`［］`**——`【】` 另有标题式标记的合法用途（`S0_00-Information.xhtml:5` 的「【汉化组招新】」即属此类，改写会破坏语义），`〈〉` 是国标单书名号；这三类由 `P18` 报告、人工判断，不得自动改写。
-- `xref-prev-text` / `xref-next-text`：`前文` → `上文`、`后文` → `下文`，依据 `docs/translation-spec.md` 三.2「互参」。全库实测 `前文` 1 处（在正文 `S5_01_02-04_Chapter3.xhtml`）、`后文` 7 处（均在 Note 页）、`前后文` 2 处——后者是复合词、不指涉，用负向后视 `(?<!前)` 豁免。替换值唯一确定、零歧义。
+- `xref-prev-text` / `xref-next-text`：`前文` → `上文`、`后文` → `下文`，依据 `docs/translation-spec.md` 3.2「互参」；`前后文` 是复合词、不指涉，用负向后视 `(?<!前)` 豁免。替换值唯一确定、零歧义。
 
 ### 提交级校对复核
 

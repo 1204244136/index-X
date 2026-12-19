@@ -493,7 +493,7 @@ class LoadRulingsTests(unittest.TestCase):
             self.assertIn("実践魔女", d)
 
     def test_multiple_backticks_are_all_anchors(self):
-        """锚点列一行多个反引号内容都算锚点（§12 格式约定）。"""
+        """锚点列一行多个反引号内容都算锚点（§11.9 格式约定）。"""
         with tempfile.TemporaryDirectory() as tmp:
             d = load_rulings(self._write(
                 tmp, self.HEADER + "| `魔術`／`魔術師`（术语层） | 魔法／魔法师 | 魔术 | 分层 | |\n"))
@@ -569,6 +569,38 @@ class LoadRulingsTests(unittest.TestCase):
             for form in val["forms"]:
                 self.assertNotIn("<ruby>", form, f"{key} 残留 ruby 标记")
                 self.assertNotIn("<rt>", form, f"{key} 残留 rt 标记")
+
+    def test_judge_unknown_reported_in_audit_rulings(self):
+        """未定义的判定列值必须由 audit_rulings 报 judge-unknown，不能静默回退。"""
+        from check_translation_table import audit_rulings
+        sample = self.HEADER + "\n".join([
+            "| `制限時間` | 时限 | 时间限制 | 仅带注音用法 | 仅带注音 |",
+            "| `くの字` | く字形 | 弓形 | 形状符 | 机器＋人读 |",
+            "| `甲` | 乙 | 丙 | 合法留空 |  |",
+            "| `丁` | 戊 | 己 | 合法人工 | 人读 |",
+            "| <ruby>人払い<rt>Opila</rt></ruby> | 闲人驱散 | — | 合法严格 | 严格全文 |",
+        ])
+        with tempfile.TemporaryDirectory() as tmp:
+            d = load_rulings(self._write(tmp, sample))
+            self.assertEqual(d[norm_anchor("制限時間")]["judge_unknown"], ["仅带注音"])
+            self.assertEqual(d[norm_anchor("くの字")]["judge_unknown"], ["机器＋人读"])
+            self.assertEqual(d[norm_anchor("甲")]["judge_unknown"], [])
+            self.assertEqual(d[norm_anchor("丁")]["judge_unknown"], [])
+            self.assertEqual(d[norm_anchor("人払い")]["judge_unknown"], [])
+            problems = audit_rulings(d, [])
+            unknowns = {p["anchor"]: p["current"] for p in problems if p["kind"] == "judge-unknown"}
+            self.assertEqual(unknowns, {norm_anchor("制限時間"): "仅带注音", norm_anchor("くの字"): "机器＋人读"})
+
+    def test_repo_rulings_have_no_unknown_judge_values(self):
+        """仓库真实裁定表的判定列不得残留未识别取值。"""
+        d = load_rulings(DEFAULT_RULINGS)
+        bad = {k: v["judge_unknown"] for k, v in d.items() if v.get("judge_unknown")}
+        self.assertEqual(bad, {}, f"裁定表判定列含未识别取值：{bad}")
+
+    def test_repo_rulings_pass_self_audit(self):
+        """仓库真实裁定表无外部表自检须零问题。"""
+        d = load_rulings(DEFAULT_RULINGS)
+        self.assertEqual(audit_rulings(d, []), [])
 
 
 class CompareWithRulingsTests(unittest.TestCase):
@@ -647,7 +679,7 @@ class CompareWithRulingsTests(unittest.TestCase):
 
 
 class MatchAxisTests(unittest.TestCase):
-    """判定列的**匹配轴**（`匹配基文`／`严格全文`／`匹配注文`，裁定表 §12.8）。
+    """判定列的**匹配轴**（`匹配基文`／`严格全文`／`匹配注文`，裁定表 §11.8）。
 
     轴决定「日文侧凭什么认定该锚点出现」：`严格全文` 只在日文出现
     `<ruby>基文<rt>注文</rt></ruby>` 复合串时生效——裸写基文不在本行范围，既不判落地
@@ -689,13 +721,33 @@ class MatchAxisTests(unittest.TestCase):
             self.assertEqual(d["人払い"]["anchor_rts"], ["Opila"])
 
     def test_mixed_axes_fall_back_to_base(self):
-        """同一锚点多行声明不同轴 → 退回默认，并在 `--audit-rulings` 报出。"""
+        """同一锚点多行机判行声明不同轴 → 退回默认，并在 `--audit-rulings` 报出。"""
         with tempfile.TemporaryDirectory() as tmp:
             d = load_rulings(self._write(tmp, self.HEADER + "\n".join([
                 "| <ruby>人払い<rt>Opila</rt></ruby> | 闲人驱散 | — | 术式层 | 严格全文 |",
-                "| `人払い` | 按语境 | — | 世俗层 | 人读 |"])))
+                "| `人払い` | 疏散人群 | — | 世俗层 | |"])))
             self.assertTrue(d["人払い"]["axis_mixed"])
             self.assertEqual(d["人払い"]["match_axis"], MATCH_BASE)
+
+    def test_human_only_row_does_not_cause_mixed_axis(self):
+        """同一锚点并存 `严格全文` 行与 `人读` 行时，`人读` 行不参与匹配轴合并。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            d = load_rulings(self._write(tmp, self.HEADER + "\n".join([
+                "| <ruby>警備員<rt>アンチスキル</rt></ruby> | <ruby>警备员<rt>Anti-Skill</rt></ruby> | 警卫 | 组织专名 | 严格全文 |",
+                "| `警備員` | 警卫 | 警备员 | 普通名词 | 人读 |"])))
+            self.assertFalse(d["警備員"]["axis_mixed"])
+            self.assertEqual(d["警備員"]["match_axis"], MATCH_FULL)
+            self.assertEqual(d["警備員"]["axis_values"], [MATCH_FULL])
+            self.assertEqual(audit_rulings(d, []), [])
+
+    def test_all_human_only_rows_default_to_base_axis(self):
+        """同一锚点仅有 `人读` 行时，默认回到 `匹配基文` 且无混合轴冲突。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            d = load_rulings(self._write(tmp, self.HEADER + "\n".join([
+                "| `警備員` | 警卫 | — | 普通名词 | 人读 |"])))
+            self.assertFalse(d["警備員"]["axis_mixed"])
+            self.assertEqual(d["警備員"]["match_axis"], MATCH_BASE)
+            self.assertEqual(d["警備員"]["axis_values"], [])
 
     def test_full_axis_skips_book_without_ruby(self):
         """裸写基文不在 `严格全文` 范围内：既不判落地，也不报未落地。"""
@@ -749,7 +801,7 @@ class MatchAxisTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             d = load_rulings(self._write(tmp, self.HEADER + "\n".join([
                 "| <ruby>人払い<rt>Opila</rt></ruby> | 闲人驱散 | — | 术式层 | 严格全文 |",
-                "| `人払い` | 按语境 | — | 世俗层 | 人读 |"])))
+                "| `人払い` | 疏散人群 | — | 世俗层 | |"])))
             kinds = {p["kind"] for p in audit_rulings(d, [])}
             self.assertIn("match-axis-mixed", kinds)
 
@@ -765,7 +817,7 @@ class MatchAxisTests(unittest.TestCase):
 class RubyBlockAuditTests(unittest.TestCase):
     """锚点列的 ruby 块**逐块**核对。
 
-    §八 把 4 个北欧灵装并列写在同一个锚点格里；早先「整格多 ruby 就跳过」会连带漏检
+    §8 把 4 个北欧灵装并列写在同一个锚点格里；早先「整格多 ruby 就跳过」会连带漏检
     （`戦乱の剣` 写 ダインスレイヴ、表内是 ダインスレーヴ，就是这么漏掉的）。
     """
 

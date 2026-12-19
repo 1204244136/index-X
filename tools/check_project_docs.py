@@ -321,7 +321,7 @@ def plan_issues(lines: list[str], text: str, referenced: set[str]) -> list[str]:
 # ── 单一来源检查：裁定表锚点唯一、规范不嵌取值、规范不复制词表、§ 引用可解析、裁定表不记日期 ──
 RULINGS_DOC = "docs/translation-name-rulings.md"
 SPEC_DOCS = ("docs/translation-spec.md", "docs/translation-name-selection-spec.md")
-RULING_SECTIONS = ("五、", "六、", "七、", "八、", "九、", "9.1", "十、")
+RULING_SECTION_PREFIXES = ("## 5.", "## 6.", "## 7.", "## 8.", "## 9.", "### 9.1", "## 10.")
 BACKTICK_RE = re.compile(r"`([^`]+)`")
 RUBY_ANCHOR_RE = re.compile(r"<ruby\b[^>]*>.*?</ruby\s*>", re.S | re.I)
 MAPPING_MARK_RE = re.compile(r"→|＝|译作|译为")
@@ -333,12 +333,15 @@ RULINGS_DATE_PATTERNS = (
 RULINGS_HISTORY_COLUMNS = ("备注", "理由", "被否决或并存的候选")
 RULINGS_DATE_WHITELIST = "rulings-date-ok"
 TABLE_ROW_RE = re.compile(r"^\s*\|")
-SECTION_HEAD_RE = re.compile(r"^#{2,3}\s+([0-9]+(?:\.[0-9]+)?|[一二三四五六七八九十]+)[、\s]")
-SECTION_REF_RE = re.compile(r"§\s*([0-9]+(?:\.[0-9]+)?|[一二三四五六七八九十]+)")
+SECTION_HEAD_RE = re.compile(r"^#{2,3}\s+([0-9]+(?:\.[0-9]+)?)(?:\.|\s|$)")
+TOP_LEVEL_ITEM_RE = re.compile(r"^(\d+)\.\s+")
+SECTION_REF_RE = re.compile(r"§\s*([0-9]+(?:\.[0-9]+)?)")
 EXPLICIT_RULING_REF_RE = re.compile(
     r"(?:(?:译名)?裁定(?:总)?表(?:》|\)|\]\([^)]+\))?|translation-name-rulings\.md\)?)"
-    r"\s*§\s*([0-9]+(?:\.[0-9]+)?|[一二三四五六七八九十]+)"
+    r"\s*§\s*([0-9]+(?:\.[0-9]+)?)"
 )
+CN_SECTION_NUM_RE = re.compile(r"§\s*[一二三四五六七八九十]+|(?<![一二三四五六七八九十\d])[一二三四五六七八九十]+\.\d+")
+SECTION_NUM_WHITELIST = "section-num-ok"
 REF_SCAN_DOCS = SPEC_DOCS + (RULINGS_DOC,)
 
 
@@ -359,7 +362,7 @@ def ruling_table_rows(root: Path) -> list[tuple[int, list[str], list[str]]]:
     header: list[str] | None = None
     for number, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
         if re.match(r"^#{2,3}\s", line):
-            in_main = any(key in line for key in RULING_SECTIONS)
+            in_main = any(line.startswith(prefix) for prefix in RULING_SECTION_PREFIXES)
             header = None
             continue
         if not TABLE_ROW_RE.match(line):
@@ -388,7 +391,7 @@ def ruling_rows(root: Path) -> list[tuple[str, str, int]]:
             continue
         raw = cells[index]
         found = BACKTICK_RE.findall(raw)
-        # 含注音的锚点写成裸 <ruby>…</ruby>（不加反引号，见裁定表 §十一.9 格式约定），同样计入锚点
+        # 含注音的锚点写成裸 <ruby>…</ruby>（不加反引号，见裁定表 §11.9 格式约定），同样计入锚点
         found += [match.group(0) for match in RUBY_ANCHOR_RE.finditer(raw)]
         found = list(dict.fromkeys(found))
         if not found:
@@ -406,6 +409,33 @@ def ruling_rows(root: Path) -> list[tuple[str, str, int]]:
             seen_in_row.add(normalized)
             rows.append((anchor, label, number))
     return rows
+
+
+def doc_sections(path: Path) -> set[str]:
+    """提取 Markdown 文档二/三级标题编号及各节顶层有序列表条号（`N.M`）。"""
+    if not path.is_file():
+        return set()
+    sections: set[str] = set()
+    cur_sec: str | None = None
+    for line in prose(path.read_text(encoding="utf-8-sig")).splitlines():
+        head = SECTION_HEAD_RE.match(line)
+        if head:
+            sec_id = head.group(1)
+            sections.add(sec_id)
+            cur_sec = sec_id.split(".", 1)[0] if line.startswith("## ") else None
+            continue
+        if re.match(r"^#{2,3}\s", line):
+            cur_sec = None
+            continue
+        if cur_sec is not None:
+            item = TOP_LEVEL_ITEM_RE.match(line)
+            if item:
+                sections.add(f"{cur_sec}.{item.group(1)}")
+    return sections
+
+
+def _line_has_any(line: str, tokens: tuple[str, ...]) -> bool:
+    return any(token in line for token in tokens)
 
 
 def single_source_issues(root: Path) -> list[str]:
@@ -463,23 +493,54 @@ def single_source_issues(root: Path) -> list[str]:
                 issues.append(
                     f"{rel}: 疑似复制检查词表（命中 {len(hits)}/{len(suffixes)} 个 P9_EVENT_SUFFIXES 元素）")
 
-    # ④ § 引用可解析：引用的裁定表小节必须真实存在
-    sections = {
-        match.group(1)
-        for line in (root / RULINGS_DOC).read_text(encoding="utf-8-sig").splitlines()
-        for match in [SECTION_HEAD_RE.match(line)]
-        if match
+    # ④ § 引用可解析：区分本文件小节与跨文件引用，不再让规范文档靠编号巧合落进裁定表集合
+    rulings_sections = doc_sections(root / RULINGS_DOC)
+    spec_sections = doc_sections(root / "docs/translation-spec.md")
+    selection_sections = doc_sections(root / "docs/translation-name-selection-spec.md")
+    by_rel_sections = {
+        RULINGS_DOC: rulings_sections,
+        "docs/translation-spec.md": spec_sections,
+        "docs/translation-name-selection-spec.md": selection_sections,
     }
     flagged_refs: set[tuple[str, int, str]] = set()
     for rel in REF_SCAN_DOCS:
         path = root / rel
         if not path.is_file():
             continue
+        own_sections = by_rel_sections.get(rel, set())
         for number, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
-            for ref in SECTION_REF_RE.findall(line):
-                if ref not in sections:
+            refs = SECTION_REF_RE.findall(line)
+            if not refs:
+                continue
+            mentions_rulings = _line_has_any(line, ("裁定表", "裁定总表", "translation-name-rulings"))
+            mentions_spec = _line_has_any(line, ("翻译规范", "translation-spec"))
+            mentions_selection = _line_has_any(line, ("译名选取规范", "translation-name-selection-spec"))
+            if rel in SPEC_DOCS:
+                if mentions_rulings:
+                    target_sections, label = rulings_sections, "引用的裁定表小节"
+                elif mentions_selection:
+                    target_sections, label = selection_sections, "引用的译名选取规范小节"
+                elif mentions_spec:
+                    target_sections, label = spec_sections, "引用的翻译规范小节"
+                else:
+                    target_sections, label = own_sections, "引用的本文件小节"
+            else:
+                mentions_self = mentions_rulings or "本表" in line
+                pool: set[str] = set()
+                if mentions_spec:
+                    pool |= spec_sections
+                if mentions_selection:
+                    pool |= selection_sections
+                if mentions_self or not pool:
+                    pool |= rulings_sections
+                    label = "引用的裁定表小节" if mentions_self or not (mentions_spec or mentions_selection) else "引用的小节"
+                else:
+                    label = "引用的规范小节"
+                target_sections = pool
+            for ref in refs:
+                if ref not in target_sections:
                     flagged_refs.add((rel, number, ref))
-                    issues.append(f"{rel}:{number}: 引用的裁定表小节 §{ref} 不存在")
+                    issues.append(f"{rel}:{number}: {label} §{ref} 不存在")
 
     active_docs = [root / "README.md", root / "AGENTS.md", root / "tools/README.md"]
     if (root / "docs").is_dir():
@@ -494,7 +555,7 @@ def single_source_issues(root: Path) -> list[str]:
         for number, line in enumerate(prose(path.read_text(encoding="utf-8-sig")).splitlines(), 1):
             for match in EXPLICIT_RULING_REF_RE.finditer(line):
                 ref = match.group(1)
-                if ref not in sections and (rel, number, ref) not in flagged_refs:
+                if ref not in rulings_sections and (rel, number, ref) not in flagged_refs:
                     flagged_refs.add((rel, number, ref))
                     issues.append(f"{rel}:{number}: 引用的裁定表小节 §{ref} 不存在")
 
@@ -509,6 +570,20 @@ def single_source_issues(root: Path) -> list[str]:
                 issues.append(
                     f"{RULINGS_DOC}:{number}: 裁定表不记日期（「{column}」列出现「{hit}」），"
                     f"时间、次数与回滚经过归提交信息")
+
+    # ⑥ 统一阿拉伯数字节号：活跃文档正文禁止中文数字节号与中阿混用节号
+    for path in active_docs:
+        if not path.is_file():
+            continue
+        rel = path.relative_to(root).as_posix()
+        for number, line in enumerate(prose(path.read_text(encoding="utf-8-sig")).splitlines(), 1):
+            if SECTION_NUM_WHITELIST in line:
+                continue
+            match = CN_SECTION_NUM_RE.search(line)
+            if match:
+                issues.append(
+                    f"{rel}:{number}: 禁止中文数字或中阿混用节号「{match.group(0)}」，"
+                    f"请统一改用阿拉伯数字节号（如 §6、§11.8、5.14）")
     return issues
 
 

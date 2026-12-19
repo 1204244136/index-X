@@ -54,7 +54,7 @@ def render_ruby_to_markup(inner: str) -> str:
 
     - <rt> 内容（支持多段拼接）提取为 [注音]；<rp> 丢弃；
     - 无 <rt> 或注音为空时只输出基文；
-    - 汉化组与项目规约标准记号：|基文[注音]（参考 docs/translation-spec.md §三.1）。
+    - 汉化组与项目规约标准记号：|基文[注音]（参考 docs/translation-spec.md §3.1）。
     """
     annos = [_clean_text(m.group(1)) for m in _RT_PATTERN.finditer(inner)]
     base_raw = _RP_PATTERN.sub("", inner)

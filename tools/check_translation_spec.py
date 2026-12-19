@@ -113,7 +113,7 @@ def classify(fn):
 
 # P9 例外：赛事项目名里的「公里」（如「十公里长跑」「十公里赛跑」）按中文体育
 # 定名惯例保留；P9 只约束一般距离、时速等单位用法（如「直径达十公里左右」）。
-# 依据 docs/translation-spec.md §一.6「例外（项目名分轨）」与
+# 依据 docs/translation-spec.md §1.6「例外（项目名分轨）」与
 # docs/translation-name-rulings.md 的 `一〇キロ走` 裁定。
 # 词表是封闭集合：新增赛事类型词须同步上述两份文档。
 P9_EVENT_SUFFIXES = ("长跑", "赛跑", "路跑", "马拉松", "竞走", "接力", "越野", "健走", "徒步")
@@ -122,7 +122,7 @@ P9_EVENT_SUFFIXES = ("长跑", "赛跑", "路跑", "马拉松", "竞走", "接�
 # 下列字开头的两字词与「似」构成 似-compound（类似／状似／形似／近似／相似／
 # 好似／恰似／神似／酷似／胜似／貌似／疑似／宛似），其后接「地」时 `似地` 只是
 # 「似＋地N／地＋V」的拼接，不是比况助词，不报（如「类似地铁出入口」「状似地下暗渠」）。
-# 字表是封闭集合：新增须同步 docs/translation-spec.md §一.9 的判定口径。
+# 字表是封闭集合：新增须同步 docs/translation-spec.md §1.9 的判定口径。
 P15_SIDI_COMPOUND_PREFIX = "类状形近相好恰神酷胜貌疑宛似"
 
 P15_SIDI_RE = re.compile(r"(?<![%s])似地" % P15_SIDI_COMPOUND_PREFIX)
@@ -131,7 +131,7 @@ P15_SIDI_RE = re.compile(r"(?<![%s])似地" % P15_SIDI_COMPOUND_PREFIX)
 # 都归到规范词形；标准写法本身用负向前瞻放过。
 P15_PALA_RE = re.compile(r"(?!(?:噼里啪啦))[噼劈霹][里哩雳]啪[啦拉]")
 
-# P11 示例词：翻译规范一.7 的**机械覆盖**部分（正则, re 标志, 报错说明）。
+# P11 示例词：翻译规范 1.7 的**机械覆盖**部分（正则, re 标志, 报错说明）。
 # 「噗噗」「哔哔」与中文合法拟声（电子音、笑声）同形，**不设机械检查**，转人工判断——
 # 规范里保留该禁令，但这里不列规则，否则会命中大量正常文本。
 P11_EXAMPLES = (
@@ -211,7 +211,7 @@ P16_SET = frozenset(P16_TRADITIONAL)
 # ---------------------------------------------------------------------------
 # 译注页（Note）检查：词表与判定口径的唯一来源
 #
-# 规范正文见 `docs/translation-spec.md` 三.2 与 `docs/epub-structure-spec.md`「译注页（Note）结构规约」。
+# 规范正文见 `docs/translation-spec.md` 3.2 与 `docs/epub-structure-spec.md`「译注页（Note）结构规约」。
 # 本文件的常量是机器判定的唯一来源，规范与 `tools/README.md` 只留指针、不复制词表。
 # 全库基线：73 个 `S<作品号>-Note.xhtml` / 856 条。
 # ---------------------------------------------------------------------------
@@ -390,7 +390,7 @@ CHECK_TEXT = [
      "正文出现繁体字，X 版一律用简体（汉化组的繁简混杂不保留；日文原文引用可忽略），"),
 ]
 
-# P26：日期写法与数字域合规，规则正文见 `docs/translation-spec.md` 一.6 与七。
+# P26：日期写法与数字域合规，规则正文见 `docs/translation-spec.md` 1.6 与 7。
 # 故事体（含无内容序短篇与特典 `other`）统一用汉字数字＋占位零「〇」；功能页／图页仅拦截数字与单位间夹空格。
 P26_STORY_KINDS = frozenset({"content", "after", "other"})
 P26_DATE_RULES = (
@@ -417,7 +417,7 @@ KANA_RE = re.compile(r"[%s]" % KANA)
 # 日文字形符「く字形」「コ字形」与拉丁字母形状（`U字形`、`V字形` 等）。
 # 注音符号（U+3105–U+312F）与不用于现代形状描述的生僻古字（`匚` U+531A）
 # 不得作为中文形状符——它们既不在 KANA 范围（P8 检不出），也不是中文惯用写法。
-# 依据 docs/translation-spec.md §五.13 与 docs/translation-name-rulings.md §九。
+# 依据 docs/translation-spec.md §5.13 与 docs/translation-name-rulings.md §9。
 P27_SHAPE_RE = re.compile(r"[「『]?([\u3105-\u312f]|匚)[」』]?字[形状]?")
 
 # P8 形状描述白名单：日文形状符是原作高频的折角与围合描写。
@@ -425,8 +425,8 @@ P27_SHAPE_RE = re.compile(r"[「『]?([\u3105-\u312f]|匚)[」』]?字[形状]?"
 #   `くの字`（平假名折角，如 `くの字に折れ曲がる`） → 「く字形」
 #   `コの字`（片假名围合开口，如 `コの字の壁`）     → 「コ字形」
 # 两者都是有意义保留的日文字形符，不算漏翻，P8 不予报告。
-# 依据 docs/translation-spec.md §五.13「形状描述用日文字形符」与
-# docs/translation-name-rulings.md §九 的形状描述条目。
+# 依据 docs/translation-spec.md §5.13「形状描述用日文字形符」与
+# docs/translation-name-rulings.md §9 的形状描述条目。
 # 只豁免「く/コ」+ 字/字形/字状 这一固定形态，其余假名残留照常报告。
 P8_SHAPE_EXEMPT_RE = re.compile(r"(?:く|コ)字形?")
 
@@ -474,7 +474,7 @@ _P26_TRIGGER = re.compile(r"[0-9]|零[〇零一二三四五六七八九]*年")
 def check_note(text, *, errors_only=False):
     """译注页（Note）条目检查；只在 fkind == 'note' 时由 check_text 调用。
 
-    判定口径的唯一来源见本模块的 NOTE_* 常量与 `docs/translation-spec.md` 三.2。
+    判定口径的唯一来源见本模块的 NOTE_* 常量与 `docs/translation-spec.md` 3.2。
     P17/P20 需要配对逻辑，因此不做成 CHECK_TEXT 的纯正则项。
     """
     hits = []
@@ -857,7 +857,7 @@ def _run():
         "P14": "小数应使用阿拉伯数字（非汉字数字+小数点）",
         "P15": "淘汰异形词残留（规范推荐词形，如「想象」不作「想像」、「似的」不作「似地」）",
         "P16": "繁体字残留（Note／Information 与含假名的原文引用行豁免）",
-        # P17–P25 只对 Note 页（`*-Note.xhtml`）判定，口径见 docs/translation-spec.md 三.2
+        # P17–P25 只对 Note 页（`*-Note.xhtml`）判定，口径见 docs/translation-spec.md 3.2
         "P17": "译注·中文语境半角括号（纯外文串与颜文字内合法）",
         "P18": "译注·非常用括号字符（【】〈〉［］，需人工判断用途）",
         "P19": "译注·不可见字符（LRM/ZWJ 为排版所需，不报）",

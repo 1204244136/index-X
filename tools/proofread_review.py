@@ -80,7 +80,7 @@ FULLWIDTH_FOLD = {c: c - 0xFEE0 for c in range(0xFF01, 0xFF5F)}
 # 引号体例归一：把不同体例映射到同一对引号，用于识别「只换了引号」
 QUOTE_FOLD = str.maketrans({"『": "「", "』": "」", "“": "「", "”": "」",
                             "‘": "『", "’": "』", "﹁": "「", "﹂": "」"})
-# 规范示例语气词的确定性替换（`docs/translation-spec.md` 一.7）。
+# 规范示例语气词的确定性替换（`docs/translation-spec.md` 1.7）。
 # 仅在整条文本是独立语气词时自动分级；句内替换仍需结合词义与原文判断。
 SPEC_PARTICLES = frozenset({
     ("切", "啧"),        # チッ -> 啧，而不是「切」
@@ -472,7 +472,7 @@ def summarize(
         cn_anchors = _load_illustration_index(repo_root, illustration_doc)
         print(
             f"\n[插图文本联动提醒] 检出 {len(illu_rows)} 处改动命中彩色插图对应正文行"
-            "（请同步更新 docs/illustration-text-mapping.md 对应正文行号／原句，并在最终回复末尾额外提醒用户受影响的中文插图）："
+            "（请同步更新 docs/illustration-text-mapping.tsv 对应正文行号／原句，如涉及待重嵌状态或清单请同步 .md，并在最终回复末尾额外提醒用户受影响的中文插图）："
         )
         for r in illu_rows:
             key = (

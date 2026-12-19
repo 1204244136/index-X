@@ -73,7 +73,7 @@ class TextNormTransformTests(unittest.TestCase):
 
         旧实现 `！[？?]` → `？！` 只换相邻一对：`！！！？？？` 替换一次得
         `！！？！？？`，再跑又变，永远不收敛；交错形态也不满足
-        「问号始终在感叹号左边」（translation-spec 一.4）。
+        「问号始终在感叹号左边」（translation-spec 1.4）。
         """
         line, hits, _ = transform_line("<p>骗人的！！！？？？</p>", None)
         self.assertEqual(line, "<p>骗人的？？？！！！</p>")
