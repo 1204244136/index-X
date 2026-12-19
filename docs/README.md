@@ -2,7 +2,7 @@
 
 本文件是**文档的唯一定位入口**：说明各文档写什么、什么时候看，以及它们之间的边界。新增、改名或调整文档角色时更新本索引及受影响的引用；活跃文档开头保留回指本文件的入口。冻结归档不补回指、不改正文。
 
-## 一、按角色分类
+## 1. 按角色分类
 
 | 文档 | 写什么 | 什么时候看 |
 | --- | --- | --- |
@@ -26,11 +26,11 @@
 | [`typeset-text-sync/SKILL.md`](../.agents/skills/typeset-text-sync/SKILL.md) | 流程：**台词/译名修改怎么同步到彩图** | 正文修改命中彩插对白或译名需原地重渲并回流 `EPUB/` 时 |
 | [`typeset-from-clean/SKILL.md`](../.agents/skills/typeset-from-clean/SKILL.md) | 流程：**无字底图怎么自动嵌字** | 从无字彩插与日文参考生成可编辑 PSD、成品 JPG 并入库时 |
 | [`huijiwiki-maintenance/SKILL.md`](../.agents/skills/huijiwiki-maintenance/SKILL.md) | 流程：**灰机维基条目怎么核对、消红链与撰写** | 依托仓库工作源核对线上条目准确性与完整度、评估红链优先级、新建角色页或补全作中行动时 |
-| [插图文字映射表](illustration-text-mapping.md) | **中日彩色插图上的文字 ↔ 中日双侧正文物理行号**的对照表（S1–S6 全覆盖）及**待重嵌图片基线问题清单**，含口径、列义与逐卷覆盖统计 | 查某张彩页上的字在正文哪一行；当修改命中清单正文／目录标题时同步行位原句并触发联动提醒（重嵌执行由 `typeset/` 承接） |
+| [插图文字映射表](illustration-text-mapping.md)／[`illustration-text-mapping.tsv`](illustration-text-mapping.tsv) | **中日彩色插图上的文字 ↔ 中日双侧正文物理行号**的对照（576 条数据在 `.tsv`，口径／待重嵌清单／逐卷统计在 `.md`） | 查某张彩页上的字在正文哪一行；当修改命中清单正文／目录标题时同步行位原句并触发联动提醒（重嵌执行由 `typeset/` 承接） |
 | [全系列作品对应与收录进度表](work-correspondence.md) | **`S0`–`S6` 全作品编号对应、台版／日文工作源状态与未收录官方小说清单** | 查某卷中日编号与台版对照；看项目做到哪、还有哪些官方小说未收录 |
 | [BOOK☆WALKER 日文简介原文收录](bw-introduction-originals.md) | **BOOK☆WALKER「あらすじ・内容」日文原文**（按 `S1`–`S6` 作品号索引 77 条目，含加粗导语与商品页链接） | 核对或补全各卷 `Introduction.xhtml` 日文参考来源；区分加粗导语与折页正文 |
 
-## 二、版式规范的分工
+## 2. 版式规范的分工
 
 `EPUB/` 的版式规约按主题分四份维护；[`AGENTS.md`](../AGENTS.md)「版式规范」一节只留核心不变量与指向这四份的指针，不复制条文。
 
@@ -41,7 +41,7 @@
 | [EPUB 排版规范](epub-css-layout-spec.md) | 移动端多列分页与插图的 CSS 防御规则及其门禁 | 动书籍 `style.css`、插图分页表现或 Reasily 类阅读器版式时 |
 | [EPUB 成品构成规范](epub-artifact-spec.md) | 成品的两种形态、部件清单与**必备性**、书目录名与 `dc:title`／`docTitle` 的对齐、目录条目口径、构成变更的执行前置 | 新增／改名书目录、动 `content.opf`／`nav.xhtml`／`toc.ncx`、补包装页时 |
 
-## 三、翻译类文档的分工
+## 3. 翻译类文档的分工
 
 本索引统一登记文档职责；以下只描述各文件负责的主题，不复制规范条文：
 
@@ -49,20 +49,19 @@
 | --- | --- |
 | [翻译规范（EPUB 成品层）](translation-spec.md) | 译文**该写成什么样**：标点、字形、注音、译注、语义与证据边界（规范执行类以此为准） |
 | [译名选取规范](translation-name-selection-spec.md) | 一个译名在多个候选之间**怎么取舍**：从俗 → 从官 → 自拟、原语还原防日语中转、外文人名性别化选字 |
-| [译名裁定总表](translation-name-rulings.md) | **已经作出过的裁定**：某锚点在多个成立候选间定了哪个、否决了什么、哪些不作统一；§八 是与灰机 Wiki 译名表的人为固有差异清单，同时作为 `tools/check_translation_table.py` 的**门禁**被机器读取 |
-| [角色说话习惯表](character-speech-habits.csv) | 角色说话习惯的**盘点层**（CSV，一行一个「角色＋口癖」）：类型、首现卷、网翻／台版／本项目写法、裁定状态。已裁定的取值与裁定表 §六 逐字镜像，列义、记号与判定顺序见 `translation-spec.md`「说话习惯表」 |
+| [译名裁定总表](translation-name-rulings.md) | **已经作出过的裁定**：某锚点在多个成立候选间定了哪个、否决了什么、哪些不作统一；§6 为角色说话习惯唯一事实源（本地 CSV 派生说明见 [§12](translation-name-rulings.md#12-角色说话习惯表)），§8 是与灰机 Wiki 译名表的人为固有差异清单，同时作为 `tools/check_translation_table.py` 的**门禁**被机器读取 |
 
 选译法的**原则**看前三份；**已决的取舍**看裁定总表；**这次改了什么、改了多少**看提交历史，记录要求见 [提交规范](commit-spec.md)。
 
-## 四、归档与冻结
+## 4. 归档与冻结
 
 | 文档 | 状态 |
 | --- | --- |
 | [`archive/legacy-changelog.md`](archive/legacy-changelog.md) | 原 `docs/changelog.md`，已冻结归档，**禁止继续编辑** |
 
-## 五、维护约定
+## 5. 维护约定
 
 - 本文件**不承载规范条文、裁定结论或工具参数**——那些仍在各自文档中维护，保持单一来源，不在本文件复制。
 - 同一规则只在一处写正文，其余处只留指针：常驻边界在 `AGENTS.md`，资料访问、内容修改及工具维护步骤在上表登记的 `docs/agents/` 正文；译文规范以 `translation-spec.md` 为准，版式规范以 `epub-naming-spec.md`／`epub-structure-spec.md`／`epub-css-layout-spec.md`／`epub-artifact-spec.md` 为准，译名选取以 `translation-name-selection-spec.md` 为准，已决裁定以 `translation-name-rulings.md` 为准，机器可判定的词表以对应 `tools/check_*.py` 的常量为准。
 - 职责变化只在本索引登记；其他入口保留指针，文件新增／改名时修复受影响的相对链接。工具行为变更更新 `tools/README.md` 合同和对应验证，不在索引复制参数。顶层文档登记与活跃文档回指由 `tools/check_project_docs.py` 机械检查，缺项在 CI 非零。
-- 外部规范与译名表的动态定位、版本证据及缺失时的处理统一见 `translation-spec.md`「外部依赖与核验」；角色说话习惯表已内化为仓库内数据，定位与口径见 `translation-spec.md`「说话习惯表」。私人机器路径不写入活跃文档。
+- 外部规范与译名表的动态定位、版本证据及缺失时的处理统一见 `translation-spec.md`「外部依赖与核验」；角色说话习惯已完全收归 [译名裁定总表](translation-name-rulings.md#6-角色口癖与自称)（本地派生 CSV 说明见 [§12](translation-name-rulings.md#12-角色说话习惯表)）。私人机器路径不写入活跃文档。

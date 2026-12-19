@@ -4,7 +4,7 @@
 
 ---
 
-## 一、总则
+## 1. 总则
 
 1. **按系列内部统一**：`S1`–`S6` 各自向本系列日文原版与既有正版风格看齐，不跨系列强行统一字体。
 2. **结构、页码、节选边界与副封面词条重译遵循日文原版**：全库目录页、斜带页与插图页码一律对齐日文原版，纠正常见台版错位页码；正文文本与特殊术语以主库 ``EPUB/`` 现行正文及 `docs/translation-name-rulings.md` 为准。**若日文原版彩插对小说正文做了节选（省略句首、句中或句末词句），须严格以日文原图实际出现的起止范围为边界，从主库正文中截取对应译文**，严禁把映射表「对照正文」整句中已被日版裁掉的前后缀、插句或示意省略号回填进彩插（如 `S1_03-Illustrations3.jpg` 日版省去 `はっはァ！`，中文不得补回 `哈哈！`）。**此外，所有 `Deputy_cover` 中带有设定／灵装／背景描述且未在主库小说正文中逐字出现的词条文本（如 `S1_09`/`10`/`19`/`20`/`24`），须在排版前先对照日文原图与主库现行术语重译润色**（按设定词条重译口径校准），消除遗漏、误译与生硬台式句法后，再按日版字号与避障结构排版。
@@ -22,14 +22,14 @@
    - 独立矢量形状框（`LayerKind.SOLIDFILL`）：通过 `resizeVectorFrameBox(..., scaleStyles=false)` 随文字宽高自动缩放贴合，保证描边粗细不变形；其中 `S1` 标准单行人物框（`竖排` / `框`，不含 `S1_18-*`）统一调用 `fitS1EqualPadFrame` 做基于视觉墨迹的四边等宽自适应缩放（保留原短边宽度/高度与 `AGMStrokeStyleInfo` 内侧 `1.25 px` 描边（黑/白与日文原图一致），补偿多字混排外框虚高并偶数对齐，使四边文字墨迹至框线内缘保持约 `4.5–6 px` 等宽边距）。
    - 合并入 `背景` 图层的写死底框：禁止涂抹或修改原底图；仅尽量在框内居中优化文字，并在 记录对应坐标以待后期重构为独立矢量框。
 6. **竖排西文、希腊字母与数字方向**：连续 `>=2` 个英文字母的词组（如 `ITEM`、`SCHOOL`、`Skill-Out`、`Level 5`、`Dark Matter`、`Judgment`）顺时针横转 90°（`baselineDirection = "rotated"`，`tracking = 0`）；孤立单字母或非词组数字保持直立（`baselineDirection = "withStream"`）。竖排希腊字母及 `+α` 等符号组合亦保持直立（`baselineDirection = "withStream"`），避免顺时针倾倒影响辨读（如 `S2_20-Illustrations1`、`S2_23-Illustrations1`）。
-7. **文字与人物框配色遵循日文原图**：对话正文（`正文`）、人物介绍框文字（`名称`）及独立矢量人物框描边/填充（`框`/`竖排`）的颜色（如纯白 `RGB(255, 255, 255)`、纯黑 `RGB(0, 0, 0)` 或特定主题色）须与日文原图对应位置保持一致，不得沿用原中文 PSD 中与日版相反的黑/白配色（例如暗色/暖色底图上日版为白字白框而旧中版误作黑字黑框，如 `S1_03-Illustrations2.jpg` 底部御坂组）。独立目录页（见 §四.1，沿用各卷原中文成品配色）与受保护装饰/徽标层除外；常规对白、人物名及矢量框的配色纠偏统一通过 静态布局与方案配置 的 `recolor` 声明式算子完成，严禁破坏原有混排字体、标点压缩与矢量描边规格。
+7. **文字与人物框配色遵循日文原图**：对话正文（`正文`）、人物介绍框文字（`名称`）及独立矢量人物框描边/填充（`框`/`竖排`）的颜色（如纯白 `RGB(255, 255, 255)`、纯黑 `RGB(0, 0, 0)` 或特定主题色）须与日文原图对应位置保持一致，不得沿用原中文 PSD 中与日版相反的黑/白配色（例如暗色/暖色底图上日版为白字白框而旧中版误作黑字黑框，如 `S1_03-Illustrations2.jpg` 底部御坂组）。独立目录页（见 §4.1，沿用各卷原中文成品配色）与受保护装饰/徽标层除外；常规对白、人物名及矢量框的配色纠偏统一通过 静态布局与方案配置 的 `recolor` 声明式算子完成，严禁破坏原有混排字体、标点压缩与矢量描边规格。
 8. **非装饰文字层图层样式洁净性边界**：常规对话、人物名、称呼与目录文字层严禁携带源 PSD 误加的 `bevelEmboss`（斜面和浮雕）、`innerShadow`（内阴影）、`chromeFX`（光泽）、`patternFill`（图案叠加）等脏图层样式；[typeset/jsx/core_ps.jsx](../typeset/jsx/core_ps.jsx) 的 `sanitizeDirtyLayerEffectsAM` 在批渲前自动剥离非封面/非卷号文字层的异常样式（保留显式声明的 `layer_fx`、`stroke`/`outerGlow` 及装饰性字体层），[typeset/scripts/lib/psd_binary.py](../typeset/scripts/lib/psd_binary.py) 与 `typeset/scripts/workflow.py verify` 以 `DIRTY_LAYER_FX` 永久门禁拦截回归。
 
 ---
 
-## 二、全系列字体规范与映射表
+## 2. 全系列字体规范与映射表
 
-### 1. 主力字体配置（`S1`–`S6`）
+### 2.1 主力字体配置（`S1`–`S6`）
 
 > 以下对应 [typeset/patch_text.jsx](../typeset/patch_text.jsx) 中 `buildLayerSpans` 及各系列专有处理函数的实际 PostScript 字体名；所有字体均已安装于本机 Photoshop 环境（`FONT_CACHE`）。
 
@@ -49,7 +49,7 @@
 
 `S6_24.06.07` 目录保留思源宋体 Heavy 章名及筑紫 A 老明朝 B 页码，副封面保留原有书名与署名样式。彩插正文去除源工程的 `-25` 基础字距。字右 `Railgun` / `Mental Out` 用思源黑体 Medium，`Railgun` 收至 `24.5 pt` 以留出两侧列间隙。横排字上 `Level 5` 沿用筑紫 A 老明朝 D，大字「异世界？！」使用原问叹号字形并拉开笔画间隙。彩插 1 导语最后一列与破折号同用筑紫 A 老明朝 D，使破折号衔接为连续竖线。
 
-### 2. 版面专有部件字体
+### 2.2 版面专有部件字体
 
 | 部件 | 锁定字体 | 规范说明 |
 | --- | --- | --- |
@@ -66,7 +66,7 @@
 | `S3_11-Illustrations2` 三行导语 | `FZFW-ZhuZiMinchoS-H--GB1-0` | 保留源字形、字号、字距及描边和外发光，定位由 `move` 单独处理。`R_FONT` 核对成品字体。 |
 | `S3_03` 阶段图（`S3_03-Phase1`–`6`） | 地点与胶囊 `SourceHanSansCN-Bold`；人名 `SourceHanSerifCN-Bold` | 豁免 `S3_03-Phase` 中缺失字体 `FZLTCHJW--GB1-0` 的保护，统一替换为 `SourceHanSansCN-Bold`；竖排人名保持 `SourceHanSerifCN-Bold` 并经 `pushVerticalSmartSpans` 启用 `·` `0.50` 压缩与 `metricsKern`，横排维持原生 `·` |
 
-### 3. 缺失字体、受保护装饰字体与错号映射
+### 2.3 缺失字体、受保护装饰字体与错号映射
 
 - **触发批量替换的缺失字体（`MISSING_PS_FONTS`）**：`DFMing-UB-80-WIN-GB`、`HYb2gj`、`DidotLTStd-Roman`、`ITCGaramondStd-BkIta`、`NiveauSerifMedium`、`AdobeHeitiStd-Regular`、`SourceHanSansSC-*`、`SourceHanSansHWTC-Bold`、`DFPYuanW3`、`SimSun`、`NSimSun`。即使文本内容未变更，命中上述字体时仍按系列规范重写样式。
 - **单字缺字自动回退（`applyMissingGlyphFallbacks` / `CASE 3` 非拉丁分流）**：
@@ -80,9 +80,9 @@
 
 ---
 
-## 三、竖排标点、注音与破折号微调规范
+## 3. 竖排标点、注音与破折号微调规范
 
-### 1. 竖排标点半角压缩（`VERT_PUNCT_TSUME`）
+### 3.1 竖排标点半角压缩（`VERT_PUNCT_TSUME`）
 
 对竖排文本中的 `「` `」` `『` `』` `。` `，` `、` `：` `；` `？` `！`，每个标点拆分为独立 `span` 并按字体设置 `mojiZume`：
 
@@ -94,7 +94,7 @@
 
 > 说明：受 Photoshop 竖排标点悬挂（ぶら下げ）机制影响，处于行首或行尾换行前的标点仅能微量压缩，属 Photoshop 正常行为；不得通过关闭禁则或堆叠空格人工凑距。两列及以上对白次行起首的单枚全角挂行空格 `\u3000` 因 `TTMingSongJ` 缺字且 Photoshop 的 `mojiZume` 对空白占位无效，统一禁用 `mojiZume` 并在 `TTMingSongJ` 下切至非缺字 `SourceHanSerifCN-Heavy`，同时按 `VERT_HANG_SPACE_TRK` 施加精确负字距（`TTMingSongJ`/`STKaiti` 约 `-270`、`FZFW-ZhuZiMinchoS-H--GB1-0` 实测 `-310`、`SourceHan*` 约 `-500`），使续行首字上沿与首行开引号后首字精确齐平（误差 `<= 1 px`）。
 
-### 2. 低标点格内纵向居中补偿（`VERT_MARK_NUDGE`）
+### 3.2 低标点格内纵向居中补偿（`VERT_MARK_NUDGE`）
 
 句号、逗号、顿号在非思源字体的字格内天然偏上，通过「前字加正字距 `+N`、标点自身加负字距 `-N`」将其下移居中，并严格**解耦前侧与后侧约束**：
 - **前侧 `+prev`（向下推标点）**：只要标点前存在非换行/非悬挂空白/非标点且同字体（非 `cross`）的字符，即使该标点处于行尾换行前或字符串末尾，**仍须对前字施加 `+prev`**（并在前字已作为独立区间入栈时回溯拆分其末字符，如竖排英文词尾 `g。」`）；但闭合引号/括号（`」` `』` `）`）自身墨迹偏顶、下方留白已足（`11–13 px`），跳过 `+prev`。
@@ -112,7 +112,7 @@
 
 `FZFW-ZZABTMC--GB1-0` 竖排中，前后为汉字或全角拉丁字母的逗号使用 `+125/-125`。原补偿会使逗号偏向后字，60 px 的「了，剩」实测前后裸墨迹间隙由 `21/11 px` 调为 `16/16 px`。行尾、引号邻接和其他字体沿用各自的规则。
 
-### 3. 问号与叹号格内水平居中（`VERT_MARK_HSHIFT_EM` / `VERT_MARK_HSHIFT_EM_BY_FONT`）
+### 3.3 问号与叹号格内水平居中（`VERT_MARK_HSHIFT_EM` / `VERT_MARK_HSHIFT_EM_BY_FONT`）
 
 竖排中的 `？` 与 `！` 在字格内水平偏移随字体字形而异，而 Photoshop 竖排的 `baselineShift` 沿水平轴偏移（写入单位须与 `sizeUnit` 一致，避免非 72 DPI 文档单位偏差），因此按字体查表施加居中偏移：
 
@@ -122,7 +122,7 @@
 | `FZFW-ZhuZiMinchoS-H--GB1-0`（`S2`） | **`-0.10`** | **`-0.24`** | 筑紫明朝 H 的 `？` 仅偏右 `+0.175 em` 且底点偏左，`-0.10 em` 使底点严格压于汉字中线；`！` 用 `-0.24 em` |
 | `TsukuMinPro-L`（`S3`/`S4`/`S6_24` 标点） | **`0.0`** | **`0.0`** | 实测原生已居中（`dx = -0.5 px`），严禁附加偏移 |
 
-### 4. 特殊语义注音紧排与真注音排版（`pushVerticalGlossSpans` / `ruby` 算子）
+### 3.4 特殊语义注音紧排与真注音排版（`pushVerticalGlossSpans` / `ruby` 算子）
 
 - **行内全角括号小字注音（`pushVerticalSmartWithGlossSpans` / `pushVerticalGlossSpans`）**：同时支持**竖排（`rotated`）与横排（常规水平基线）**人物框及对白中的 `（Level 0）`、`（Level 5）` 等西文括号注音，字号统一约为正文字号的 `0.68×`（单图可按版面指定 `glossSz`），其中 `S1` 人物框 `——` 两侧的括号注音统一使用无衬线 `SourceHanSansCN-Regular`（`boxPreF`），与日版黑体小字注音视觉一致并复用其原生半角括号；此外人物框 `——` 后人名槽位（`CASE 8` 启用 `allowCjkGloss=true`）同样支持短汉字语义括号注音（如 `S1_23-Illustrations3` 的 `神之力（加百列）`），而 `——` 前描述与对白中的常规中文括号说明（如 `（现英国清教）`、内心独白等）保持正文字号不变；按字体分别设定括号压缩与字距：
 
@@ -140,7 +140,7 @@
   - **裸墨迹对位**：与 `applyBoutenForTask` 共用临时草稿层关闭特效测裸墨迹逻辑，精准测出被注音子串（如 `超能力者`、`一方通行`）的实际水平/垂直中心与顶/右缘，横排居中置于字上 `ruby_gap = 3.5 px` 处、竖排居中置于字右 `ruby_gap = 3.5 px` 处；重跑前自动移除旧 `_注音*` 图层实现幂等覆盖；
   - **框体联动扩容与对位**：默认将独立矢量框按「底字 + 全部注音」的联合外框重算尺寸（默认 `frame_pad_x = 6.0 px`、`frame_pad_y = 5.0 px`，竖排为 `5.0 / 6.0`），横排默认锚定框体上缘 `frame_edge_y = "top"`（向下扩容，避免撞上上方伴随对话）与指定水平对齐基准 `frame_edge_x`（如 `right`），并将底字层与全部 `_注音` 层**等向量平移**居中至新框。
 
-### 5. 人名间隔号 `·`（`U+00B7`）占位压缩（`MIDDLE_DOT_TSUME_VERT` / `MIDDLE_DOT_TSUME_HORIZ`）
+### 3.5 人名间隔号 `·`（`U+00B7`）占位压缩（`MIDDLE_DOT_TSUME_VERT` / `MIDDLE_DOT_TSUME_HORIZ`）
 
 针对全库人名与术语中的半角间隔号 `·`（`U+00B7`，严禁替换为在铭宋/楷体/方正筑紫系中缺字的日文 `U+30FB` `・`），竖排经 `pushVerticalPunctAware`、横排经 `pushHorizontalDotAware`（及 `rewriteHorizontalTTMingDialogue` / `handleS125Contents`）按字体与排列方向查表设置独立 `mojiZume`，将原生全宽字体压缩至约 `56–60% em`（实测于 20pt/300dpi 下对照 `上上` / `上上上`）：
 
@@ -159,7 +159,7 @@
 
 `S4` 中「芙兰达·塞维伦」的间隔号与同列汉字共用 `FZFW-ZhuZiAOldMin-B--GB1-0`，采用该字体的 `0.50` 压缩。`TsukuMinPro-L` 的间隔号在这列中会偏左。麦野沉利、绢旗最爱、芙兰达·塞维伦、泷壶理后、华野超美和木原脑干的人名沿用源字号，字距归零。
 
-### 6. 竖排双标点纵中横排（`baselineDirection: "cross"` / `vertTcySpecFor`）
+### 3.6 竖排双标点纵中横排（`baselineDirection: "cross"` / `vertTcySpecFor`）
 
 全系列竖排文本中的双字符问叹组合（`？！`、`！！`、`？？`）统一在**单图层内**通过 ActionManager 写入 `baselineDirection: sID("cross")` 实现原生竖中横排，逐步替代旧 PSD 中拆出独立 `？！`/`!!`/`！！！` 图层拼接的做法（已在清单中将 `S2_21`/`S2_23`/`S3_03`–`S3_07` 的冗余独立标点图层合并并设 `__HIDE_LAYER__`）；分字体参数统一由 [typeset/data/rules_config.json](../typeset/data/rules_config.json) 的 `vert_tcy_specs` 编译至 `VERT_TCY_SPECS`：
 
@@ -177,7 +177,7 @@
 - **硬性禁止 `cross` 写入 `baselineShift` 与溢出截断 `tracking`**：在 `cross` 模式下 `baselineShift` 控制**纵轴上下偏移**而非水平偏移，`pushVerticalPunctAware` 与 `writeStyledSpans` 强制禁止对 `cross` 区间施加 `hShiftEm = -0.22`；同时 [typeset/jsx/typography_engine.jsx](../typeset/jsx/typography_engine.jsx) 与 `writeStyledSpans` 严禁截断 `baselineDir === "cross"` 区间的 `tracking`（亦须通过 `nudgeDelta` 保留 `VERT_MARK_NUDGE` 低标点 `+N/-N` 零和居中偏移），防止纵中横标点在调整时粘连或低标点补偿失衡。
 - **竖排带点单字母缩写维持顺排旋转 90°（不启纵中横）**：遵循主库 `translation-spec.md`（保留西文下脚点，如 `莎洛妮亚·A.以黎维卡`、`克兰斯·R.札尔斯基`、`H.T.特利斯墨吉斯忒斯`）及汉化组修嵌规范带 `.` 缩写特例，不强行以 `cross` 纵中横排或拆开直立，保持默认 `rotated` 顺时针旋转 90° 与同页 `Mr.` 等西文缩写一致。
 
-### 7. 破折号衔接、分字体横排对话间距与省略号（`R_HORIZ_PUNCT` / `R_EM_DASH`）
+### 3.7 破折号衔接、分字体横排对话间距与省略号（`R_HORIZ_PUNCT` / `R_EM_DASH`）
 
 `S4_05-Illustrations1` 保留芙兰达首列「真——可——爱——哇——」的原文字层，四组延音使用原有的连续竖线。
 
@@ -186,7 +186,7 @@
   - **`S1`（`TTMingSongJ-W9-SemiBlack` 保持原生自然间距）**：日文旧约侧横排并无特殊压缩或挂行微调，因此 `TTMingSongJ` 横排对话（含 `DIALOGUE_HORIZ` 与无字底图横排）保持标点 `mojiZume = 0.0`、末引号 `0` 与续行挂行 `0`，仅保留连续破折号 `——` 首字 `-100` 消缝（`R_EM_DASH`）、人名间隔号 `·` 压缩（`R_MIDDLE_DOT`）及将缺字 `\u3000` 自动回退至 `SourceHanSerifCN-Heavy`（防退化为 `SimHei`）。
   - **`S2`（`FZFW-ZhuZiMinchoS-H--GB1-0` 启用横排标点压缩与挂行对齐）**：新约字体横排全角标点原生为全宽占位，实测 35 px 下启用常规标点（`「」『』（）。，、：；`）`mojiZume = 0.50`、问叹号（`？！`）`mojiZume = 0.70`、问叹号后紧跟 `」`/`』`/`）` 附加 `tracking = -100`、续行全角挂行空格（`\r\u3000`）施加 `tracking = -300`（对齐首行引号后首字，`delta <= 1 px`）；`——` 原生无缝维持 `tracking = 0`。
 
-### 8. 竖排傍点／着重号（`BOUTEN_SPECS` / `applyBoutenForTask`）
+### 3.8 竖排傍点／着重号（`BOUTEN_SPECS` / `applyBoutenForTask`）
 
 Photoshop 无原生 Kenten／傍点排版接口，全库严禁以假粗体（`syntheticBold`）替代实绘傍点，而是在清单 `BOUTEN_SPECS` 中显式声明需加点的目标短语，并由 `applyBoutenForTask` 在对应竖排文字层**正上方**（`ElementPlacement.PLACEBEFORE`）生成单个可编辑复合矢量形状层（`LayerKind.SOLIDFILL`，命名 `<原文字层名>_傍点`）：
 
@@ -200,9 +200,9 @@ Photoshop 无原生 Kenten／傍点排版接口，全库严禁以假粗体（`sy
 
 ---
 
-## 四、特殊版式组件规范
+## 4. 特殊版式组件规范
 
-### 1. `S1` 目录页分层与日版对位
+### 4.1 `S1` 目录页分层与日版对位
 
 清单含 24 张独立目录页。`splitMergedS1ContentsToc` 将常规目录拆为可编辑图层，并按 `S1_TOC_LAYOUTS` 的逐卷日版坐标排版；全部目录度量均统一调用 `getLayerBBoxNoEffects` 排除 `outerGlow` 光晕干扰，`目录-标题` 强制归一化为 `"c o n t e n t s"` 与 `tracking=150`。章号和题名默认用 `28 px`，大画幅的 `S1_15` 用 `31 px`。各卷沿用原中文成品的配色，行距按日版实图测量；`fitIntoBoxIfOverflowed` 不将无框目录视作固定容器，防止误触发负字距挤压与缩字。
 
@@ -216,12 +216,12 @@ Photoshop 无原生 Kenten／傍点排版接口，全库严禁以假粗体（`sy
 
 `S1_01` 样张的行距为 `74.5 px`，页码墨迹右缘 `x=290`，叠入章号约 `43 px`。`S1_11` 沿用已有的五层绿色目录和意大利语副标题。`S1_25` 保留原版横排布局（行距 `70.3 px`），按日版实图精修：标题 `CONTENTS` 采用 `Georgia` `32 px` 深红 `RGB(225, 0, 2)` 锁字高调字距对齐 `[716, 1043]`、`319×22 px`；页码采用 `Constantia` `47 px` 正体旧式数字深红 `RGB(225, 0, 0)` 右齐 `[782, 1135]`；故事标题采用粗明朝 `FZFW-ZhuZiMinchoS-H--GB1-0` `32 px` 纯黑 `[0, 0, 0]`（关闭假粗，`·` 启用 `0.5` 压缩）左顶对齐 `[798, 1147]`；并在底部参考 `S3` 创约创建独立可编辑署名层 `Designed by Hirokazu Watanabe(2725 Inc.)`（`ArialMT`，`H`/`W` 使用 `Arial-BoldMT`，`RGB(161, 161, 161)`，水平居中对齐 `[433, 1520, 693, 1533]`）。`S1_18` 的目录分布在彩插，继续使用已定稿的独立版式。
 
-### 2. `S1_18`（SS2）人物框与多列字号层级
+### 4.2 `S1_18`（SS2）人物框与多列字号层级
 
 - **矢量底框**：20 个人物框全部采用 `LayerKind.SOLIDFILL`（填充 `RGB(4, 69, 101)`，描边 `2px RGB(0, 0, 0)`，带 `outerGlow`），紧贴置于对应文字层下方（`PLACEAFTER`），四边留白统一 `12–13px`，左右停靠框保持贴边不动、其余随文字中心重算。
 - **字号层级**：人物简介描述列为 `25pt / 行距 30pt`（`SourceHanSansCN-Regular`）；末列人名为 **`33pt / 行距 37pt / 字距 40`**（`TTMingSongJ-W9-SemiBlack`），保持列间距对称（`~7px`）。
 
-### 3. `S1` 标准单行矢量人物框四边等宽自适应（`fitS1EqualPadFrame`）
+### 4.3 `S1` 标准单行矢量人物框四边等宽自适应（`fitS1EqualPadFrame`）
 
 除 `S1_18` 独立的深蓝多列框外，`S1` 全系列 `90` 张彩插共 `187` 枚单行人物介绍框（`竖排` `122` 枚 + `框` `65` 枚）均为 `LayerKind.SOLIDFILL` + 内侧 `1.25 px` 描边（`AGMStrokeStyleInfo`，黑/白与日文原图一致），由 `fitS1EqualPadFrame` 统一执行四边等宽缩放与锚边对齐：
 
@@ -229,21 +229,21 @@ Photoshop 无原生 Kenten／傍点排版接口，全库严禁以假粗体（`sy
 - **伴随对话锚定**：竖排框锚定原框顶边（`origFrame.top`）与水平中心；横排框按 `<= 120 px` 范围内的最近可见 `正文` 判断左齐（`origFrame.left`）、右齐（`origFrame.right`，如 `S1_02-Illustrations1` 右上框、`S1_05-Illustrations5`、`S1_10-Illustrations2`、`S1_11-Illustrations1/4`、`S1_12-Illustrations1`）或无近邻台词时的居中锚定，并带画布 `[6, docW-6]` × `[6, docH-6]` 安全钳位。
 - **字上/字右真注音外框联动**：当人物框经 `layout_overrides.json` 的 `ruby` 算子附加字上/字右真注音时（如 `S1_03-Illustrations3.jpg`），外框尺寸基于「底字 + 全部 `_注音` 层」的**联合外框**重算（保持 `1.25 px` 内描边 `scaleStyles=false`），横排框顶边与伴随对话保持洁净间距并向下扩容，再将底字与注音整体平移居中，确保四边视觉留白对称且不压对话、不触底边。
 
-### 4. `S1` 副封面徽标与五芒星
+### 4.4 `S1` 副封面徽标与五芒星
 
 使用 `scaleAndCenterS1LogoPair` 独立缩放上方/底部主书名徽标（`某魔法的禁书目录 + INDEX`）与 `五芒星`，缩放前先栅格化渐变圆与智能对象（`S1_10` 属「`五芒星` + 卷号 `10`」锁定徽章，编组同比例缩放）；常规单卷副封面可在 静态布局与方案配置 通过声明式 `s1_logo_emblem` 算子按日版比例独立缩放书名徽标与「`五芒星` + 卷号」锁定徽章。`S1_25` 副封面左侧竖排主标题采用官方简化字封面标题字体 `Test`（红字 `RGB(245, 0, 16)` + `3.5 px` 黑描边）、右侧伴随可编辑竖排注音 `INDEX`（`SourceHanSansCN-Heavy` + `2 px` 黑描边）、下方 `SP` 采用 `GaramondPremrPro-Smbd`。
 
 ---
 
-### 5. `S5_01_03` 恩底弥翁纸版彩页
+### 4.5 `S5_01_03` 恩底弥翁纸版彩页
 
 副封面和目录分别对照 对应的日文印刷版彩页参考图（`S5_01_03` 副封面与目录）。目录沿用源 PSD 选文及双列竖排，右侧对白使用 `SourceHanSerifCN-Bold` `35 px` 和细白描边，中间竖排简介使用 `SourceHanSansCN-Bold` `25 px`，单列左侧姓名采用 `SourceHanSerifCN-Bold` `30 px`。人物简介沿用独立矢量框。五组页码与章名逐组独立可编辑，页码以 `Didot` `66 px` 右齐，章名以 `SourceHanSerifCN-Bold` `31 px` 左齐。页脚设计署名沿用日版文字，参照创约目录使用 `CaledoniaBQ-Roman`，`17 px`，居中置于 `y=1536`。
 
 副封面复用 `S1_09` 副封面的可编辑主标题组，按两行实际字面等比对位，采用白字与粉色外发光，并用组蒙版遮掉源标题笔画蒙版的孤立像素。副标题保留源 PSD 字形、字号、字距和位置，两端各加一个独立可编辑的「—」。`INDEX` 和正常署名沿用源 PSD，底边重复署名设为隐藏。目录和副封面分别由 `R_S5_CONTENTS` 与 `R_S5_LAYOUT` 记录专项版式版本。
 
-## 五、Photoshop ExtendScript 工程约束与组件索引
+## 5. Photoshop ExtendScript 工程约束与组件索引
 
-### 1. 脚本组件覆盖对照
+### 5.1 脚本组件覆盖对照
 
 [typeset/patch_text.jsx](../typeset/patch_text.jsx)（`#include "jsx/*"` 批处理入口）与 [typeset/scripts/compose_from_plan.jsx](../typeset/scripts/compose_from_plan.jsx)（`#include "../jsx/*"` 无字图合成入口）已共用同一套 `jsx/` 排版与矢量引擎（[typeset/jsx/rules_config.jsx](../typeset/jsx/rules_config.jsx)、[typeset/jsx/core_ps.jsx](../typeset/jsx/core_ps.jsx)、[typeset/jsx/typography_engine.jsx](../typeset/jsx/typography_engine.jsx)、[typeset/jsx/bouten_engine.jsx](../typeset/jsx/bouten_engine.jsx)、[typeset/jsx/core_ps.jsx](../typeset/jsx/core_ps.jsx)），规则与声明式布局数据分别由 [typeset/data/rules_config.json](../typeset/data/rules_config.json) 单一源编译生成：
 
@@ -259,7 +259,7 @@ Photoshop 无原生 Kenten／傍点排版接口，全库严禁以假粗体（`sy
 | 通用 `S1` 作者栏与声明式布局 (`applyDeclarativeLayoutOps`) | ✅ | 按规划 JSON 构建 | [typeset/jsx/core_ps.jsx](../typeset/jsx/core_ps.jsx) + 静态布局与方案配置：内置 `fitS1EqualPadFrame`、`applyS1DengXianAuthorBar`、`rewriteHorizontalTTMingDialogue`，支持 `move` / `move_group` / `align_to_frame` / `dock_body_and_frame` / `fit_s1_frames` / `author_bar` / `s1_logo_emblem` / `recolor` / `ruby` 9 类声明式算子 |
 | 横排目录拆层 / `S1` 重型特例 | ✅ | 按规划 JSON 构建 | `S1` 目录规格（`S1_TOC_LAYOUTS`、`splitMergedS1ContentsToc`、`handleS125Contents`）与 `S1` 重型特例规格（`S1_10` / `S1_11` / `S1_14` / `S1_16` / `S1_18` 重型特效与底层重建） |
 
-### 2. 硬性工程约束（修改脚本必查）
+### 5.2 硬性工程约束（修改脚本必查）
 
 1. **ExtendScript ES3 与 UTF-8 BOM**：Photoshop ExtendScript 不支持 `JSON.stringify` / `JSON.parse`，且**全部 `.jsx` 文件**（含 `patch_text.jsx`、`jsx/**/*.jsx`、`.cache/typeset/active_patch.jsx`、`typeset/scripts/compose_from_plan.jsx`、`.cache/typeset/active_plan.jsx`）在中文 Windows 下必须保留 **UTF-8 BOM (`0xEF 0xBB 0xBF`)**；改写任意 `.jsx` 后须立即校验 BOM。
 2. **模块拼装使用 `#include`，外部调用使用 `LIB_ONLY` 守卫**：公共模块间通过相对 `#include` 在同作用域展开；外部通过 `$.evalFile()` 仅加载函数库而不触发批处理时，先在全局设 `LIB_ONLY = true`，再加载并调用 `main(targetNames, forceRewrite)` 或 `initFontCache()`。
@@ -268,7 +268,7 @@ Photoshop 无原生 Kenten／傍点排版接口，全库严禁以假粗体（`sy
 5. **DPI 与样式缩放系数 (`fx.scale`)**：仓库混存 `72` / `96` / `300 DPI` PSD；文本字号需区分 `#Pnt` 与 `#Pxl`（按 `doc.resolution / 72.0` 换算），读写图层效果时严禁将 `fx.scale` 硬编码为 `100.0`。
 6. **`Trnf` 前栅格化渐变与智能对象**：渐变填充圆球或智能对象在执行倾斜或局部比例变换前必须先栅格化，防止渐变角度与矢量蒙版偏移。
 
-### 3. 改后快速验证
+### 5.3 改后快速验证
 
 ```powershell
 # 一键编译 rules_config.jsx、重建 batch_tasks_data.jsx 并校验全库 .jsx UTF-8 BOM
@@ -293,7 +293,7 @@ python scripts/check_vert_punct_matrix.py
 
 ---
 
-## 六、补充系列工艺定标（创约 / 外典）
+## 6. 补充系列工艺定标（创约 / 外典）
 
 - **创约目录与作者栏**：`S3_01`–`S3_07` 目录页码使用 `ITCGaramondStd-LtIta`，`S3_08` 起使用 `TimesNRSevenMTStd-Italic`；双行作者栏采用 `TTMingSongJ-W9-SemiBlack`，第二行行距至少为字号的 `1.38×`。
 - **创约副封面与五芒星**：副封面「创约」圆角红框按日版叠图配准；五芒星采用 [typeset/data/assets/](../typeset/data/assets/) 闭合穿插矢量 SVG，由 `refreshS3Pentagram` 按原墨迹边界置入并保留原有图层样式。

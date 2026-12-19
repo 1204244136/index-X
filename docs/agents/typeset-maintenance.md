@@ -4,7 +4,7 @@
 
 ---
 
-## 一、职责边界与数据隔离
+## 1. 职责边界与数据隔离
 
 1. **双模式职责**：
    - **台词/译名同步修图（需求 1）**：通过 `typeset/scripts/patch_text.py` + `typeset/patch_text.jsx` 对现有 PSD 执行原地文本层替换（默认不动坐标与样式，仅在人物框词长明显变化时按需启用 `--fit-frame` 自适应调整外包矢量框）。
@@ -17,7 +17,7 @@
 
 ---
 
-## 二、视觉验收与三栏对比标准
+## 2. 视觉验收与三栏对比标准
 
 1. **三栏对比固定顺序**：`1. 原图（日版） | 2. 改之后（当前成品） | 3. 改之前（原 EPUB 图 / 无字底图）`，顺序不得颠倒。
 2. **目视复核要素**：每次渲染后通过 `workflow.py verify` 或 `plan_runner.py verify` 生成对比图与 50% 日文叠图，亲眼核对：
@@ -28,8 +28,8 @@
 
 ---
 
-## 三、脚本与规则修改门禁
+## 3. 脚本与规则修改门禁
 
 1. **UTF-8 BOM 守护**：修改 `typeset/patch_text.jsx`、`typeset/jsx/**/*.jsx`、`typeset/scripts/**/*.jsx` 或 `typeset/plans/**/*.jsx` 后，必须执行 `python typeset/scripts/workflow.py build`，确认全部 `.jsx` 保留 UTF-8 BOM。
 2. **规则单一来源**：修改 `typeset/data/rules_config.json` 后必须运行 `python typeset/scripts/workflow.py build` 重新编译 `typeset/jsx/rules_config.jsx`。
-3. **回流入库门禁**：通过 `typeset/scripts/deploy.py` 更新 `EPUB/` 图片与 `docs/illustration-text-mapping.md` 前须先跑 Dry-Run 预览；`--apply --no-gate` 落盘后运行 `python typeset/scripts/workflow.py gate --diff HEAD`（单次通过主库 `publish_preflight.py` 完成插图映射、`--diff` 与 EPUB 预检），且绝不自动执行 `git push`。
+3. **回流入库门禁**：通过 `typeset/scripts/deploy.py` 更新 `EPUB/` 图片与 `docs/illustration-text-mapping.tsv`／`.md` 前须先跑 Dry-Run 预览；`--apply --no-gate` 落盘后运行 `python typeset/scripts/workflow.py gate --diff HEAD`（单次通过主库 `publish_preflight.py` 完成插图映射、`--diff` 与 EPUB 预检），且绝不自动执行 `git push`。
