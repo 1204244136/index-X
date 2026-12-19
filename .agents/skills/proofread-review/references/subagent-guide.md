@@ -2,11 +2,11 @@
 
 文档职责与入口见 [文档索引](../../../../docs/README.md)。本文件是切片子智能体的独立执行速查卡；完整流程与主报告契约见 [SKILL.md](../SKILL.md) 与 [复核契约](review-contract.md)。
 
-## 一、核心判据（只回原文）
+## 1. 核心判据（只回原文）
 
 - **判定依据唯一**：判定唯一依据是冻结取证包中的**日文原文**，不是中文顺畅度、习惯搭配或主观好恶。
 - **整句必审，严禁只盯局部差异**：即使是 `local`、`tiny` 级别的小改动，也必须拿**整行新译对照整行日文**核验（反隧道三查），不得只盯局部最小差异就放行——
-  1. 核查同句未动部分是否保留了说话人或指代对象的**专属称谓／自称／口癖**（对照 `character-speech-habits.csv`）；
+  1. 核查同句未动部分是否保留了说话人或指代对象的**专属称谓／自称／口癖**（对照 `.cache/character-speech-habits.csv` 或 `docs/translation-name-rulings.md` §6）；
   2. 核查是否残留**高风险日文直搬词或非机检裁定词**（如单人指代或自称直搬「恶党」）；
   3. 核查整句是否存在**漏译、施受错配、无引号旁白视角越界或语序倒置破坏原文节奏**。
   若局部改动本身无误，但同句未动部分存在上述客观硬伤，须判 `确认误改`、在 `reason` 开头标 `【底稿遗留】` 并给出整句最小修正；同句未动部分忠实无错、仅属文风偏好的则一律不动（禁止借机泛化重译）。
@@ -21,11 +21,11 @@
 - **原文刻意留白与悬念**：
   - 作者刻意省略的行为主体或宾语严禁擅自补全，保持留白。
 - **术语与专名规范核验**：
-  - 查验 [译名裁定总表](../../../../docs/translation-name-rulings.md)、[译名选取规范](../../../../docs/translation-name-selection-spec.md)（§一 已定名单、§四 防日语中转直译）、[翻译规范](../../../../docs/translation-spec.md)（五.14 口癖避险边界：仅同卷出现带口癖角色且无法快速分辨说话人时避险）与 [角色说话习惯表](../../../../docs/character-speech-habits.csv)（核对角色固定自称、口癖与编号起句，避免擅加多余前缀或丢失口癖）。
+  - 查验 [译名裁定总表](../../../../docs/translation-name-rulings.md)（§6 为角色说话习惯唯一事实源；本地 7 列视图 `.cache/character-speech-habits.csv`）、[译名选取规范](../../../../docs/translation-name-selection-spec.md)（§1 已定名单、§4 防日语中转直译）、[翻译规范](../../../../docs/translation-spec.md)（5.14 口癖避险边界：仅同卷出现带口癖角色且无法快速分辨说话人时避险）。
 
-## 二、标准三步执行流（严禁手写脚本或盲搜）
+## 2. 标准三步执行流（严禁手写脚本或盲搜）
 
-### 1. 分页读取取证包
+### 2.1 分页读取取证包
 内置 UTF-8 输出、自动折叠无注音重复行并展示 `local/tiny` 最小差异：
 
 ```powershell
@@ -36,7 +36,7 @@ python tools/proofread_session.py read --report-root <report-root> --slice <slic
 - **严禁**手写 `python -c` 裸调 `print`（在 Windows PowerShell 下易触发 GBK 乱码）或盲猜 `EPUB/` 目录结构。
 - 如 `N±1` 窗口不足以判断，记录具体 `item_id` 与所需行号范围交还 Lead 用 `context` 补包，不得自行通读整章。
 
-### 2. 填写逐条决策草稿（支持紧凑 TSV 或预生成 JSON 骨架）
+### 2.2 填写逐条决策草稿（支持紧凑 TSV 或预生成 JSON 骨架）
 - **方式 A（推荐，最省 Token）**：直接用 `write_file` 写 `<report-root>/slices/decisions/<slice-id>.a<attempt>.tsv`（Tab 分隔，不写多余 JSON 括号与重复键名）：
 
   ```tsv
@@ -54,14 +54,14 @@ python tools/proofread_session.py read --report-root <report-root> --slice <slic
 
   在生成的 `<report-root>/slices/decisions/<slice-id>.a<attempt>.json` 中填入每条的 `decision / reason / proposed_cn / original_fix`。
 
-### 3. 装配与独立校验
+### 2.3 装配与独立校验
 
 ```powershell
 python tools/proofread_session.py assemble --report-root <report-root> --slice <slice-id> --decisions <草稿路径.tsv或.json> --attempt <1|2> --apply
 python tools/proofread_session.py validate --report-root <report-root> --result <report-root>/slices/<slice-id>.a<attempt>.json --json
 ```
 
-## 三、字段与校验硬规则（一次通过不返工）
+## 3. 字段与校验硬规则（一次通过不返工）
 
 - **`decision` 仅限四值**：`保留新译`、`确认误改`、`待人工`、`未覆盖`，四者互斥且穷尽。
 - **`reason` 严禁通用套话**：

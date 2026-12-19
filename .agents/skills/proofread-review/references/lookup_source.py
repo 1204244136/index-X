@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """校对复核的原文查证工具（skill 附带，复核时反复使用；不是针对某次任务的一次性脚本）。
 
-配套 `.agents/skills/proofread-review/SKILL.md` §六。解决复核时三个易错点：
+配套 `.agents/skills/proofread-review/SKILL.md` §6。解决复核时三个易错点：
 中日目录结构不同、文件内不逐行对齐（要按关键字检索）、`xhtml_text.text_of` 不剥 `<rt>`
 （带注音的词会被拆成「魔術 まじゆつ」而检索不到）。
 

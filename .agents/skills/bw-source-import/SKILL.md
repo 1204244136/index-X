@@ -14,7 +14,7 @@ description: index-X 日文 BW 源导入工作流（BookWalker 分页源 → 日
 
 原文查询或缺源请求先按 [资料访问与受阻说明](../../../docs/agents/reference-access.md) 确定取证范围。仅为只读查询生成必要工作源时，在显式暂存目录完成下述预处理、合并与验证后直接作为只读参考，不执行第 4 步正式入库；单页原文可直接取证，无需为此重建整卷。正式日文源导入仍执行完整流程。
 
-## 一、先确认三件事（不确认不动手）
+## 1. 先确认三件事（不确认不动手）
 
 | 要确认的 | 为什么 | 找谁确认 |
 | --- | --- | --- |
@@ -24,7 +24,7 @@ description: index-X 日文 BW 源导入工作流（BookWalker 分页源 → 日
 
 逐页映射落在 `bw_page_header_overrides.json`（或 `--header-map` 指定的显式文件）：正整数为内容序、`null` 为包装页；**缺页、额外页或非法序号都会阻断**，映射必须覆盖实际分页。
 
-## 二、四步流程
+## 2. 四步流程
 
 | 步骤 | 入口 | 写什么 | 失败怎么办 |
 | --- | --- | --- | --- |
@@ -33,7 +33,7 @@ description: index-X 日文 BW 源导入工作流（BookWalker 分页源 → 日
 | 3 分页合并 | `merge_bw_pages.py` | 显式章节输出 | 表头／序号冲突或边界疑点 → 人工确认后再合并 |
 | 4 入库与交接 | `pull.ps1` ＋ `check_alignment.py` | 日文侧缓存、单侧检查 | 缓存里没有该作品 → 先确认源已进 OneDrive 日文目录 |
 
-### 1. 拆分合订卷（仅 S5）
+### 2.1 拆分合订卷（仅 S5）
 
 ```powershell
 python tools/split_s5_epubs.py 显式源目录 --packed-out 显式打包暂存 --unpacked-out 显式解包暂存
@@ -44,7 +44,7 @@ python tools/split_s5_epubs.py 显式源目录 --packed-out 显式打包暂存 -
 
 拆分产物已完成预处理与章节合并，按 `--merged --check` 与 `check_alignment.py --strict --require-jp` 核验；外典后记来源与边界见[拆分合同](../../../tools/README.md#s5-合订卷拆分)。
 
-### 2. 分页预处理
+### 2.2 分页预处理
 
 ```powershell
 python tools/bw_preprocess.py 原始.epub --book-id S4_05 --check
@@ -58,7 +58,7 @@ python tools/bw_preprocess.py 显式分页目录 --dry-run
 
 `S1_25` 依原版目录和逐页映射生成四篇正文与后记，以与中文相同的稳定篇名配对。若五个锚点、页型、上条篇断段或后记边界不符，回查原始分页，不得退回单一合卷或人工豁免。导入前后均须确认 `check_alignment.py --book S1_25 --strict --require-jp` 覆盖五篇，暂存核验时显式指定 `--jp-root`。
 
-### 3. 分页合并
+### 2.3 分页合并
 
 ```powershell
 python tools/merge_bw_pages.py 分页目录 --book S4_05 --dry-run
@@ -69,7 +69,7 @@ python tools/merge_bw_pages.py 分页目录 --book S4_05 --out 显式章节输�
 
 合并后的目录若还要再校验，必须换契约：`python tools/bw_preprocess.py 显式章节目录 --merged --check`——**不能用分页契约检查已合并章节**。
 
-### 4. 入库与交接
+### 2.4 入库与交接
 
 产物先留在显式暂存目录，验证通过后进 OneDrive 日文源，再由拉取同步器进缓存：
 
@@ -80,7 +80,7 @@ python tools/merge_bw_pages.py 分页目录 --book S4_05 --out 显式章节输�
 
 缓存是同步器的作用域，本流程**不直接写** `.cache/`。
 
-## 三、交接检查（交给 volume-import 之前逐条确认）
+## 3. 交接检查（交给 volume-import 之前逐条确认）
 
 - [ ] `.cache/epub-work/japanese-text/` 下存在该作品号的日文书目录，且里面有分页合并后的 XHTML。
 - [ ] 逐页映射已落盘（`bw_page_header_overrides.json` 或显式 `--header-map`），并与实际分页逐页一致。
@@ -88,14 +88,14 @@ python tools/merge_bw_pages.py 分页目录 --book S4_05 --out 显式章节输�
 - [ ] 作品号、图片前缀与容器引用一致（图片名带完整作品号前缀，XHTML/OPF/NCX/nav/CSS/SVG 引用同步更新）。
 - [ ] 没有把纯图册源当文本源处理；`S6_24.12.10` 画集本身不归档，其中 SS 的独立转录 EPUB 按常规配对，不套画集例外。
 
-## 四、不许做的事
+## 4. 不许做的事
 
 - **不写 `.cache/`**：日文侧缓存只由 `pull.ps1`／发布同步器更新。暂存目录必须在归档、仓库缓存与 OneDrive 之外。
 - **不猜表头与内容序**：不得只按 `h1`、页码或文件名模式推导；无标题尾声／附录边界必须人工确认后写进映射。
 - **不猜中日配对**：源缺失就报缺失，不用相同日期或相似文件名凑对。
 - **不放宽门禁**：预处理与合并的契约检查失败时改输入或映射，不改判定条件。
 
-## 五、坑清单（都踩过）
+## 5. 坑清单（都踩过）
 
 | 坑 | 表现 | 处置 |
 | --- | --- | --- |

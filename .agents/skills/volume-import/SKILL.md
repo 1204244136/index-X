@@ -14,7 +14,7 @@ description: index-X 新书成品生成工作流（交稿 docx＋图片素材＋
 
 材料或工具受阻时，先按 [资料访问与受阻说明](../../../docs/agents/reference-access.md) 定位现有来源、恢复可生成输入，再由智能体解释仍需补充的最小材料。
 
-## 一、材料核对（不齐不动手）
+## 1. 材料核对（不齐不动手）
 
 成品需要**七项材料**。先定位并恢复可生成的输入；用户独有材料确缺时再集中索取，全部齐备前不生成成品，不编造材料：
 
@@ -43,7 +43,7 @@ python tools/import_materials.py --docx 交稿.docx --images 图片素材目录 
 
 另需人工确认（工具不代查）：`python tools/publish_auto.py --only-books "<本次导入的 side/书目录,...>" --dry-run` 显示本次范围的三副本无待发布改动；同书交接按 `AGENTS.md`「共享工作区协调」执行，范围外任务不作为本次输入。
 
-## 二、六步流程（每步一个原子入口）
+## 2. 六步流程（每步一个原子入口）
 
 | 步骤 | 入口 | 写什么 | 失败怎么办 |
 | --- | --- | --- | --- |
@@ -54,7 +54,7 @@ python tools/import_materials.py --docx 交稿.docx --images 图片素材目录 
 | 5 包装页与容器 | `import_build_wrappers.py` | 包装页 ＋ nav/ncx/opf/mimetype/container/style.css | 缺正文或缺图 → 先补前两步 |
 | 6 规范化与门禁 | `text_norm.py` 等既有门禁 | 字符级规范化 | 门禁非零 → 按报告修，不许放宽门禁 |
 
-### 1. 交稿规范化与清单
+### 2.1 交稿规范化与清单
 
 保留收到的原件。以下命令中的 `交稿.docx` 均指工作副本，TXT 转成的交稿也按同一流程处理。
 先用 `--check` 查看段号和疑点，对照原文、上下文与现行规范逐项判断，再用修正后的工作副本生成清单和对齐计划。
@@ -64,8 +64,8 @@ python tools/import_materials.py --docx 交稿.docx --images 图片素材目录 
 
 常见处理示例如下。
 
-- **重量单位**（[翻译规范 一.6](../../../docs/translation-spec.md#一标点与字形)）：重量用「千克」，不用「公斤」。对照日文核实数量及约数，先区分 `キロ` 表示重量还是距离。
-- **译注中的出处推测**（[翻译规范 三.2](../../../docs/translation-spec.md#三注音译注与换页成品表现)）：检查行内和独占成段的译注。将 `neta` 按所指写成「名称可能取自……」「原型可能是……」等书面表达，保留推测语气。被注词与正文用字要一致。注内另有全角圆括号时，外层用 `【*译注：…】`，避免注释在内层右括号处被截断。
+- **重量单位**（[翻译规范 1.6](../../../docs/translation-spec.md#1-标点与字形)）：重量用「千克」，不用「公斤」。对照日文核实数量及约数，先区分 `キロ` 表示重量还是距离。
+- **译注中的出处推测**（[翻译规范 3.2](../../../docs/translation-spec.md#3-注音译注与换页成品表现)）：检查行内和独占成段的译注。将 `neta` 按所指写成「名称可能取自……」「原型可能是……」等书面表达，保留推测语气。被注词与正文用字要一致。注内另有全角圆括号时，外层用 `【*译注：…】`，避免注释在内层右括号处被截断。
 
 ```powershell
 python tools/import_docx_outline.py 交稿.docx --check
@@ -78,7 +78,7 @@ python tools/import_docx_outline.py 交稿.docx --out .cache/epub-work/import/ou
 
 第 1、2 步的全部输出参数先按 [工具合同 C2](../../../tools/README.md#c2-导入与交稿往返) 核对路径；目标冲突时调整报告位置后重跑，保全输入材料。
 
-### 2. 结构比对与计划
+### 2.2 结构比对与计划
 
 ```powershell
 python tools/import_align_plan.py 交稿.docx --work S4_04 --book-dir "【S4_04】某暗部的少女共栖 4" `
@@ -95,7 +95,7 @@ python tools/import_align_plan.py 交稿.docx --work S4_04 --book-dir "【S4_04�
 | `1:0`（日文是 `<br/>`） | 日文有场景分隔行、中文没有 | `insert_br_after` | 补在该行之前的正文段之后 |
 | `1:0`（日文是 `<p>`） | 日文这段被并进了相邻中文段 | `split` | 按语义边界拆回两段，`into` 必须来自译文本身 |
 | `0:1`（中文是空段） | 中文多出排版空段 | `drop` | 插图前后、章末的多余空段 |
-| `0:1`（中文是独占译注） | 独占成段的译注 | `note_to_prev` | 挂回上一段后须再核对注标位置（见四.1）；若确认是制作指示则改 `drop` |
+| `0:1`（中文是独占译注） | 独占成段的译注 | `note_to_prev` | 挂回上一段后须再核对注标位置（见4.1）；若确认是制作指示则改 `drop` |
 | `1:2`／`2:2` | 中文侧多出一行 | `merge_prev`／`split` | 中文多拆的并回上一段；日文两段被并成一段的拆开 |
 
 **纪律**：
@@ -107,7 +107,7 @@ python tools/import_align_plan.py 交稿.docx --work S4_04 --book-dir "【S4_04�
 4. 拿不准的（换序、疑似漏译、制作指示）先问用户或留待后续校对，不要在计划里蒙一条。
 5. 计划文件是任务工作产物，放 `.cache/epub-work/import/`，**不提交**；结论由成品与提交承载。
 
-### 3. 正文
+### 2.3 正文
 
 ```powershell
 python tools/import_build_text.py .cache/epub-work/import/plan.json `
@@ -119,7 +119,7 @@ python tools/import_build_text.py .cache/epub-work/import/plan.json `
 
 计划章节 `fname` 填单个 `.xhtml` 文件名，大小写变体也须唯一。正文与显式报告先核对全部目标，报告避开输入材料及书籍目录；路径冲突时修正计划或报告位置后重跑，保留原材料。
 
-### 4. 图片
+### 2.4 图片
 
 ```powershell
 python tools/import_images.py suggest --src 图片素材目录 --jp-dir .cache/epub-work/japanese-text/【S4_04】…/item/image --work S4_04
@@ -130,7 +130,7 @@ python tools/import_images.py apply .cache/epub-work/import/plan.json --out "EPU
 `role` 分别标成 `cover`／`illustration`／`body`，正文插图按出现顺序落行。指纹距离大的建议
 必须打开图看过后再落位。
 
-### 5. 包装页与容器
+### 2.5 包装页与容器
 
 ```powershell
 python tools/import_build_wrappers.py .cache/epub-work/import/plan.json `
@@ -146,7 +146,7 @@ python tools/import_build_wrappers.py .cache/epub-work/import/plan.json `
 **由智能体生成成品时默认不写这一行**（不传 `--calibre-id`，不照抄模板书的号，也不自行编造或索取），
 仅在用户明确指定写入某个 calibre 库号时才传入。
 
-### 6. 规范化与门禁（`G3` 重改动）
+### 2.6 规范化与门禁（`G3` 重改动）
 
 ```powershell
 python tools/text_norm.py --root "EPUB/【S4_04】某暗部的少女共栖 4" --apply   # 或 --staging 处理暂存
@@ -155,11 +155,11 @@ python tools/check_epub_validity.py "EPUB/【S4_04】某暗部的少女共栖 4"
 python tools/check_translation_spec.py --root EPUB --pattern "*S4_04*"    # 审阅本卷完整报告
 ```
 
-- `publish_preflight.py`（带 `--jp-root`）已一次涵盖字符规范化 0 命中、中日行模板与对齐、健康检查、译注顺序与结构、翻译规范 error 级、术语锚点、整句截断与插图映射核对；若新卷彩图含对白／引文，须同步补入 `docs/illustration-text-mapping.md` 正文行位／原句，并再跑一次预检确认 0 问题。
+- `publish_preflight.py`（带 `--jp-root`）已一次涵盖字符规范化 0 命中、中日行模板与对齐、健康检查、译注顺序与结构、翻译规范 error 级、术语锚点、整句截断与插图映射核对；若新卷彩图含对白／引文，须同步补入 `docs/illustration-text-mapping.tsv` 正文行位／原句（涉及待重嵌状态或清单时同步 `.md`），并再跑一次预检确认 0 问题。
 - **回查第 1 步**：即使预检通过，也要审阅本卷完整的翻译规范报告，含 warning 和 info。检查级别决定工具是否阻断，录入时仍须修正核实的规范问题，不能仅因提示不阻断就留待通校。合法例外按语境保留，无须为清零而改写。
 - 交稿有遗漏时回到工作副本修正，更新清单与计划，复核受影响的段号及 `split` 内容，重新生成相应文件并复检。包装页问题回查对应输入。门禁非零时查明原因并重跑，不得放宽门禁。
 
-## 三、发布与提交
+## 3. 发布与提交
 
 ```powershell
 python tools/publish_auto.py --only-books "chinese-text/【S4_04】某暗部的少女共栖 4"  # 仅发布本次导入书
@@ -170,9 +170,9 @@ python tools/publish_auto.py --only-books "chinese-text/【S4_04】某暗部的�
 * 预发布制作、独立 worktree 同步与转正按[预发布维护](../../../docs/agents/prerelease.md)执行；正式入库后，同步更新 [全系列作品对应与收录进度表](../../../docs/work-correspondence.md) 与 [`site/catalog-data.js`](../../../site/catalog-data.js)。
 * 图片素材、交稿、计划文件等外部输入不进仓库。
 
-## 四、实测坑位（都踩过）
+## 4. 实测坑位（都踩过）
 
-1. **独占成段的译注与段尾注标位置**：整段只有 `【*译注：…】` 或 `（*译注：…）` 时，直接渲染会多出一行；必须 `note_to_prev`。因 `note_to_prev` 默认只追加到上一段末尾，且部分交稿也会把行内译注统一放在句尾或外层引号之外，渲染出成品后务必回查段尾注标（对照 [翻译规范 三.2](../../../docs/translation-spec.md#三注音译注与换页成品表现)）：凡解释具体词句的 `<sup>㊟</sup>`，须移回紧跟被注词句之后（整句或整段背景注释除外），避免整批注标停留在 `</p>` 前。
+1. **独占成段的译注与段尾注标位置**：整段只有 `【*译注：…】` 或 `（*译注：…）` 时，直接渲染会多出一行；必须 `note_to_prev`。因 `note_to_prev` 默认只追加到上一段末尾，且部分交稿也会把行内译注统一放在句尾或外层引号之外，渲染出成品后务必回查段尾注标（对照 [翻译规范 3.2](../../../docs/translation-spec.md#3-注音译注与换页成品表现)）：凡解释具体词句的 `<sup>㊟</sup>`，须移回紧跟被注词句之后（整句或整段背景注释除外），避免整批注标停留在 `</p>` 前。
    其中「居中。上下各空三行。」这类是**制作指示**，确认后 `drop`。
 2. **插图前后的空段**：交稿常在 `【*插图】` 前后留空段，日文没有对应行 → `drop`。
 3. **章末空段**：下一章标题之前的尾随空段 → `drop`。
