@@ -231,6 +231,86 @@ class TypesetCoreTests(unittest.TestCase):
             self.assertEqual(target_psd.read_bytes(), b"NEW_PSD")
             self.assertEqual(list(psd_dir.glob("*.bak.psd")), [])
 
+    def test_update_mapping_doc_with_tsv_companion(self) -> None:
+        import deploy
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            doc = root / "illustration-text-mapping.md"
+            tsv = root / "illustration-text-mapping.tsv"
+            doc.write_text(
+                "\n".join([
+                    "# 映射",
+                    "",
+                    "经核查后**需要重新嵌字的图片清单**（共 **2 张**）。",
+                    "",
+                    "## 4. 映射表",
+                    "",
+                    "数据见 TSV。",
+                    "",
+                    "## 5. 需要重新嵌字的图片清单",
+                    "",
+                    "现行中文彩图有 **2 张**待重新嵌字（**高 1 张**、**中 1 张**）。",
+                    "",
+                    "| 卷号 | 中文图片 | 优先级 | 类别 | 当前图上问题 | 建议修改／参考文本 | 映射表行位 |",
+                    "| --- | --- | --- | --- | --- | --- | --- |",
+                    "| S4_06 | S4_06-Illustrations1.jpg | 中 | 对话气泡 | 旧 | 新 | S4_06-03.xhtml:1 |",
+                    "| S5_01_03 | S5_01_03-Contents.jpg | 高 | 图文说明 | 旧 | 新 | S5_01_03-04.xhtml:1 |",
+                    "",
+                    "## 6. 覆盖统计",
+                    "",
+                    "- 嵌字状态分布：`无需重嵌` 0 条、`待重新嵌字` 2 条、`同图它处待重嵌` 0 条、`已无中文图` 0 条、`无中文对照` 0 条。",
+                    "- 中文全库（含预发布卷）共 **303 张**彩插：已纳入 2 张；第五节列出待重新嵌字图片 **2 张**。",
+                    "",
+                    "| 卷号 | 映射记录 | 中文彩图总数 | 已入映射中文图 | 待重嵌图片数 |",
+                    "| --- | --- | --- | --- | --- |",
+                    "| S4_06 | 1 | 3 | 1 | 1 |",
+                    "| S5_01_03 | 1 | 2 | 1 | 1 |",
+                    "",
+                    "## 7. 维护与门禁",
+                ]) + "\n",
+                encoding="utf-8",
+            )
+            deploy.cim.write_tsv_rows(tsv, [
+                {
+                    "卷号": "S4_06", "日文图片": "—", "日文图片文字": "—", "日文正文文件": "—", "日文行号": "—",
+                    "日文正文原句": "—", "中文图片": "S4_06-Illustrations1.jpg", "中文图片文字": "旧",
+                    "中文正文文件": "S4_06-03.xhtml", "中文行号": "1", "中文正文原句": "新", "嵌字状态": "待重新嵌字", "备注": "",
+                },
+                {
+                    "卷号": "S5_01_03", "日文图片": "—", "日文图片文字": "—", "日文正文文件": "—", "日文行号": "—",
+                    "日文正文原句": "—", "中文图片": "S5_01_03-Contents.jpg", "中文图片文字": "旧",
+                    "中文正文文件": "S5_01_03-04.xhtml", "中文行号": "1", "中文正文原句": "新", "嵌字状态": "待重新嵌字", "备注": "",
+                },
+            ])
+
+            orig_md = doc.read_text(encoding="utf-8")
+            orig_tsv = tsv.read_text(encoding="utf-8")
+            ok_dry, notes_dry = deploy._update_mapping_doc(
+                [("S4_06", "S4_06-Illustrations1.jpg")], False, mapping_doc=doc, mapping_tsv=tsv
+            )
+            self.assertTrue(ok_dry)
+            self.assertTrue(any("S4_06-Illustrations1.jpg" in n for n in notes_dry))
+            self.assertEqual(doc.read_text(encoding="utf-8"), orig_md)
+            self.assertEqual(tsv.read_text(encoding="utf-8"), orig_tsv)
+
+            ok_apply, _notes = deploy._update_mapping_doc(
+                [("S4_06", "S4_06-Illustrations1.jpg")], True, mapping_doc=doc, mapping_tsv=tsv
+            )
+            self.assertTrue(ok_apply)
+            updated_rows, errs = deploy.cim.read_tsv_rows(tsv)
+            self.assertEqual(errs, [])
+            by_img = {r["中文图片"]: r["嵌字状态"] for r in updated_rows}
+            self.assertEqual(by_img["S4_06-Illustrations1.jpg"], "无需重嵌")
+            self.assertEqual(by_img["S5_01_03-Contents.jpg"], "待重新嵌字")
+            updated_md = doc.read_text(encoding="utf-8")
+            self.assertIn("**需要重新嵌字的图片清单**（共 **1 张**）", updated_md)
+            self.assertIn("现行中文彩图有 **1 张**待重新嵌字（**高 1 张**）。", updated_md)
+            self.assertIn("`无需重嵌` 1 条、`待重新嵌字` 1 条", updated_md)
+            self.assertIn("第五节列出待重新嵌字图片 **1 张**", updated_md)
+            self.assertIn("| S4_06 | 1 | 3 | 1 | 0 |", updated_md)
+            self.assertIn("| S5_01_03 | 1 | 2 | 1 | 1 |", updated_md)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -81,10 +81,31 @@ _ILLU_COLUMNS = (
 
 
 def _load_illustration_anchors(doc_path: Path) -> dict[tuple[str, str, int], list[tuple[str, str, str]]]:
-    """独立解析映射表，避免复制到临时目录运行时依赖仓库模块路径。"""
+    """独立解析映射表（优先配套 .tsv，兼容单文件 .md），避免复制到临时目录运行时依赖仓库模块路径。"""
+    anchors: dict[tuple[str, str, int], list[tuple[str, str, str]]] = {}
+    tsv_path = doc_path if doc_path.suffix.lower() == ".tsv" else doc_path.with_suffix(".tsv")
+    if tsv_path.is_file():
+        lines = tsv_path.read_text(encoding="utf-8-sig").splitlines()
+        if not lines or tuple(lines[0].split("\t")) != _ILLU_COLUMNS:
+            return {}
+        for raw in lines[1:]:
+            if not raw.strip():
+                continue
+            cells = raw.split("\t")
+            if len(cells) != len(_ILLU_COLUMNS):
+                continue
+            vol, _ji, _jt, _jf, _jl, _js, cn_img, cn_txt, cn_file, cn_line, _cs, state, _note = cells
+            if cn_file in {"", "—", "-"} or cn_line in {"", "—", "-"}:
+                continue
+            parts = cn_line.replace("–", "-").split("-")
+            if len(parts) > 2 or not all(p.isdigit() for p in parts):
+                continue
+            a, b = int(parts[0]), int(parts[-1])
+            for ln in range(a, b + 1):
+                anchors.setdefault((vol, Path(cn_file).name, ln), []).append((cn_img, cn_txt, state))
+        return anchors
     if not doc_path.is_file():
         return {}
-    anchors: dict[tuple[str, str, int], list[tuple[str, str, str]]] = {}
     in_table = False
     for raw in doc_path.read_text(encoding="utf-8-sig").splitlines():
         s = raw.strip()
@@ -127,7 +148,7 @@ def _print_illustration_alerts(
     print(f"\n【插图文本联动提醒】本次替换命中 {len(hits)} 条插图对应正文行：")
     for book, name, line_no, cn_img, cn_txt, state, old, new in hits:
         print(f"  - {book} {cn_img} ({Path(name).name}:{line_no})｜状态={state}｜图上「{cn_txt}」｜{old} -> {new}")
-    print("  [重要] 若执行 --apply，请同步更新 docs/illustration-text-mapping.md 对应正文行号／原句，并在最终回复末尾额外提醒用户受影响的中文插图！")
+    print("  [重要] 若执行 --apply，请同步更新 docs/illustration-text-mapping.tsv 对应正文行号／原句（如涉及待重嵌状态或清单，同步 .md），并在最终回复末尾额外提醒用户受影响的中文插图！")
 
 
 def main() -> int:

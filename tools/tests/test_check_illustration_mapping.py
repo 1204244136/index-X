@@ -420,6 +420,70 @@ class IllustrationMappingTests(unittest.TestCase):
         touched, _hd, _ast = cim._parse_git_diff_changes(diff, "EPUB")
         self.assertEqual(touched[("S1_01", "S1_01-01.xhtml")], {12})
 
+    def test_tsv_companion_mode_and_retypeset_cross_check(self):
+        md = self.root / "split.md"
+        tsv = self.root / "split.tsv"
+        md.write_text(
+            "\n".join([
+                "# Test",
+                "",
+                "## 5. 需要重新嵌字的图片清单",
+                "",
+                RETYPESET_HEADER,
+                RETYPESET_SEP,
+                "| S1_01 | S1_01-Illustrations1.jpg | 高 | 对话气泡 | 旧句 | 新句 | S1_01-02_Chapter1.xhtml:3 |",
+            ]),
+            encoding="utf-8",
+        )
+        cim.write_tsv_rows(tsv, [{
+            "卷号": "S1_01",
+            "日文图片": "S1_01-kuchie-002.jpg",
+            "日文图片文字": "「台词」",
+            "日文正文文件": "S1_01-02.xhtml",
+            "日文行号": "3",
+            "日文正文原句": "「正文原句」",
+            "中文图片": "S1_01-Illustrations1.jpg",
+            "中文图片文字": "「中文图上」",
+            "中文正文文件": "S1_01-02_Chapter1.xhtml",
+            "中文行号": "3",
+            "中文正文原句": "「中文原句」",
+            "嵌字状态": "待重新嵌字",
+            "备注": "含\"引号\"原样保留",
+        }])
+        checked, probs, errs = cim.check(md, self.jp_root, cn_root=self.cn_root, check_jp=True, check_cn=True)
+        self.assertEqual(errs, [])
+        self.assertEqual(probs, [])
+        self.assertEqual(checked, 2)
+        parsed_rows, _rt, parsed_errs = cim.read_doc(md)
+        self.assertEqual(parsed_errs, [])
+        self.assertEqual(parsed_rows[0]["备注"], '含"引号"原样保留')
+
+    def test_tsv_and_md_duplicate_table_and_missing_tsv_rejected(self):
+        md = self.root / "dup.md"
+        tsv = self.root / "dup.tsv"
+        md.write_text("\n".join([MAP_HEADER, MAP_SEP, make_row(jp_line="3", cn_line="3")]), encoding="utf-8")
+        cim.write_tsv_rows(tsv, [])
+        _rows, _rt, errs = cim.read_doc(md)
+        self.assertTrue(any("双写" in e for e in errs))
+
+        empty_md = self.root / "missing_tsv.md"
+        empty_md.write_text("# 仅说明，无表格且缺配套 tsv\n", encoding="utf-8")
+        _rows2, _rt2, errs2 = cim.read_doc(empty_md)
+        self.assertTrue(any("missing_tsv.tsv" in e for e in errs2))
+
+    def test_write_tsv_rows_rejects_control_chars(self):
+        tsv = self.root / "bad.tsv"
+        with self.assertRaises(ValueError):
+            cim.write_tsv_rows(tsv, [{"卷号": "S1_01", "备注": "a\tb"}])
+        with self.assertRaises(ValueError):
+            cim.write_tsv_rows(tsv, [{"卷号": "S1_01", "备注": "a\nb"}])
+
+    def test_repo_default_mapping_tsv_parses_cleanly(self):
+        rows, rt_rows, errs = cim.read_doc(cim.DEFAULT_DOC)
+        self.assertEqual(errs, [])
+        self.assertEqual(len(rows), 576)
+        self.assertGreaterEqual(len(rt_rows), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

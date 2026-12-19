@@ -112,7 +112,7 @@ jobs:
             echo "tool_tests=false" >> "$GITHUB_OUTPUT"
           fi
 
-          if printf '%s\n' "$CHANGED" | grep -qE '^(EPUB/|tools/|docs/illustration-text-mapping\.md$|docs/translation-name-rulings\.md$|\.github/workflows/)'; then
+          if printf '%s\n' "$CHANGED" | grep -qE '^(EPUB/|tools/|docs/illustration-text-mapping\.(?:md|tsv)$|docs/translation-name-rulings\.md$|\.github/workflows/)'; then
             echo "health=true" >> "$GITHUB_OUTPUT"
           else
             echo "health=false" >> "$GITHUB_OUTPUT"

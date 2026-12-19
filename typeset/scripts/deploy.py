@@ -24,6 +24,7 @@ from config import (  # noqa: E402
     INDEX_X_TOOLS,
     JP_CACHE_DIR,
     MAPPING_DOC,
+    MAPPING_TSV,
     OUT_ROOT,
     PSD_ROOT,
 )
@@ -404,78 +405,99 @@ def cmd_context(args: argparse.Namespace) -> int:
     return 0
 
 
-def _update_mapping_doc(deployed_items: list[tuple[str, str]], apply_write: bool) -> tuple[bool, list[str]]:
-    """Update Section 4/5/6 in index-X docs/illustration-text-mapping.md cleanly for deployed images."""
-    lines = MAPPING_DOC.read_text("utf-8-sig").splitlines()
+def _update_mapping_doc(
+    deployed_items: list[tuple[str, str]],
+    apply_write: bool,
+    *,
+    mapping_doc: Path | None = None,
+    mapping_tsv: Path | None = None,
+) -> tuple[bool, list[str]]:
+    """Update mapping status (TSV or legacy single-MD) and Section 5/6 counts cleanly for deployed images."""
+    doc_path = mapping_doc or MAPPING_DOC
+    tsv_path = mapping_tsv if mapping_tsv is not None else cim.resolve_tsv_path(doc_path)
+    use_tsv = tsv_path is not None and tsv_path.is_file()
+
+    lines = doc_path.read_text("utf-8-sig").splitlines()
     target_keys = {(vol, img) for vol, img in deployed_items}
     changed_notes: list[str] = []
 
+    tsv_rows: list[dict[str, str]] = []
+    s4_rows_data: list[list[str]] = []
+    if use_tsv:
+        tsv_rows, tsv_errs = cim.read_tsv_rows(tsv_path)
+        if tsv_errs:
+            return False, tsv_errs
+        for row in tsv_rows:
+            vol, cn_img, state = row["卷号"], row["中文图片"], row["嵌字状态"]
+            if (vol, cn_img) in target_keys and state in ("待重新嵌字", "同图它处待重嵌"):
+                changed_notes.append(f"TSV {vol}/{cn_img}: {state} -> 无需重嵌")
+                row["嵌字状态"] = "无需重嵌"
+            s4_rows_data.append([row[col] for col in cim.COLUMNS])
+
     section = None
     out_lines: list[str] = []
-    # Pass 1: update S4 status & drop S5 rows, while collecting post-update stats
-    s4_rows_data: list[list[str]] = []
-    s5_remaining: list[tuple[str, str]] = []
+    s5_remaining: list[tuple[str, str, str]] = []
 
-    for idx, line in enumerate(lines):
-        if line.startswith("## 四、"):
+    for line in lines:
+        if line.startswith(("## 4.", "## 四、")):
             section = 4
             out_lines.append(line)
             continue
-        if line.startswith("## 五、"):
+        if line.startswith(("## 5.", "## 五、")):
             section = 5
             out_lines.append(line)
             continue
-        if line.startswith("## 六、"):
+        if line.startswith(("## 6.", "## 六、")):
             section = 6
             out_lines.append(line)
             continue
-        if line.startswith("## 七、"):
+        if line.startswith(("## 7.", "## 七、")):
             section = 7
             out_lines.append(line)
             continue
 
-        if section == 4 and line.startswith("|") and not line.startswith("| 卷号") and not line.startswith("| ---"):
+        if not use_tsv and section == 4 and line.startswith("|") and not line.startswith("| 卷号") and not line.startswith("| ---"):
             cells = cim._split_md_row(line)
             if len(cells) == len(cim.COLUMNS):
                 vol, cn_img, state = cells[0], cells[6], cells[11]
                 if (vol, cn_img) in target_keys and state in ("待重新嵌字", "同图它处待重嵌"):
                     parts = line.split("|")
-                    # parts indices correspond to 1..13; 12 is 嵌字状态 (index 11 + 1)
                     if len(parts) >= 14:
                         parts[12] = " 无需重嵌 "
-                        new_line = "|".join(parts)
+                        line = "|".join(parts)
                         changed_notes.append(f"S4 {vol}/{cn_img}: {state} -> 无需重嵌")
-                        line = new_line
                         cells[11] = "无需重嵌"
                 s4_rows_data.append(cells)
         elif section == 5 and line.startswith("|") and not line.startswith("| 卷号") and not line.startswith("| ---"):
             cells = cim._split_md_row(line)
             if len(cells) == len(cim.RETYPESET_COLUMNS):
-                vol, cn_img = cells[0], cells[1]
+                vol, cn_img, prio = cells[0], cells[1], cells[2]
                 if (vol, cn_img) in target_keys:
                     changed_notes.append(f"S5 DROP {vol}/{cn_img}: {cells[3]}")
                     continue
-                s5_remaining.append((vol, cn_img))
+                s5_remaining.append((vol, cn_img, prio))
 
         out_lines.append(line)
 
-    # Recompute counts from post-update S4 & S5
     state_counts = Counter(c[11] for c in s4_rows_data)
-    ret_by_vol = Counter()
-    seen_ret: set[tuple[str, str]] = set()
-    for vol, img in s5_remaining:
-        if (vol, img) not in seen_ret:
-            seen_ret.add((vol, img))
+    ret_by_vol: Counter[str] = Counter()
+    prio_by_img: dict[tuple[str, str], str] = {}
+    for vol, img, prio in s5_remaining:
+        key = (vol, img)
+        if key not in prio_by_img:
+            prio_by_img[key] = prio
             ret_by_vol[vol] += 1
-    total_retypeset = len(seen_ret)
+    total_retypeset = len(prio_by_img)
+    prio_counts = Counter(prio_by_img.values())
 
-    # Pass 2: update counts in header line 7, Section 6 bullets & per-volume table
     final_lines: list[str] = []
     sec = 0
     for line in out_lines:
-        if line.startswith("## 六、"):
+        if line.startswith(("## 5.", "## 五、")):
+            sec = 5
+        elif line.startswith(("## 6.", "## 六、")):
             sec = 6
-        elif line.startswith("## 七、"):
+        elif line.startswith(("## 7.", "## 七、")):
             sec = 7
 
         if "**需要重新嵌字的图片清单**（共 **" in line:
@@ -484,6 +506,17 @@ def _update_mapping_doc(deployed_items: list[tuple[str, str]], apply_write: bool
                 rf"\g<1>{total_retypeset}\g<2>",
                 line,
             )
+        elif sec == 5 and line.startswith("现行中文彩图有 **") and "待重新嵌字" in line:
+            if total_retypeset > 0:
+                parts_desc = [
+                    f"**{label} {prio_counts[label]} 张**"
+                    for label in ("高", "中", "低")
+                    if prio_counts[label] > 0
+                ]
+                detail = f"（{'、'.join(parts_desc)}）" if parts_desc else ""
+                line = f"现行中文彩图有 **{total_retypeset} 张**待重新嵌字{detail}。"
+            else:
+                line = "现行中文彩图有 **0 张**待重新嵌字。"
         elif line.startswith("- 嵌字状态分布："):
             line = (
                 f"- 嵌字状态分布：`无需重嵌` {state_counts['无需重嵌']} 条、"
@@ -492,7 +525,7 @@ def _update_mapping_doc(deployed_items: list[tuple[str, str]], apply_write: bool
                 f"`已无中文图` {state_counts['已无中文图']} 条、"
                 f"`无中文对照` {state_counts['无中文对照']} 条。"
             )
-        elif line.startswith("- 中文全库共 ") and "第五节列出待重新嵌字图片" in line:
+        elif "第五节列出待重新嵌字图片 **" in line:
             line = re.sub(
                 r"(第五节列出待重新嵌字图片 \*\*)\d+( 张\*\*)",
                 rf"\g<1>{total_retypeset}\g<2>",
@@ -509,10 +542,12 @@ def _update_mapping_doc(deployed_items: list[tuple[str, str]], apply_write: bool
         final_lines.append(line)
 
     if not changed_notes:
-        return True, ["(mapping doc has no matching 待重新嵌字/S5 rows for target images)"]
+        return True, ["(mapping doc/tsv has no matching 待重新嵌字/S5 rows for target images)"]
 
     if apply_write:
-        MAPPING_DOC.write_text("\n".join(final_lines) + "\n", encoding="utf-8")
+        if use_tsv and tsv_path is not None:
+            cim.write_tsv_rows(tsv_path, tsv_rows)
+        doc_path.write_text("\n".join(final_lines) + "\n", encoding="utf-8", newline="\n")
     return True, changed_notes
 
 
@@ -584,7 +619,7 @@ def cmd_deploy(args: argparse.Namespace) -> int:
 
     if args.update_mapping:
         ok, notes = _update_mapping_doc(deployed_keys, apply_write=args.apply)
-        print(f"\n  [{mode_tag}] mapping-doc preview ({MAPPING_DOC}):")
+        print(f"\n  [{mode_tag}] mapping preview ({MAPPING_TSV} + {MAPPING_DOC}):")
         for n in notes:
             print(f"    - {n}")
         if not ok:
@@ -669,7 +704,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_dep.add_argument("images", nargs="+", help="Image filenames (e.g. S1_16-Illustrations1.jpg)")
     p_dep.add_argument("--apply", action="store_true", help="Actually write files (default is dry-run)")
     p_dep.add_argument("--sync-psd", action="store_true", help="Also overwrite layered PSD in external PSD_ROOT (direct overwrite, no .bak.psd; relies on OneDrive version history)")
-    p_dep.add_argument("--update-mapping", action="store_true", help="Update S4/S5/S6 in docs/illustration-text-mapping.md")
+    p_dep.add_argument("--update-mapping", action="store_true", help="Update mapping status in illustration-text-mapping.tsv and S5/S6 counts in illustration-text-mapping.md")
     p_dep.add_argument("--no-gate", action="store_true", help="Skip built-in mapping check when running unified `workflow.py gate` immediately after")
     p_dep.add_argument("--out-dir", help="Explicit staging/materials dir (for brand-new volumes via volume-import)")
 

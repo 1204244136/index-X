@@ -137,7 +137,10 @@ def parse_psd_layers(path: Path):
 
 def main():
     txt = DOC.read_text(encoding="utf-8")
-    s5 = txt.split("## 五、需要重新嵌字的图片清单")[1].split("## 六、")[0]
+    if "## 5. 需要重新嵌字的图片清单" in txt:
+        s5 = txt.split("## 5. 需要重新嵌字的图片清单", 1)[1].split("## 6.", 1)[0]
+    else:
+        s5 = txt.split("## 五、需要重新嵌字的图片清单", 1)[1].split("## 六、", 1)[0]
     s5_items = []
     for line in s5.splitlines():
         if line.startswith("| ") and not line.startswith("| 卷号") and not line.startswith("| ---"):
