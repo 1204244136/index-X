@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import os
 import subprocess
 import sys
@@ -12,13 +13,59 @@ sys.path.insert(0, str(TOOLS))
 
 from japanese_lookup import (
     JapaneseSourceLookup,
+    source_index,
     strip_rt_and_tags,
     to_ruby_markup,
     strip_ruby_markup,
 )
 
 
+def _skill_lookup():
+    path = TOOLS.parent / ".agents" / "skills" / "proofread-review" / "references" / "lookup_source.py"
+    spec = importlib.util.spec_from_file_location("proofread_lookup_source", path)
+    lookup = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(lookup)
+    return lookup
+
+
 class JapaneseLookupTests(unittest.TestCase):
+    def test_keyword_lookup_lists_matching_headers_but_freezing_requires_unique(self):
+        skill = _skill_lookup()
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            book = base / "【S5_01_03】外典"
+            (book / "chapter").mkdir(parents=True)
+            first = book / "chapter" / "S5_01_03-02_Suffix.xhtml"
+            first.write_text("<p>本文</p>\n", encoding="utf-8")
+            (book / "S5_01_03-020.xhtml").touch()
+            (book / "S5_01_04-02.xhtml").touch()
+            self.assertEqual(skill.find_book(base, "S5_01_03"), book)
+            self.assertEqual(skill.jp_targets(book, "S5_01_03", "2"), [first])
+            self.assertEqual(source_index(base, {"S5_01_03-02"}), {"S5_01_03-02": first})
+            self.assertEqual(JapaneseSourceLookup(jp_base_dir=directory).get_line(
+                "S5_01_03", "02", 1), "本文")
+            second = book / "S5_01_03-02.xhtml"
+            second.touch()
+            self.assertCountEqual(skill.jp_targets(book, "S5_01_03", "02"), [first, second])
+            with self.assertRaisesRegex(ValueError, "同侧重复表头"):
+                source_index(base, {"S5_01_03-02"})
+
+    def test_keyword_lookup_preserves_physical_lines_and_compact_base_text(self):
+        skill = _skill_lookup()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "S1_25-Uiharu_Kazari.xhtml"
+            path.write_text("<p><ruby>魔<rt>ま</rt></ruby><ruby>術<rt>じゅつ</rt></ruby></p>\n"
+                            "<p><ruby>水<rt>み\nず</rt></ruby></p>\n<p>末尾&amp;。</p>\n",
+                            encoding="utf-8-sig")
+            self.assertEqual(skill.jp_targets(path.parent, "S1_25", "Uiharu_Kazari"), [path])
+            self.assertEqual(skill.line_texts(path), ["魔術", "水", "", "末尾&。"])
+
+    def test_duplicate_work_directories_do_not_choose_first(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for name in ("【S3_03】甲", "[S3_03]乙"):
+                (Path(directory) / name).mkdir()
+            self.assertIsNone(JapaneseSourceLookup(jp_base_dir=directory).find_work_dir("S3_03"))
+
     def test_cli_missing_reference_has_setup_diagnostic(self):
         with tempfile.TemporaryDirectory() as directory:
             missing = Path(directory) / "missing"

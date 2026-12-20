@@ -6,6 +6,7 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parents[1]
@@ -443,10 +444,11 @@ class ProofreadResultsTests(unittest.TestCase):
             assemble_result(self.root, "risk-01", tsv_path)
 
         # 4. 行内列数不齐（少必选列或多出未定义列）
-        tsv_path.write_text("item_id\tdecision\treason\tproposed_cn\nC000001\t保留新译\n", encoding="utf-8-sig")
+        header = "item_id\tdecision\treason\tproposed_cn\toriginal_fix\n"
+        tsv_path.write_text(header + "C000001\t保留新译\t理由\t\n", encoding="utf-8-sig")
         with self.assertRaisesRegex(ValueError, "列数不齐"):
             assemble_result(self.root, "risk-01", tsv_path)
-        tsv_path.write_text("item_id\tdecision\treason\nC000001\t保留新译\t理由\t多余列\n", encoding="utf-8-sig")
+        tsv_path.write_text(header + "C000001\t保留新译\t理由\t\t\t多余列\n", encoding="utf-8-sig")
         with self.assertRaisesRegex(ValueError, "列数不齐"):
             assemble_result(self.root, "risk-01", tsv_path)
 
@@ -468,6 +470,70 @@ class ProofreadResultsTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "成对提供或同时省略"):
             assemble_result(self.root, "risk-01", tsv_path)
+
+    def test_tsv_requires_the_same_explicit_nullable_fields_as_json(self):
+        draft = self.root / "decisions.tsv"
+        draft.write_text("item_id\tdecision\treason\nC000001\t保留新译\t理由\n"
+                         "C000002\t保留新译\t理由\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "缺失必选列"):
+            assemble_result(self.root, "risk-01", draft)
+
+    def retry(self, ids=None, apply=False):
+        self.write_json(self.decisions, self.draft)
+        return assemble_result(self.root, "risk-01", self.decisions, attempt=2, apply=apply,
+                               retry_from=self.result_path(), retry_ids=ids or ["C000002"],
+                               retry_reason="补齐答句的相邻语境")
+
+    def test_local_retry_preserves_unaffected_records_and_requires_unchanged_parent(self):
+        self.draft["discoveries"].append(dict(location="L2", issue="漏字", needed_context="L1"))
+        self.draft["items"][1].update(decision="待人工", reason="缺少前文")
+        base = self.assemble(apply=True)
+        self.draft = {"items": [dict(self.draft["items"][1], decision="保留新译", reason="来なかった是否定")],
+                      "discoveries": []}
+        result = self.retry(apply=True)
+        self.assertEqual(result["items"][0], base["items"][0])
+        self.assertEqual(result["discoveries"], base["discoveries"])
+        self.assertEqual(result["retry"]["item_ids"], ["C000002"])
+        choice = dict(result="slices/risk-01.a2.json", base="risk-01.a1.json", item_ids=["C000002"])
+        self.assertEqual(self.selected(choice)["counts"]["K"], 2)
+        self.assertEqual(self.selected("slices/risk-01.a2.json")["counts"]["U"], 2)
+        self.assertEqual(self.selected(dict(choice, item_ids=["C000001"]))["counts"]["U"], 2)
+        self.assertEqual(self.selected()["counts"]["H"], 1)
+        self.result_path().write_bytes(self.result_path().read_bytes() + b" ")
+        self.assertEqual(self.selected(choice)["counts"]["U"], 2)
+        del result["retry"]
+        self.write_json(self.result_path("a2"), result)
+        self.assertEqual(self.selected(choice)["counts"]["U"], 2)
+
+    def test_local_retry_rejects_foreign_or_extra_ids_and_inherited_edit(self):
+        self.assemble(apply=True)
+        for ids in (["C000003"], ["C000001", "C000002"], ["C000002", "C000002"], ["C000002"]):
+            with self.subTest(ids=ids), self.assertRaises(ValueError):
+                self.retry(ids)
+        self.draft["items"].pop(0)
+        result = self.retry()
+        result["items"][0]["reason"] = "擅自改动无关结论"
+        self.write_json(self.result_path("a2"), result)
+        self.assertIn("越界", validate_result(self.root, self.result_path("a2"))[0]["message"])
+        self.assertEqual(self.selected("slices/risk-01.a2.json")["counts"]["U"], 2)
+
+    def test_local_retry_rejects_invalid_first_attempt_even_for_replaced_id(self):
+        bad = self.assemble()
+        bad["items"][1]["jp_quote"] = "源文件里不存在的字面"
+        self.write_json(self.result_path(), bad)
+        self.draft["items"].pop(0)
+        with self.assertRaisesRegex(ValueError, "原句"):
+            self.retry(apply=True)
+        self.assertFalse(self.result_path("a2").exists())
+
+    def test_coverage_uses_one_verified_session_and_one_read_of_selected_result(self):
+        import proofread_results as results
+        self.assemble(apply=True)
+        with mock.patch.object(results, "load_review", wraps=results.load_review) as load, \
+                mock.patch.object(results, "_read_json", wraps=results._read_json) as read:
+            self.assertTrue(self.selected()["coverage_complete"])
+        self.assertEqual(load.call_count, 1)
+        self.assertEqual([c.args[0] for c in read.call_args_list].count(self.result_path()), 1)
 
     def test_original_fix_error_message_hint(self):
         self.draft["items"][0]["original_fix"] = {

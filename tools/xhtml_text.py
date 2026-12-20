@@ -32,9 +32,23 @@ WS_RE = re.compile(r"\s+")
 TAG = re.compile(r"<[^>]+>")
 
 
-def strip_ruby_annotations(html_text: str) -> str:
-    """移除 `<rt>`/`<rp>` 及其内容；其余标记原样保留，供调用方继续剥标签。"""
+def physical_lines(data: bytes) -> list[str]:
+    """按文件物理行切分，保留正文内的 Unicode 行分隔符和段落分隔符。"""
+    text = data.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
+    lines = text.split("\n")
+    return lines[:-1] if lines[-1] == "" else lines
+
+
+def strip_ruby_annotations(html_text: str, *, preserve_lines: bool = False) -> str:
+    """移除 rt/rp 及其内容。整文件按行查证时可保留注音中跨越的换行。"""
+    if preserve_lines:
+        return RUBY_ELEMENT.sub(lambda m: "\n" * m[0].count("\n"), html_text)
     return RUBY_ELEMENT.sub("", html_text)
+
+
+def strip_rt_and_tags(html_text: str) -> str:
+    """取证用连续底字，解实体并保留行内原有空白。"""
+    return html.unescape(TAG.sub("", strip_ruby_annotations(html_text))).strip()
 
 
 def element_text_without_ruby(element: ET.Element) -> str:

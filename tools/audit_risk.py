@@ -17,7 +17,6 @@
 from __future__ import annotations
 
 import argparse
-import html
 import json
 import re
 import sys
@@ -25,11 +24,11 @@ import sys
 if __package__:
     from .cli_output import configure_output
     from .text_norm import BOLD_RULE_ID, split_bold_punct
-    from .xhtml_text import strip_ruby_annotations
+    from .xhtml_text import strip_rt_and_tags as strip_html
 else:
     from cli_output import configure_output
     from text_norm import BOLD_RULE_ID, split_bold_punct
-    from xhtml_text import strip_ruby_annotations
+    from xhtml_text import strip_rt_and_tags as strip_html
 
 # 常见日文新字体 / 异体字（简体中文成书应转化为规范简化字）
 JP_SHINJITAI = {
@@ -115,32 +114,37 @@ NEG_MARKERS_JP = re.compile(r"(ない|なかった|ず|ぬ|ません|まい|な�
 JP_QUESTION = re.compile(r"(か|のか|だろうか|のかっ|じゃないか|かしら)[。？！\?]*$")
 
 
-def strip_html(text: str) -> str:
-    """去除注音 `<rt>`/`<rp>` 与 HTML 标签，并反转义实体后返回纯文本。"""
-    no_ruby = strip_ruby_annotations(text)
-    return html.unescape(re.sub(r"<[^>]+>", "", no_ruby)).strip()
+LARGE_CHANGE_CHARS = 5
+
+
+def large_change_delta(old: str, new: str) -> int:
+    """返回纯文本明显增删的有符号字数差，未达阈值时返回 0。"""
+    delta = len(new) - len(old)
+    return delta if abs(delta) >= LARGE_CHANGE_CHARS else 0
 
 
 def audit_risk_flags(old: str, new: str, jp: str = "", *,
+                     new_markup: str | None = None,
                      extra_terms: list[tuple[str, str, str]] | None = None) -> list[str]:
     """返回改动命中风险标记的短标签列表（如 ['negation', 'number']）。
 
     `extra_terms` 与 `audit_risk_details` 同义，供复核入口把裁定表登记的
     「成品旧译」一并纳入受控术语标记。
     """
-    details = audit_risk_details(old, new, jp, extra_terms=extra_terms)
+    details = audit_risk_details(old, new, jp, new_markup=new_markup, extra_terms=extra_terms)
     return [d["flag"] for d in details]
 
 
 def audit_risk_details(old: str, new: str, jp: str = "",
-                       extra_terms: list[tuple[str, str, str]] | None = None) -> list[dict]:
+                       extra_terms: list[tuple[str, str, str]] | None = None, *,
+                       new_markup: str | None = None) -> list[dict]:
     """返回改动命中的所有风险详情列表。
 
+    传入独立的 `new_markup` 时，old/new 是已提取的报告纯文本，只有排版检查读取原始标签。
     `extra_terms` 追加受控术语规则（格式同 `CONTROLLED_TERMS`），供调用方传入
     `load_ruling_terms()` 从裁定表生成的条目。
     """
-    old_p = strip_html(old)
-    new_p = strip_html(new)
+    old_p, new_p = (strip_html(old), strip_html(new)) if new_markup is None else (old, new)
     jp_p = strip_html(jp)
 
     risks = []
@@ -183,7 +187,7 @@ def audit_risk_details(old: str, new: str, jp: str = "",
         })
 
     # 5. 加粗内含标点（违反健康门禁 [bold-punct]，复用 text_norm.split_bold_punct 统一口径）
-    _, bold_hits = split_bold_punct(new)
+    _, bold_hits = split_bold_punct(new if new_markup is None else new_markup)
     if any(rid == BOLD_RULE_ID for rid, *_ in bold_hits):
         risks.append({
             "flag": "bold_punct",
@@ -207,13 +211,13 @@ def audit_risk_details(old: str, new: str, jp: str = "",
             })
 
     # 8. 明显实义删减与增补（排除规范标签）
-    d_len = len(new_p) - len(old_p)
-    if d_len <= -5:
+    d_len = large_change_delta(old_p, new_p)
+    if d_len < 0:
         risks.append({
             "flag": "del_large",
             "desc": f"明显删减: 减少 {abs(d_len)} 字（漏译高发区）"
         })
-    elif d_len >= 8:
+    elif d_len > 0:
         risks.append({
             "flag": "add_large",
             "desc": f"明显增补: 增加 {d_len} 字（脑补高发区）"

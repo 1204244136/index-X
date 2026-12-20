@@ -57,6 +57,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import hashlib
 import re
 import sys
 from collections import Counter, defaultdict
@@ -68,7 +69,7 @@ if __package__:
     from .cli_output import configure_output
 else:
     from cli_output import configure_output
-from xhtml_text import text_of_without_ruby  # noqa: E402  注音剥除规则的唯一实现
+from xhtml_text import physical_lines, text_of_without_ruby  # noqa: E402
 from alignment_rules import (  # noqa: E402
     MANUAL_ALIGNMENT_HEADERS,
     NON_PAIR_WORK_IDS,
@@ -181,7 +182,8 @@ def iter_works(cn_root: Path, jp_root: Path) -> list[str]:
     return sorted(names(cn_root) & names(jp_root))
 
 
-def load_pairs(work: str, cn_root: Path, jp_root: Path) -> tuple[list[dict], list[str]]:
+def load_pairs(work: str, cn_root: Path, jp_root: Path, *,
+               source_files: dict[str, dict] | None = None) -> tuple[list[dict], list[str]]:
     """按共享表头与结构规则保守配对；返回 (可靠行记录, 跳过原因/告警)。"""
     work = work.upper()
     if work in NON_PAIR_WORK_IDS:
@@ -218,8 +220,8 @@ def load_pairs(work: str, cn_root: Path, jp_root: Path) -> tuple[list[dict], lis
             notes.append(f"{work}: 缺日文对照 {seq}（中文 {cn_by[seq].name}）")
             continue
         cn_file, jp_file = cn_by[seq], jp_by[seq]
-        cn_lines = cn_file.read_text(encoding="utf-8").splitlines()
-        jp_lines = jp_file.read_text(encoding="utf-8").splitlines()
+        cn_data, jp_data = cn_file.read_bytes(), jp_file.read_bytes()
+        cn_lines, jp_lines = physical_lines(cn_data), physical_lines(jp_data)
         if len(cn_lines) != len(jp_lines):
             notes.append(f"{work}: {seq} 行数不等（cn={len(cn_lines)} jp={len(jp_lines)}），跳过配对")
             continue
@@ -227,6 +229,11 @@ def load_pairs(work: str, cn_root: Path, jp_root: Path) -> tuple[list[dict], lis
         if problems:
             notes.extend(f"{work}: {seq} {problem}，跳过配对" for problem in problems)
             continue
+        if source_files is not None:
+            # Hash the bytes used by detection, not a later read of a changing worktree.
+            for side, path, data in (("cn", cn_file, cn_data), ("jp", jp_file, jp_data)):
+                source_files[f"{side}:{seq}"] = dict(
+                    file=path.name, sha256=hashlib.sha256(data).hexdigest(), line_count=len(cn_lines))
         for i, (cn_raw, jp_raw) in enumerate(zip(cn_lines, jp_lines)):
             # 排除元数据行：各文件的 <title>／<meta>／<link> 与 XML 声明会在同一行号
             # 反复出现，制造大量假「同源复现」（实测 S6_24.06.07 因此报出 256 对，
@@ -2003,6 +2010,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--jp-root", type=Path, default=japanese_reference(REPO_ROOT),
                         help="日文参考根目录")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="输出目录")
+    parser.add_argument("--candidates", type=Path, metavar="JSON",
+                        help="另存 R4 结构化候选，指定独立复核轮或外部报告目录下的新 JSON 文件")
     parser.add_argument("--min-frag", type=int, default=12, help="片段多译的最短日文字数")
     parser.add_argument("--min-quote", type=int, default=8, help="引述回指的最短引文字数")
     parser.add_argument("--pair-threshold", type=float, default=0.5, help="同源复现的相似度阈值")
@@ -2082,6 +2091,17 @@ def main(argv: list[str] | None = None) -> int:
 
 def run_reports(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     """Write candidate reports with their actual reference coverage."""
+    source_files = None
+    if args.candidates is not None:
+        from proofread_echo import candidate_rows, write_candidates
+
+        if args.convention:
+            raise ValueError("--candidates 仅适用于 --book 呼应检查")
+        if any(args.candidates.resolve().is_relative_to(base.resolve()) for base in (args.root, args.jp_root)):
+            raise ValueError("候选报告不能写入中日文输入根目录")
+        source_files = {}
+        candidates = []
+        write_candidates(args.candidates, {}, apply=False)
     missing_roots = [f"{side}目录不存在：{root}" for side, root in (
         ("中文成品", args.root), ("日文参考", args.jp_root)) if not root.is_dir()]
     if missing_roots:
@@ -2123,7 +2143,7 @@ def run_reports(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
     def get_work_pairs(target_work: str) -> tuple[list[dict], list[str]]:
         w = target_work.upper()
         if w not in rows_cache:
-            rows_cache[w] = load_pairs(w, args.root, args.jp_root)
+            rows_cache[w] = load_pairs(w, args.root, args.jp_root, source_files=source_files)
         return rows_cache[w]
 
     for work in works:
@@ -2188,6 +2208,8 @@ def run_reports(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
                 excluded_pairs=excluded,
             )
         text, summary = render(work, rows, report)
+        if source_files is not None:
+            candidates.extend(candidate_rows(rows, report))
         target = args.out / f"{work}-呼应候选.md"
         coverage_note = f"\n可靠配对行：{len(rows)}；{'部分覆盖' if notes else '所选配对范围已读取'}。\n"
         if notes:
@@ -2212,6 +2234,19 @@ def run_reports(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
     (args.out / "summary.md").write_text(
         "# 呼应候选统计\n\n" + "\n".join(details) + "\n\n" +
         "\n".join(f"- {s.replace(chr(9), '　')}" for s in summaries) + "\n", encoding="utf-8")
+    if source_files is not None:
+        coverage_info = {
+            "requested_works": works, "paired_rows": paired_rows,
+            "partial_works": partial_works, "skipped_works": skipped_works,
+            "notes": all_notes,
+            "prior_works": {work: {"paired_rows": len(rows), "notes": notes}
+                            for work, (rows, notes) in rows_cache.items() if work not in works},
+        }
+        write_candidates(args.candidates, {
+            "schema_version": 1, "coverage": coverage_info,
+            "source_files": source_files, "candidates": candidates,
+        }, apply=True)
+        print(f"呼应复核候选 {len(candidates)} 条 -> {args.candidates}")
     if not paired_rows:
         print("[未完成] 未取到可靠配对行；未生成可用于判断的呼应候选。", file=sys.stderr)
         return 2

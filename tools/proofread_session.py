@@ -50,25 +50,32 @@ def _write_mode(parser: argparse.ArgumentParser) -> None:
     mode.add_argument("--dry-run", action="store_true", help="只预览（默认）")
 
 
+def _planning_options(command):
+    command.add_argument("--report-root", type=Path, required=True)
+    command.add_argument("--jp-base", type=Path, default=japanese_reference(REPO))
+    command.add_argument("--cn-base", type=Path, default=REPO / "EPUB")
+    command.add_argument("--max-input-chars", type=int, default=60000,
+                         help="每片标准阅读字符预算，按每页 30 条计")
+    command.add_argument("--max-packet-chars", type=int, help="另设封包存储字符上限，默认不限")
+    command.add_argument("--max-files", type=int, default=3, help="每片最大文件数，默认 3")
+    _write_mode(command)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
 
-    initialize = commands.add_parser("init", help="从 changes.tsv 建立稳定 ID 清单")
+    initialize = commands.add_parser("init", help="从 changes.tsv 或独立呼应候选建立清单")
     initialize.add_argument("--report-root", type=Path, required=True)
+    initialize.add_argument("--echo", type=Path, help="从 check_echo 的结构化候选建立独立 E 轮")
     _write_mode(initialize)
 
+    plan = commands.add_parser("plan", help="计算工作量并建议切片，须由主审核定语义边界")
+    _planning_options(plan)
     prepare = commands.add_parser("prepare", help="验证人工切片，冻结来源与最小上下文包")
-    prepare.add_argument("--report-root", type=Path, required=True)
-    prepare.add_argument("--jp-base", type=Path,
-                         default=japanese_reference(REPO))
-    prepare.add_argument("--cn-base", type=Path, default=REPO / "EPUB")
+    _planning_options(prepare)
     prepare.add_argument("--plan", type=Path, help="显式 JSON 归属；省略则读 slices/ids/*.txt")
-    prepare.add_argument("--max-input-chars", type=int, default=60000,
-                         help="每片输入字符预算，超出提示调整，保留语义单元")
-    prepare.add_argument("--max-files", type=int, default=3,
-                         help="每片最大文件数上限（默认 3；小批次验收可显式放宽）")
-    _write_mode(prepare)
+    prepare.add_argument("--write-plan", action="store_true", help="从定稿 JSON 同批派生 slices/plan.md 和每片 ID 清单")
 
     read = commands.add_parser("read", help="按 ID、风险标签分页阅读冻结输入")
     read.add_argument("--report-root", type=Path, required=True)
@@ -84,6 +91,7 @@ def build_parser() -> argparse.ArgumentParser:
     context.add_argument("--report-root", type=Path, required=True)
     context.add_argument("--slice", required=True)
     context.add_argument("--item-id", required=True)
+    context.add_argument("--endpoint", type=int, default=1, help="E 候选的取证端点序号，从 1 起")
     context.add_argument("--radius", type=int, default=2, choices=range(1, 11))
     context.add_argument("--revision", type=int, default=1)
     _write_mode(context)
@@ -102,6 +110,9 @@ def build_parser() -> argparse.ArgumentParser:
     assemble.add_argument("--attempt", type=int, choices=(1, 2), default=1)
     assemble.add_argument("--revision", type=int, default=0,
                           help="纯格式修订编号；保留同 attempt 的旧产物")
+    assemble.add_argument("--retry-from", type=Path, help="局部重审继承的同片 a1 正式结果")
+    assemble.add_argument("--ids", nargs="+", help="主审核定的局部重审 ID，按原序列全依赖单元")
+    assemble.add_argument("--retry-reason", help="仅重审所列语义单元的理由")
     _write_mode(assemble)
 
     validate = commands.add_parser("validate", help="独立核对结构、ID 与实际日文引用")
@@ -109,10 +120,11 @@ def build_parser() -> argparse.ArgumentParser:
     validate.add_argument("--result", type=Path, required=True)
     validate.add_argument("--json", action="store_true")
 
-    coverage = commands.add_parser("coverage", help="按显式有效报告选择派生覆盖与阻断项")
+    coverage = commands.add_parser("coverage", help="批量验收正式结果并按显式选择对账")
     coverage.add_argument("--report-root", type=Path, required=True)
     coverage.add_argument("--selection", type=Path, required=True)
     coverage.add_argument("--output", type=Path, help="显式输出路径，限本轮报告目录")
+    coverage.add_argument("--summary", action="store_true", help="同批生成 review-summary.md 草稿，仍须人工验收")
     _write_mode(coverage)
     return parser
 
@@ -121,17 +133,25 @@ def main(argv: list[str] | None = None) -> int:
     configure_output()
     parser = build_parser()
     args = parser.parse_args(argv)
-    root = args.report_root.resolve()
     try:
+        root = require_report_target(args.report_root)
         if args.command == "init":
-            result = initialize_manifest(root, apply=args.apply)
+            if args.echo:
+                from proofread_echo import initialize_echo_manifest
+                result = initialize_echo_manifest(root, args.echo, apply=args.apply)
+            else:
+                result = initialize_manifest(root, apply=args.apply)
             print(json.dumps(result, ensure_ascii=False, indent=2))
-        elif args.command == "prepare":
-            result = prepare_session(
-                root, jp_base=args.jp_base, cn_base=args.cn_base,
-                plan_path=args.plan, max_input_chars=args.max_input_chars,
-                max_files=args.max_files, apply=args.apply,
-            )
+        elif args.command in ("plan", "prepare"):
+            options = dict(jp_base=args.jp_base, cn_base=args.cn_base, max_input_chars=args.max_input_chars,
+                           max_packet_chars=args.max_packet_chars, max_files=args.max_files, apply=args.apply)
+            if args.command == "plan":
+                from proofread_planning import suggest_plan
+                result = suggest_plan(root, **options)
+            else:
+                if args.write_plan and not args.plan:
+                    raise ValueError("--write-plan 须指定定稿 --plan JSON")
+                result = prepare_session(root, plan_path=args.plan, write_plan=args.write_plan, **options)
             print(json.dumps(result, ensure_ascii=False, indent=2))
         elif args.command == "read":
             data = read_packet(
@@ -143,7 +163,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "context":
             if args.revision < 1:
                 raise ValueError("revision 必须是正整数")
-            data = source_context(root, args.slice, args.item_id, radius=args.radius)
+            data = source_context(root, args.slice, args.item_id, radius=args.radius, endpoint=args.endpoint)
             output = root / "slices/context" / args.slice / (
                 f"{args.item_id}.c{args.revision}.json")
             require_report_target(output)
@@ -163,11 +183,13 @@ def main(argv: list[str] | None = None) -> int:
             result = assemble_result(
                 root, args.slice, args.decisions, attempt=args.attempt,
                 revision=args.revision, apply=args.apply,
+                retry_from=args.retry_from, retry_ids=args.ids, retry_reason=args.retry_reason,
             )
             suffix = f".r{args.revision}" if args.revision else ""
             output = root / "slices" / f"{args.slice}.a{args.attempt}{suffix}.json"
             print(json.dumps({"output": str(output), "applied": args.apply,
-                              "items": len(result["items"])}, ensure_ascii=False))
+                              "items": len(result["items"]), "valid": True,
+                              "readback_verified": args.apply}, ensure_ascii=False))
         elif args.command == "validate":
             issues = validate_result(root, args.result)
             if args.json:
@@ -183,14 +205,25 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "coverage":
             if args.apply and args.output is None:
                 raise ValueError("写入 coverage 必须显式指定 --output")
-            data = coverage_summary(root, args.selection)
+            draft = [] if args.summary else None
+            data = coverage_summary(root, args.selection, report_draft=draft)
+            if args.apply and not data["coverage_complete"] and (
+                    args.summary or args.output.resolve() == root / "coverage.json"):
+                print(json.dumps(data, ensure_ascii=False, indent=2))
+                raise ValueError("尚有未解决项，保留最终快照路径。可不带 --summary 另存具名中间对账文件")
+            outputs = {}
             if args.output is not None:
-                output = args.output.resolve()
+                output = require_report_target(args.output)
                 if not output.is_relative_to(root):
                     raise ValueError("coverage 输出必须位于本轮报告目录")
-                require_report_target(output)
-                if args.apply:
-                    write_artifact(output, data)
+                outputs[output] = (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode()
+            if draft:
+                summary = root / "review-summary.md"
+                if summary in outputs:
+                    raise ValueError("coverage 与主报告不能使用同一路径")
+                outputs[summary] = draft[0].encode()
+                data["summary"] = str(summary)
+            write_new_artifacts(outputs, apply=args.apply)
             print(json.dumps(data, ensure_ascii=False, indent=2))
             return 0 if data["ready_for_lead_acceptance"] else 1
         return 0

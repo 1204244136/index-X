@@ -1,10 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""校对复核的原文查证工具（skill 附带，复核时反复使用；不是针对某次任务的一次性脚本）。
-
-配套 `.agents/skills/proofread-review/SKILL.md` §6。解决复核时三个易错点：
-中日目录结构不同、文件内不逐行对齐（要按关键字检索）、`xhtml_text.text_of` 不剥 `<rt>`
-（带注音的词会被拆成「魔術 まじゆつ」而检索不到）。
+"""校对复核的片外原文查证工具。按完整表头检索候选，保留实际物理行号。
 
 用法：
 
@@ -20,9 +16,7 @@
     # 中文：在某个 EPUB 文件里按关键词检索
     python lookup_source.py cn S3_01-07_Chapter3.xhtml --grep "小货车|旅行车"
 
-约定：日文工作源在 `.cache/epub-work/japanese-text/`，中文归档在 `EPUB/`；
-书目录名的作品号定界符是**全角** `【…】`（2026-10-12 起由半角 `[…]` 统一而来，
-它不是 glob／正则的元字符），本脚本用 pathlib 遍历而非 glob 拼接。
+约定：日文工作源与 japanese_lookup 共用参考根目录，中文归档在 `EPUB/`。
 """
 
 from __future__ import annotations
@@ -35,31 +29,39 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[4]  # .agents/skills/proofread-review/references/ -> 仓库根
 sys.path.insert(0, str(REPO / "tools"))
 from cli_output import configure_output  # noqa: E402
-from xhtml_text import strip_ruby_annotations, text_of  # noqa: E402  复用既有剥离口径，不重复实现
+from epub_ids import header_of  # noqa: E402
+from japanese_lookup import (  # noqa: E402
+    DEFAULT_JP_BASE, JapaneseSourceLookup, source_candidates, work_directories,
+)
+from xhtml_text import strip_ruby_annotations, text_of_without_ruby_compact_str  # noqa: E402
 
-JP_ROOT = REPO / ".cache" / "epub-work" / "japanese-text"
+JP_ROOT = Path(DEFAULT_JP_BASE)
 CN_ROOT = REPO / "EPUB"
 
 
 def find_book(root: Path, work: str) -> Path:
     if not root.is_dir():
         sys.exit(f"目录不存在：{root}（日文侧先跑 tools/pull.ps1）")
-    hits = [d for d in sorted(root.iterdir()) if d.is_dir() and f"【{work}】" in d.name]
+    hits = work_directories(root, work)
     if len(hits) != 1:
         sys.exit(f"作品 [{work}] 命中 {len(hits)} 个目录：{[d.name for d in hits]}")
     return hits[0]
 
 
 def line_texts(path: Path) -> list[str]:
-    """逐行转纯文本：先剥 <rt>/<rp> 注音（共享实现），再用 xhtml_text.text_of 剥标签解实体。"""
-    raw = path.read_text(encoding="utf-8", errors="ignore")
-    stripped = strip_ruby_annotations(raw)
-    return [text_of(ln.encode("utf-8")) for ln in stripped.split("\n")]
+    """逐字注音的词要能连续检索，跨行注音不能挪动后文行号。"""
+    raw = path.read_text(encoding="utf-8-sig")
+    stripped = strip_ruby_annotations(raw, preserve_lines=True)
+    lines = stripped.split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    return [text_of_without_ruby_compact_str(line) for line in lines]
 
 
 def jp_targets(book_dir: Path, work: str, seq: str) -> list[Path]:
-    pattern = re.compile(rf"^{re.escape(work)}-{re.escape(seq)}(?!\d)")
-    return [p for p in sorted(book_dir.rglob("*.xhtml")) if pattern.match(p.name)]
+    name = JapaneseSourceLookup.resolve_jp_filename(work, seq) if seq.isdigit() else f"{work}-{seq}"
+    header = header_of(name)
+    return [p for _, p in source_candidates(book_dir, {header})] if header else []
 
 
 def show_jp(args) -> int:
@@ -79,7 +81,7 @@ def show_jp(args) -> int:
         hits = [i for i, t in enumerate(lines) if args.keyword in t]
         if not hits:
             continue
-        print(f"\n=== {path.relative_to(REPO)}（{len(lines)} 行）")
+        print(f"\n=== {path.relative_to(REPO) if path.is_relative_to(REPO) else path}（{len(lines)} 行）")
         shown: set[int] = set()
         for i in hits:
             for j in range(max(0, i - args.context), min(len(lines), i + args.context + 1)):
@@ -116,7 +118,7 @@ def show_cn(args) -> int:
 
 def main() -> int:
     configure_output()
-    p = argparse.ArgumentParser(description="校对复核的原文查证（临时工具）")
+    p = argparse.ArgumentParser(description="校对复核的片外原文查证")
     sub = p.add_subparsers(dest="mode", required=True)
 
     jp = sub.add_parser("jp", help="查日文工作源")
@@ -132,7 +134,10 @@ def main() -> int:
     cn.add_argument("--grep", help="按正则检索")
 
     args = p.parse_args()
-    return show_jp(args) if args.mode == "jp" else show_cn(args)
+    try:
+        return show_jp(args) if args.mode == "jp" else show_cn(args)
+    except (OSError, ValueError) as exc:
+        p.error(str(exc))
 
 
 if __name__ == "__main__":

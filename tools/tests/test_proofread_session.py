@@ -185,6 +185,60 @@ class SessionCliTests(unittest.TestCase):
         session = json.loads((self.root / "session.json").read_text(encoding="utf-8"))
         self.assertEqual(session["max_files"], 5)
 
+    def test_proposal_freeze_and_batch_report_share_one_plan(self):
+        self.run_cli("init", "--apply")
+        bases = ("--jp-base", self.jp, "--cn-base", self.cn)
+        proposed = json.loads(self.run_cli("plan", *bases, "--apply").stdout)
+        sid = proposed["slices"][0]["slice_id"]
+        self.assertFalse((self.root / "session.json").exists())
+        args = (*bases, "--plan", proposed["output"], "--write-plan")
+        self.run_cli("prepare", *args, "--max-packet-chars", 1, expected=1)
+        self.run_cli("prepare", *args, "--apply")
+        self.assertTrue((self.root / "slices/plan.md").exists())
+        self.explicit_decisions()
+        response = self.run_cli("assemble", "--slice", sid, "--decisions", self.decisions, "--apply")
+        self.assertTrue(json.loads(response.stdout)["readback_verified"])
+        self.write_json(self.selection, {sid: f"slices/{sid}.a1.json"})
+        options = ("--selection", self.selection, "--output", self.root / "coverage.json", "--summary")
+        self.run_cli("coverage", *options)
+        report = self.root / "review-summary.md"
+        self.assertFalse(report.exists())
+        self.run_cli("coverage", *options, "--apply")
+        self.assertIn("T=2", report.read_text(encoding="utf-8"))
+        self.assertTrue((self.root / "coverage.json").exists())
+
+    def test_local_retry_is_selected_by_explicit_scope_and_intermediate_report_stays_separate(self):
+        self.run_cli("init", "--apply")
+        path = self.root / "manifest.tsv"
+        path.write_bytes(path.read_bytes().replace(b"\tspec\tspec\t", b"\tspec\tlocal\t"))
+        self.write_json(self.plan, {"slices": [dict(slice_id=self.sid, item_ids=["C000001", "C000002"])]})
+        self.run_cli("prepare", "--jp-base", self.jp, "--cn-base", self.cn, "--plan", self.plan, "--apply")
+        self.explicit_decisions()
+        original = json.loads(self.decisions.read_bytes())
+        pending = dict(item_id="C000002", decision="待人工", proposed_cn=None, original_fix=None,
+                       reason="缺少邻句的语气依据")
+        self.write_json(self.decisions, dict(items=original["items"] + [pending], discoveries=[]))
+        self.run_cli("assemble", "--slice", self.sid, "--decisions", self.decisions, "--apply")
+        self.write_json(self.selection, {self.sid: f"slices/{self.result.name}"})
+        final = self.root / "coverage.json"
+        options = ("--selection", self.selection, "--output", final, "--summary", "--apply")
+        self.run_cli("coverage", *options, expected=1)
+        self.assertFalse(final.exists())
+        self.assertFalse((self.root / "review-summary.md").exists())
+        intermediate = self.root / "coverage.a1.json"
+        self.run_cli("coverage", "--selection", self.selection, "--output", intermediate, "--apply", expected=1)
+        self.assertEqual(json.loads(intermediate.read_bytes())["counts"]["H"], 1)
+        subset = self.root / "subset.json"
+        self.write_json(subset, dict(items=[dict(pending, decision="保留新译", reason="原文隣上对应邻上")],
+                                     discoveries=[]))
+        self.run_cli("assemble", "--slice", self.sid, "--decisions", subset, "--attempt", 2,
+                     "--retry-from", self.result, "--ids", "C000002", "--retry-reason", "语境核实", "--apply")
+        self.write_json(self.selection, {self.sid: dict(result=f"slices/{self.sid}.a2.json",
+                                                        base=self.result.name, item_ids=["C000002"])})
+        self.run_cli("coverage", *options)
+        self.assertEqual(json.loads(final.read_bytes())["counts"]["K"], 2)
+        self.assertIn("语境核实", (self.root / "review-summary.md").read_text(encoding="utf-8"))
+
     def test_read_default_page_size_is_thirty(self):
         self.prepare()
         shown = self.run_cli("read", "--slice", self.sid, "--json")

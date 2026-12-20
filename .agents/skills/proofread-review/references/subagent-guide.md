@@ -10,10 +10,12 @@
 - **底稿遗留**。局部改动正确但同句未动部分有确凿错误时，按 [复核纪律 §2.2](../SKILL.md#2-十条复核纪律) 标注并给出最小修正。仅属文风偏好的不改。
 - **术语与专名**。对照[译名裁定总表](../../../../docs/translation-name-rulings.md)核查未纳入机检的裁定和 §6 角色说话习惯。专名取形见[译名选取规范](../../../../docs/translation-name-selection-spec.md) §1、§4，口癖避险见[翻译规范 §5.14](../../../../docs/translation-spec.md#5-译名与专有写法)。
 
+- **E 呼应候选**。核实候选是否真正构成呼应，逐端对照中日原句与语境。明确判定必须引用全部端点，偏离原文时指明改哪一侧。出处未定位只能记待人工或未覆盖。E 不填 `original_fix`。
+
 ## 2. 标准三步执行流（严禁手写脚本或盲搜）
 
 ### 2.1 分页读取取证包
-内置 UTF-8 输出、自动折叠无注音重复行并展示 `local/tiny` 最小差异：
+普通切片按原序读完所有页；局部重审在 `read` 加 `--ids <本次指定的全部 ID>`，只查授权依赖单元。阅读器自动折叠无注音重复行并展示 `local/tiny` 最小差异：
 
 ```powershell
 python tools/proofread_session.py read --report-root <report-root> --slice <slice-id> --page 1 --page-size 30
@@ -24,16 +26,17 @@ python tools/proofread_session.py read --report-root <report-root> --slice <slic
 - 如 `N±1` 窗口不足以判断，记录具体 `item_id` 与所需行号范围交还 Lead 用 `context` 补包，不得自行通读整章。
 
 ### 2.2 填写逐条决策草稿（支持紧凑 TSV 或预生成 JSON 骨架）
-- **方式 A（推荐，最省 Token）**：直接用 `write_file` 写 `<report-root>/slices/decisions/<slice-id>.a<attempt>.tsv`（Tab 分隔，不写多余 JSON 括号与重复键名）：
+- **方式 A（推荐，最省 Token）**：直接写 `<report-root>/slices/decisions/<slice-id>.a<attempt>.tsv`（Tab 分隔，不写多余 JSON 括号与重复键名）：
 
-  ```tsv
-  item_id	decision	reason	proposed_cn	original_fix
-  C000001	保留新译	原文「率直に」对应「坦率地」，句意吻合
-  C000002	确认误改	原文「見上げていた」指仰望天空而非看上条	她正仰望着天空。
-  C000003	保留新译	原文「五〇キロなんて話じゃない」表远不止五十千克		否定与逻辑方向|旧译「不也有五十千克吗」误译为反问|新译「可不止五十千克」还原否定比较|纠正负重事实
+  每行都要有五列，末尾空字段也须保留制表符。下例的 `⇥` 表示一个实际 Tab。
+
+  ```text
+  item_id⇥decision⇥reason⇥proposed_cn⇥original_fix
+  C000001⇥保留新译⇥原文「率直に」对应「坦率地」，句意吻合⇥⇥
+  C000002⇥确认误改⇥原文「見上げていた」指仰望天空，译文视线方向相反⇥她正仰望着天空。⇥
   ```
 
-- **方式 B（JSON 骨架）**：运行命令生成草稿骨架后填入：
+- **方式 B（JSON 骨架，整片交付）**：运行命令生成草稿骨架后填入：
 
   ```powershell
   python tools/proofread_session.py scaffold --report-root <report-root> --slice <slice-id> --attempt <1|2> --apply
@@ -41,12 +44,15 @@ python tools/proofread_session.py read --report-root <report-root> --slice <slic
 
   在生成的 `<report-root>/slices/decisions/<slice-id>.a<attempt>.json` 中填入每条的 `decision / reason / proposed_cn / original_fix`。
 
-### 2.3 装配与独立校验
+### 2.3 交付
+
+局部重审仅交子集草稿，禁止查看首轮结果。普通整片交付先预览，再执行以下命令。
 
 ```powershell
 python tools/proofread_session.py assemble --report-root <report-root> --slice <slice-id> --decisions <草稿路径.tsv或.json> --attempt <1|2> --apply
-python tools/proofread_session.py validate --report-root <report-root> --result <report-root>/slices/<slice-id>.a<attempt>.json --json
 ```
+
+确认 `valid` 与 `readback_verified` 均为真。独立 `validate --json` 仅用于诊断，Lead 用 `coverage` 批量验收。
 
 ## 3. 字段与校验硬规则（一次通过不返工）
 
@@ -69,14 +75,14 @@ python tools/proofread_session.py validate --report-root <report-root> --result 
   - **机械校验铁律**：`old_error` 必须用中文引号 `「…」` 直接括起冻结 `old` 中的原字面短句（≥2字），`new_fix` 必须用 `「…」` 直接括起冻结 `new` 中的原字面短句（≥2字），否则 `assemble / validate` 会报 `evidence` 错误！
   - **TSV 表达**：`original_fix` 列填 `category|old_error|new_fix|impact`（四段用半角 `|` 分隔）或 JSON 对象字符串。
 - **日文引用默认省略**：
-  - 默认省略 `jp_location` 与 `jp_quote`，由 `assemble` 自动从本条冻结证据附入；仅当引用邻接行或补包行时才成对显式提供。
+  - 默认省略 `jp_location` 与 `jp_quote`，由 `assemble` 自动从本条冻结证据附入；引用邻接行、补包行或必要短句时成对显式提供。E 明确判定需保留全部端点。
 - **范围外发现（`discoveries`）**：
-  - 仅记录偶然注意到的切片外严重排版或错漏，字段固定为 `location / issue / needed_context`，不影响本片覆盖与判定。
+  - 发现时使用 JSON 草稿，仅记录偶然注意到的切片外严重排版或错漏，字段固定为 `location / issue / needed_context`，不影响本片覆盖与判定。
 - **自检五项核对**：
-  1. 条目数与 ID 是否恰好等于切片分配？无重复、无遗漏、无越界。
+  1. 条目数与 ID 是否恰好等于本次分配？无重复、无遗漏、无越界。
   2. 是否存在空泛理由？`保留新译` 理由均含有日文与中文对应短句。
   3. `确认误改` 是否均给出了非空最小中文替换 `proposed_cn`（属同句未动部分硬伤的须带 `【底稿遗留】`）？
   4. `original_fix` 引用的 `old_error` 与 `new_fix` 是否被 `「…」` 包裹且字面吻合？
   5. 每个 ID 是否都按本卡 §1 核过整句，包括未改部分？
 - **任务结束回复**：
-  - 子智能体回复仅需说明 `slice_id`、`attempt`、正式结果文件路径及阻断依赖（如有），无需将逐条结论或大段分析贴回聊天窗口。
+  - 子智能体回复仅需说明 `slice_id`、`attempt`、正式结果或局部草稿路径及阻断依赖（如有），无需将逐条结论或大段分析贴回聊天窗口。

@@ -8,10 +8,25 @@ from pathlib import Path
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
 
-from audit_risk import audit_risk_flags, audit_risk_details
+from audit_risk import audit_risk_flags, audit_risk_details, large_change_delta
 
 
 class AuditRiskTests(unittest.TestCase):
+    def test_shared_large_change_threshold_is_symmetric(self):
+        for n in (4, 5, 6, 7, 8):
+            with self.subTest(delta=n):
+                old, new = "甲", "甲" + "乙" * n
+                self.assertEqual(large_change_delta(old, new), n if n >= 5 else 0)
+                self.assertEqual(large_change_delta(new, old), -n if n >= 5 else 0)
+                self.assertEqual("add_large" in audit_risk_flags(old, new), n >= 5)
+                self.assertEqual("del_large" in audit_risk_flags(new, old), n >= 5)
+
+    def test_separate_markup_only_affects_layout(self):
+        # 纯文本可能含已解码的尖括号，不能重新按 HTML 提取一次。
+        flags = audit_risk_flags("甲", "甲<乙丙丁>", new_markup="<b>浜面1。</b>")
+        self.assertCountEqual(flags, ["add_large", "bold_punct"])
+        self.assertNotIn("add_large", audit_risk_flags("甲", "<p>甲<rt>乙丙丁戊己</rt></p>"))
+
     def test_negation_change(self):
         flags = audit_risk_flags("没有问题", "有问题", "問題はない")
         self.assertIn("negation", flags)

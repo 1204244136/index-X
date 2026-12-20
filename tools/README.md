@@ -185,7 +185,7 @@ python tools/check_alignment.py --jp-root .cache/epub-work/japanese-text --requi
 | C4 门禁与体检 | 只读阻断与诊断；不修内容 | 16 | strict 非零即阻断 |
 | C5 内容质量 | 字符级与语义级的内容改动；不决定译名取舍（走 skill） | 5 | 字符级规范化 0 命中 |
 | C6 检索与统计 | 只读检索与字数／页数换算；不作语义裁定 | 4 | 无（只读诊断） |
-| C0 共享内核 | 无 CLI 的共享规则与原子写入能力；不另建工作流入口 | 22 | 由调用方承担 |
+| C0 共享内核 | 无 CLI 的共享规则与原子写入能力；不另建工作流入口 | 24 | 由调用方承担 |
 
 ## C1 同步与发布
 
@@ -539,6 +539,7 @@ python tools/reorder_notes.py --root EPUB --pattern "*S1_01*" --apply --no-backu
 ```powershell
 python tools/check_echo.py --book S1_01 --book S1_02
 python tools/check_echo.py --book S1_01 --out .cache/epub-work/echo-check
+python tools/check_echo.py --book S1_01 --out <E-root> --candidates <E-root>/candidates.json
 python tools/check_echo.py --book S1_01 --include-marker-quotes   # 实验分支，候选量大
 python tools/check_echo.py --book S1_01 --no-pattern-pairs         # 关掉类 6「模式复述」
 python tools/check_echo.py --book S1_01 --no-clause-pairs          # 关掉类 7「子句跨缝」
@@ -567,6 +568,8 @@ python tools/check_echo.py --book S2_19 --cross-books S2_18        # 限定跨�
 **降噪规则**：元数据行（`<title>`／`<meta>`／`<link>`／XML 声明）不参与；含长音／重复假名串的行不进类 2 与类 4；类 3 要求**出处在引述处之前**，`fuzzy` 要求覆盖率 ≥ 0.8，不足时改看最长公共片段（≥ `--quote-frag-min` 默认 12 字且含实字、2-gram 重复率 <0.45，满足即按 `⇄片段复现` 报出）；纯专名／名词短语引文（不含平假名）不列为候选；类 4 排除中文相同、超窗口与超长行。
 
 只读、不判定、不设阈值：输出是**候选**，构成呼应与否、哪一侧该改，必须逐条回日文原文核对（流程与判定纪律见 [校对复核 skill](../.agents/skills/proofread-review/SKILL.md)）。差异性质只是提示——`实词` 不必然是异译，`虚词` 也不必然能并存；中文两侧字形不同不等于必须统一，判断依据是日语侧的语气层。
+
+`--candidates` 在常规 Markdown 之外写入新的结构化候选，适用于呼应检索，不能与 `--convention` 合用。每个候选保留类型、检出依据和全部中日端点。检索覆盖、前序卷与跳过原因单列，参与检索的可靠配对文件保留版本，包括未命中候选的文件。目标须为独立复核目录或仓库外新 JSON，拒绝覆盖，后续见[校对复核会话](#校对复核会话)。
 
 ### 全库惯例统计
 
@@ -763,7 +766,7 @@ python tools/check_speech_habits.py --export
 | --- | --- | --- | --- | --- |
 | `text_norm.py` | `python tools/text_norm.py --root EPUB --pattern "*S1_01*" [--apply] [--report 显式报告.md]` | 预览默认；字符级改写成品行内文字，不增删物理行 | 确定性规则、XML 与行数不变；规则实现唯一在本文件【无】 | `test_text_norm.py`、`test_edit_safety.py` |
 | `proofread_review.py` | `python tools/proofread_review.py --worktree` | 只读 Git 改动与日文参考；写分级 TSV／聚类 | 精确行级配对；分级和风险提示不等于裁定【无】 | `test_proofread_review.py` |
-| `proofread_session.py` | `python tools/proofread_session.py --help` | 只读清单、中日源与判定；默认预览，`--apply` 只写独立复核报告目录 | ID 对账、冻结来源、引句及报告结构；机械通过不等于语义验收【无】 | `test_proofread_session.py`、`test_proofread_packets.py`、`test_proofread_results.py` |
+| `proofread_session.py` | `python tools/proofread_session.py --help` | 只读清单、中日源与判定；默认预览，`--apply` 只写独立复核报告目录 | ID 对账、冻结来源、引句及报告结构；机械通过不等于语义验收【无】 | `test_proofread_session.py`、`test_proofread_packets.py`、`test_proofread_results.py`、`test_proofread_echo.py`、`test_proofread_planning.py` |
 | `japanese_lookup.py` | `python tools/japanese_lookup.py S3_03 04 55 --mode markup` | 只读日文缓存 | 只定位原文，不作语义判定【无】 | `test_japanese_lookup.py` |
 | `audit_risk.py` | `python tools/audit_risk.py --old "旧句" --new "新句" --jp "日文"` | 只读；终端／JSON | 仅启发式风险提示，不是裁定【无】 | `test_audit_risk.py` |
 
@@ -797,38 +800,42 @@ python tools/audit_risk.py --old "旧句" --new "新句" --jp "日文"
 
 `--worktree` 比较 HEAD 与当前工作文件的净差异，覆盖已暂存、未暂存及已暂存新增文件；同一行跨暂存区继续修改时只报告旧版本到当前版本的一条变化。规范级只自动收标点／引号／全半角体例，以及整条纯文本为独立语气词的确定替换；删除“儿”与句内语气词替换均保留在语义复核范围。
 
-产物为 `changes.tsv`、`semantic.tsv`、`spec.tsv`、`groups.txt`。TSV 使用标准 tab 分隔和 CSV 字段引用，保留字段里的双引号、制表符及换行，读取用 `csv.DictReader`。一物理行合一条记录，用最小差异分级：spec 为确定规范形状，tiny 为 ≤2 字且全属虚词，local 为 ≤12 字局部变化，rewrite 为更大变化或整段增删；spec 仅在整段最小差异都能由规范解释时放行。数字／字母不当标点剥除。
+产物为 `changes.tsv`、`semantic.tsv`、`spec.tsv`、`groups.txt`。TSV 使用标准 tab 分隔和 CSV 字段引用，保留字段里的双引号、制表符及换行，读取用 `csv.DictReader`。等长替换逐行配对，不等长连续块合为一条。末列 `diff_lines` 记录本片段实际增删行数，含无法可靠归属的过滤行时留空。用最小差异分级：spec 为确定规范形状，tiny 为 ≤2 字且全属虚词，local 为 ≤12 字局部变化，rewrite 为更大变化或整段增删；spec 仅在整段最小差异都能由规范解释时放行。数字／字母不当标点剥除。
 
 `line` 使用 Git 行级配对的新侧行号，纯删除回旧侧行号；不可用 word-diff 物理行推算。`jp` 是当前参考的同行，不证明历史提交对应关系；行数变动时人工检索上下文。lookup 按完整稳定表头解析普通系列、S5 与 S6 日期文件名，稳定名称文件保留原拼写。risk 标记包括否定、数字、疑问、字形、加粗标点、嵌套引号、受控术语、明显增删与插图映射命中（`illustration_text`，由 `enrich_rows` 对照 [插图文字映射表](../docs/illustration-text-mapping.md) 为规范级与语义级改动同步标注，命中时 `summarize` 另印 `[插图文本联动提醒]`）；加粗标点使用原始新行标签核验，纯文本分级与 TSV 列保持既有口径。它们只提示复核优先级与插图正文同步排查（未命中时静默）。人工处置和抽样范围以 [校对复核 skill](../.agents/skills/proofread-review/SKILL.md) 为准。
 
+明显增删按纯文本新旧长度差的绝对值 ≥5 标记。摘要统计原始语义级，风险标签横跨全部分级，主报告按有效语义级重算。标签类规则在同次风险扫描中读取原始新行。日文定向检索和冻结取证共用作品与表头定位，检索允许显示多个候选，冻结索引遇重复表头或路径越界阻断。
+
 ### 校对复核会话
 
-`proofread_session.py` 接续 `proofread_review.py` 的分级产物，供主控和子智能体共用。它只处理 `C` 片段清单，不自动决定语义单元或切片归属，也不替代 R4 的 `E` 呼应候选复核。流程、取舍和固定数据格式见 [复核契约](../.agents/skills/proofread-review/references/review-contract.md)。
+`proofread_session.py` 分别处理 C 校对片段和 E 呼应候选，每轮独立目录、独立分母。工作边界和格式见[复核契约](../.agents/skills/proofread-review/references/review-contract.md)。下例中 `<root>` 取本轮 C 或 E 报告目录。会话写命令先省略 `--apply` 预览，实际执行须显式加回。
 
 ```powershell
-python tools/proofread_review.py --worktree --out .cache/epub-work/proofread-review/<run-id>
-python tools/proofread_session.py init --report-root <report-root>
-python tools/proofread_session.py init --report-root <report-root> --apply
-# Lead 核完 spec／重分类、写好 slices/ids/*.txt 或显式 plan.json 后：
-python tools/proofread_session.py prepare --report-root <report-root> --plan <plan.json>
-python tools/proofread_session.py prepare --report-root <report-root> --plan <plan.json> --apply
-python tools/proofread_session.py read --report-root <report-root> --slice <slice-id> --page 1
-python tools/proofread_session.py read --report-root <report-root> --slice <slice-id> --ids C000001 --json
-python tools/proofread_session.py scaffold --report-root <report-root> --slice <slice-id> --apply
-python tools/proofread_session.py assemble --report-root <report-root> --slice <slice-id> --decisions <decisions.json> --apply
-python tools/proofread_session.py validate --report-root <report-root> --result <result.json> --json
-python tools/proofread_session.py coverage --report-root <report-root> --selection <selection.json>
+# C 和 E 分别初始化
+python tools/proofread_review.py --worktree --out <C-root>
+python tools/proofread_session.py init --report-root <C-root> --apply
+python tools/check_echo.py --book S1_01 --out <E-root> --candidates <E-root>/candidates.json
+python tools/proofread_session.py init --report-root <E-root> --echo <E-root>/candidates.json --apply
+
+# 在各自根目录内执行，先核定分级，plan 后由 Lead 确认场景与依赖
+python tools/proofread_session.py plan --report-root <root> --apply
+python tools/proofread_session.py prepare --report-root <root> --plan <root>/plan.json --write-plan --apply
+python tools/proofread_session.py read --report-root <root> --slice <slice-id> --page 1
+python tools/proofread_session.py context --report-root <root> --slice <slice-id> --item-id <id> --radius 2 --revision 1 --apply
+python tools/proofread_session.py scaffold --report-root <root> --slice <slice-id> --apply
+python tools/proofread_session.py assemble --report-root <root> --slice <slice-id> --decisions <草稿路径> --apply
+python tools/proofread_session.py validate --report-root <root> --result <正式结果路径> --json
+python tools/proofread_session.py coverage --report-root <root> --selection <root>/selection.json
+python tools/proofread_session.py coverage --report-root <root> --selection <root>/selection.json --output <root>/coverage.json --summary --apply
 ```
 
-- **初始化与冻结**：`init` 按 `changes.tsv` 数据顺序建 `manifest.tsv`；已有清单只核对并复用，不覆盖重分类或 `parent_id`。`prepare` 接受 `slices/ids/*.txt` 或 `--plan` 的 JSON，核对语义 ID 恰归一片，解析完整作品号与内容序，读取 `--jp-base`／`--cn-base`（默认日文缓存／中文归档）。配对缺失、行数不同（已登记的 `TEXTUAL_IMAGE_HEADERS` 豁免行数对齐并全量封包日文候选）、输入不匹配或预算超限阻断，不自动重切。HEAD、输入提交／diff 快照、任务授权边界和 R2 放行依据仍由 Lead 记入 `baseline.md`。
-- **产物**：`session.json` 保存清单／初始 TSV／源文件及每片取证包的 SHA-256，以 `session.sha256` 封存；`slices/packets/<slice-id>.json` 保存原始行、连续底字、注音记号和默认 N−1/N/N+1 中日上下文。新产物拒绝覆盖；日文缓存、归档和 OneDrive 全程只读。报告放现有 `.cache/epub-work/proofread-review/<run-id>/` 或显式仓库外目录；禁止写书籍目录、其它缓存目录或 OneDrive。跨物理行的 ruby／rt／rp 及无法与中文源匹配的差异条目阻断，需提供行号稳定且匹配的工作源；在总行数保持对齐的前提下，hunk 合并多行新增（` ‖ `）与行序调整导致的纯删除条目分别按连续多行证据和当前行中文对照封包，旧译仍留在目标行时照常判为源版本不符阻断。
-- **预算**：每片至多 150 条、3 文件、400 行 diff，实际输入字符预算默认 60000，可用 `--max-input-chars` 显式调整并在计划说明依据；文件数上限可用 `--max-files` 显式调整（默认 3）。工具不凭估计宣布实际 diff 门禁通过；未提供实测值时明确列为 Lead 待核。字节数、输入字符数和 token 数不等价。
-- **阅读**：`read` 支持 `--ids`、单个 `--flag`、`--page`／`--page-size`（默认 30）、`--context 0|1` 和 `--json`；自动去重同页已展示的邻接行、折叠无注音行的重复展示，并为 `tiny/local` 条目展示最小差异。分页和过滤只改变展示，不减少分配分母；越界 ID 直接失败。每次读取核对冻结输入与来源，漂移须另建轮次。
-- **补充上下文**：Lead 用 `context --report-root … --slice … --item-id … --radius 2 --revision 1 [--apply]` 按具体依赖输出该条补包到 `slices/context/<slice-id>/<item-id>.c1.json`；窗口限制 1–10 行，来自同一冻结源，不改变原包和所属 ID。更远或跨文件依赖由 Lead 明确取证并按契约处理，不把整章作为默认窗口。
-- **装配**：子智能体编写逐条决策草稿，可用 `scaffold` 生成按分配 ID 排序的决策草稿骨架；`assemble --decisions` 同时支持标准 JSON 草稿或紧凑 TSV 草稿，自动添加身份与冻结原文引用；已有显式引用必须成对提供，工具保留并验证。缺判定、缺理由、漏项、重复或越界都失败，不自动补成保留。`--attempt 1|2` 对应语义取证轮次；`--revision N` 只保存同 attempt 的格式修订 `.rN.json`，不能改已记录的语义判定与证据。
-- **独立验收与覆盖**：`validate` 返回 `structure / evidence / input` 问题及具体 ID，实际对照所引日文位置，允许原始行、连续底字和注音记号的等价表示；位置有效不等于引句通过。`coverage` 按显式 selection 的结果路径、在计划顺序中统计 `T/S/M/K/R/H/U`，失效或缺失结果整片归 U；H/U 阻断完成。`ready_for_lead_acceptance` 只说明可以交 Lead 语义验收，不授权回改、同步或提交，也不自动生成通过结论。回改前的覆盖快照与新验收轮生命周期见复核契约。
-
-`init / prepare / context / scaffold / assemble / coverage` 默认只预览；显式 `--apply` 才写新报告产物。`coverage --apply` 还须给本轮目录内的 `--output`。`read / validate` 只输出；`validate` 或 `coverage` 有阻断返回 1，成功返回 0。格式修复和语义重审的分支以复核契约为准。
+- **初始化**。C 按 `changes.tsv` 顺序分配 ID，已有清单只核对，保留重分类及 `parent_id`。E 使用 `--echo` 导入候选，来源及人工补入的端点随 `candidates.json` 封存。有效候选可以为零，零配对则拒绝建轮。检索缺口不会因候选已审完而自动消失。
+- **提议与冻结**。`plan` 将分文件工作量、连续区间、风险、高频差异和建议分片写入 `plan.json`。E 按首端归属，另列全部端点分布。建议按同作品连续分组，不自行判断语义边界或派发。`prepare` 接受定稿 `--plan` 或已有 `slices/ids/*.txt`。前者可加 `--write-plan` 同批生成 `slices/plan.md` 和 ID 清单。两个命令均支持 `--jp-base` 和 `--cn-base`，默认日文缓存和中文归档。核对配对、实际行与有效 ID 唯一归属，禁止跨轮覆盖。授权、基准与语义取舍由 Lead 记录。
+- **预算**。每片 ≤150 条，默认 ≤3 文件（`--max-files`），C ≤400 行 diff，E ≤400 个端点位置。C 有全量计数时自动求和并核对显式值，缺项保留已知和与下界，未知项每条估计两行，缺实测值时由 Lead 补核。`--max-input-chars` 默认 60000，按每页 30 条、含邻接的标准文本页总字符数计算；`--max-packet-chars` 单独限制存储字符，默认不限。两者均为字符数，不能推算模型 Token。超限须调整后再冻结。
+- **产物**：`session.json` 保存清单／原始输入／源文件及每片取证包的 SHA-256，以 `session.sha256` 封存；v2 的 `slices/packets/<slice-id>.json` 按来源和物理行共享日文证据，各 ID 保留有序窗口，兼容读取 v1。包内保存原始行、连续底字、注音记号和默认 N−1/N/N+1 中日上下文。新产物拒绝覆盖；日文缓存、归档和 OneDrive 全程只读。报告放现有 `.cache/epub-work/proofread-review/<run-id>/` 或显式仓库外目录；禁止写书籍目录、其它缓存目录或 OneDrive。跨物理行的 ruby／rt／rp 及无法与中文源匹配的差异条目阻断，需提供行号稳定且匹配的工作源；在总行数保持对齐的前提下，hunk 合并多行新增（` ‖ `）与行序调整导致的纯删除条目分别按连续多行证据和当前行中文对照封包，旧译仍留在目标行时照常判为源版本不符阻断。
+- **读取与补包**。`read` 支持 `--ids`、`--flag`、`--page`、`--page-size`（默认 30）、`--context 0|1`、`--json`。标准文本折叠同页已显示邻行和重复注音，显示局部最小差异或 E 的全部端点。分页不改变归属与预算。`context` 仅对本 ID 生成同文件半径 1–10 行的独立补包，E 可指定 `--endpoint`（从 1 起）。每次命令独立核对冻结摘要和来源，命令内复用已验证的清单、来源与取证包。
+- **装配与重审**。`scaffold` 生成判定与理由留空的 JSON 骨架。`assemble` 接受显式五字段 TSV 或 JSON，可成对附加引用；缺列、越界、空判定、空理由均失败。省略引用时按本条附上冻结证据。E 明确判定须引用所有端点，出处未定位只允许 H/U。写后逐字节回读，返回 `valid` 与 `readback_verified`。同次纯格式修订用 `--revision N`，不得改变任何事实或判定。整片重审用 `--attempt 2`，局部重审另加 `--retry-from <同片 a1 正式结果> --ids <有序子集> --retry-reason <理由>`，只提交对应草稿，工具继承其余记录并验证完整结果。
+- **验收与报告**。`validate --json` 供单片诊断，区分 `structure / evidence / input`。`coverage` 批量验证选定文件、引句、修订链及局部继承，按计划顺序汇总 `T/S/M/K/R/H/U`，局部结果必须由 Lead 独立指定首轮文件名与 ID。无效或缺失片整片 U，H/U 阻断完成。`--apply` 必须指定轮内新 `--output`，可加 `--summary` 同批产生 `review-summary.md` 草稿。不完整时仅允许具名中间快照，保留最终路径。`validate / coverage` 成功返回 0，有阻断返回 1。`ready_for_lead_acceptance` 只反映机械条件，人工验收、专项覆盖与执行状态须另行记录。
 
 ## C6 检索与统计
 
@@ -951,6 +958,8 @@ python tools/tests/run_tests.py
 | `notes_core.py` | 无 CLI（共享模块） | Note 解析和阅读顺序 | 【无】 | `test_docx_and_notes.py` |
 | `path_safety.py` | 无 CLI（共享模块） | ZIP 路径安全、解包残留识别与显式报告目标冲突检查 | 【无】 | `test_path_safety.py` |
 | `proofread_packets.py` | 无 CLI（共享模块） | 复核清单、冻结来源与逐片读取，写入仅由显式 apply 入口触发 | 【无】 | `test_proofread_packets.py` |
+| `proofread_planning.py` | 无 CLI（共享模块） | 按有效清单生成工作量及分片建议，从定稿与验收结果派生人读计划和报告草稿 | 【无】 | `test_proofread_planning.py` |
+| `proofread_echo.py` | 无 CLI（共享模块） | 连接呼应候选、E 清单与配对证据，拒绝零配对及源漂移 | 【无】 | `test_proofread_echo.py` |
 | `proofread_results.py` | 无 CLI（共享模块） | 显式判定装配、日文引句核验和有效报告对账 | 【无】 | `test_proofread_results.py` |
 | `sync_core.py` | 无 CLI（共享模块） | 差异、镜像、上传状态、拉取状态、预发布书目读取、分支同步范围与只读日文参考路径 | 【无】 | `test_publish_auto.py`、`test_sync_and_rename.py`、`test_prerelease.py` |
 | `xhtml_slots.py` | 无 CLI（共享模块） | 固定行模板 L1–L6 的槽位行号与名称常量；译注页固定 h1 常量 `NOTE_H1` | 【无】 | 由调用方测试覆盖：`test_alignment.py`、`test_bw_preprocess.py`、`test_heading_breaks.py` |

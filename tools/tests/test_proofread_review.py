@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from contextlib import redirect_stdout
+from unittest.mock import patch
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
@@ -29,6 +30,8 @@ from proofread_review import (  # noqa: E402
     write_tsv,
     summarize,
 )
+from audit_risk import audit_risk_flags  # noqa: E402
+from check_illustration_mapping import load_cn_anchors  # noqa: E402
 
 # 两个文件交错的 diff：用于验证片段不会串到别的文件上
 DIFF = '''diff --git "a/EPUB/【S3_01】x 01X/OEBPS/Text/S3_01-03_Chapter1.xhtml" "b/EPUB/【S3_01】x 01X/OEBPS/Text/S3_01-03_Chapter1.xhtml"
@@ -89,6 +92,22 @@ def g(old, new):
 
 
 class ParseWordDiffTests(unittest.TestCase):
+    def test_diff_lines_count_raw_additions_and_deletions(self):
+        self.assertEqual([r["diff_lines"] for r in parse_diff_rows(MULTILINE_HUNK_DIFF, "x")],
+                         ["2", "2", "2", "2"])
+        for body, expected in (
+            ("@@ -2,3 +2 @@\n-甲\n-乙\n-丙\n+丁", "4"),
+            ("@@ -2 +2,2 @@\n-甲\n+乙\n+丙", "3"),
+            ("@@ -1,0 +2 @@\n+甲", "1"),
+            ("@@ -2 +1,0 @@\n-甲", "1"),
+            ("@@ -2 +2 @@\n---旧\n+++新", "2"),
+            ("@@ -2,2 +2,2 @@\n-<p/>\n-甲\n+<hr/>\n+乙", ""),
+            ("@@ invalid @@\n-甲\n+乙", ""),
+        ):
+            with self.subTest(body=body):
+                rows = parse_diff_rows("diff --git a/x b/x\n" + body, "test")
+                self.assertEqual([r["diff_lines"] for r in rows], [expected])
+
     def test_extraction_preserves_readings_but_excludes_script_and_style(self):
         self.assertEqual(to_text(
             '<style>ignored</style><p>魔術<rt>まじゅつ</rt> &amp; 光</p>'
@@ -209,7 +228,8 @@ class WorktreeCollectionTests(unittest.TestCase):
                                          "--no-jp", "--no-audit"])
             self.assertEqual(result, 0)
             with (report / "changes.tsv").open(encoding="utf-8", newline="") as stream:
-                self.assertEqual(len(list(csv.DictReader(stream, delimiter="\t"))), 4)
+                exported = list(csv.DictReader(stream, delimiter="\t"))
+                self.assertCountEqual([r["diff_lines"] for r in exported], ["2", "2", "2", "1"])
 
 
 class SpecKindTests(unittest.TestCase):
@@ -318,6 +338,23 @@ class MinimalDiffTests(unittest.TestCase):
 
 
 class EnrichRowsTests(unittest.TestCase):
+    def test_one_audit_per_row_and_separate_summary_denominators(self):
+        rows = parse_diff_rows("diff --git a/x b/x\n@@ -1,2 +1,2 @@\n"
+                               "-甲\n-乙\n+甲乙丙丁戊己\n+乙！！！！！", "test")
+        for row in rows:
+            row["work"] = "S1_01"
+            row["grade"], row["kind"] = grade(row)
+        with patch("proofread_review.audit_risk_flags", wraps=audit_risk_flags) as audit:
+            enrich_rows(rows, enable_jp=False)
+        self.assertEqual(audit.call_count, 2)
+        self.assertEqual([r["grade"] for r in rows], ["local", "spec"])
+        self.assertTrue(all("add_large" in r["flags"].split(",") for r in rows))
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            summarize(rows, "report")
+        self.assertIn("明显增补(new-old>=5) 1（原始语义级）", buf.getvalue())
+        self.assertRegex(buf.getvalue(), r"add_large\s+2")
+
     def test_date_filename_extracts_existing_japanese_evidence(self):
         with tempfile.TemporaryDirectory() as directory:
             book = Path(directory) / "【S6_24.06.07】日本語" / "item" / "xhtml"
@@ -405,7 +442,7 @@ class TsvRoundTripTests(unittest.TestCase):
             write_tsv(str(output), [row])
             with output.open(encoding="utf-8", newline="") as stream:
                 recovered = list(csv.DictReader(stream, delimiter="\t"))
-        self.assertEqual(recovered, [row])
+        self.assertEqual(recovered, [dict(row, diff_lines="")])
 
 
 class ReferenceCoverageTests(unittest.TestCase):
@@ -465,12 +502,14 @@ class IllustrationTextAlertTests(unittest.TestCase):
                     "jp": "",
                 },
             ]
-            enrich_rows(rows, repo_root=tmp, enable_jp=False, enable_audit=True, illustration_doc=str(doc))
-            self.assertIn("illustration_text", rows[0]["flags"])
-            self.assertEqual(rows[1]["flags"], "")
-            buf = io.StringIO()
-            with redirect_stdout(buf):
-                summarize(rows, tmp, enable_jp=False, repo_root=tmp, illustration_doc=str(doc))
+            with patch("proofread_review.load_cn_anchors", wraps=load_cn_anchors) as load_index:
+                enrich_rows(rows, repo_root=tmp, enable_jp=False, enable_audit=True, illustration_doc=str(doc))
+                self.assertIn("illustration_text", rows[0]["flags"])
+                self.assertEqual(rows[1]["flags"], "")
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    summarize(rows, tmp, enable_jp=False, repo_root=tmp, illustration_doc=str(doc))
+                self.assertEqual(load_index.call_count, 1)
             out = buf.getvalue()
             self.assertIn("[插图文本联动提醒]", out)
             self.assertIn("S1_02-Illustrations3.jpg", out)

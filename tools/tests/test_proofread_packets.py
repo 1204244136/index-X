@@ -134,6 +134,151 @@ class PacketTests(unittest.TestCase):
             f.prepare(apply=True)
         self.assertEqual((f.root / "session.json").read_bytes(), before)
 
+    def test_shared_lines_expand_only_in_the_owning_windows(self):
+        f = self.fixture([Fixture.row(), Fixture.row(line="4", new="新乙")])
+        f.init()
+        f.plan()
+        expanded = packets.build_review_items(f.root, cn_base=f.cn, jp_base=f.jp)
+        info = f.prepare(apply=True)["slices"][0]
+        path = f.root / info["packet"]
+        compact = json.loads(path.read_bytes())
+        self.assertEqual(compact["schema_version"], 2)
+        self.assertEqual(len(compact["rows"]), 4)
+        left, right = compact["items"]
+        self.assertEqual(left["context"][1]["ref"], right["evidence"][0])
+        review = packets.load_review(f.root)
+        self.assertEqual(review.session["kind"], "C")
+        self.assertEqual(review.manifest, expanded.manifest)
+        self.assertEqual(review.packet("s01")["items"], list(expanded.items.values()))
+        self.assertNotIn("rows", review.packet("s01"))
+        single = packets.read_packet(f.root, "s01", item_ids=["C000001"])
+        self.assertEqual([row["line"] for row in single["items"][0]["context"]], [2, 4])
+        self.assertNotIn("rows", single)
+        self.assertNotIn("cn", review.packet("s01")["items"][1]["evidence"][0])
+        with self.assertRaisesRegex(ValueError, "未知 slice_id"):
+            review.packet("no-such-slice")
+
+    def test_resealed_invalid_pool_references_do_not_resolve(self):
+        for i, ref in enumerate((-1, True, 100, {"ref": 0, "line": 99}, 0)):
+            with self.subTest(ref=ref):
+                f = self.fixture(name=f"invalid-ref-{i}").freeze()
+                session = packets.load_session(f.root)
+                part = session["slices"][0]
+                path = f.root / part["packet"]
+                raw = json.loads(path.read_bytes())
+                raw["items"][0]["context"][0] = ref
+                path.write_bytes(json.dumps(raw).encode())
+                part["sha256"] = packets.sha256_file(path)
+                f.reseal_session(session)
+                with self.assertRaisesRegex(ValueError, "冻结 packet"):
+                    packets.load_review(f.root)
+
+    def test_legacy_expanded_packets_still_verify_before_use(self):
+        f = self.fixture().freeze()
+        review = packets.load_review(f.root)
+        session, packet = review.session, review.packet("s01")
+        session["schema_version"] = packet["schema_version"] = 1
+        for key in ("kind", "max_packet_chars", "reading_page_size"):
+            session.pop(key)
+        part = session["slices"][0]
+        path = f.root / part["packet"]
+        data = json.dumps(packet, ensure_ascii=False, indent=2) + "\n"
+        path.write_bytes(data.encode("utf-8"))
+        part.pop("packet_chars")
+        part.update(input_chars=len(data), sha256=packets.sha256_file(path))
+        f.reseal_session(session)
+        self.assertEqual(packets.load_packet(f.root, "s01"), packet)
+        path.write_bytes(path.read_bytes() + b" ")
+        with self.assertRaisesRegex(ValueError, "已变化"):
+            packets.load_review(f.root)
+
+    def test_each_command_loads_every_packet_once_and_checks_other_slices(self):
+        f = self.fixture([Fixture.row(), Fixture.row(line="4", new="新乙")])
+        f.init()
+        f.plan([{"slice_id": "s01", "item_ids": ["C000001"]},
+                {"slice_id": "s02", "item_ids": ["C000002"]}])
+        f.prepare(apply=True)
+        for run in (lambda: packets.read_packet(f.root, "s01"),
+                    lambda: packets.source_context(f.root, "s01", "C000001")):
+            with mock.patch.object(packets, "_read_json", wraps=packets._read_json) as read_json, \
+                    mock.patch.object(packets, "_changes", wraps=packets._changes) as changes:
+                run()
+                self.assertCountEqual([call.args[0].name for call in read_json.call_args_list],
+                                      ["session.json", "s01.json", "s02.json"])
+                self.assertEqual(changes.call_count, 1)
+        other = f.root / "slices/packets/s02.json"
+        other.write_bytes(other.read_bytes() + b" ")
+        with self.assertRaisesRegex(ValueError, "已变化"):
+            packets.read_packet(f.root, "s01")
+
+    def test_separate_render_and_packet_budgets_use_the_same_planning_inputs(self):
+        f = self.fixture([Fixture.row() for _ in range(31)])
+        f.init()
+        f.plan()
+        expanded = packets.build_review_items(f.root, jp_base=f.jp, cn_base=f.cn)
+        items = list(expanded.items.values())
+        chars = packets.reading_chars(f.root.name, "s01", items)
+        stored = packets.packet_chars(f.root.name, "s01", items)
+        self.assertNotEqual(stored, chars)
+        with self.assertRaisesRegex(ValueError, "取证包.*超过预算"):
+            f.prepare(max_packet_chars=stored - 1, apply=True)
+        with self.assertRaisesRegex(ValueError, "输入.*超过预算"):
+            f.prepare(max_input_chars=chars - 1, apply=True)
+        with self.assertRaisesRegex(ValueError, "max_packet_chars"):
+            f.prepare(max_packet_chars=True)
+        self.assertFalse((f.root / "session.json").exists())
+        part = f.prepare(max_input_chars=chars, max_packet_chars=stored, apply=True)["slices"][0]
+        self.assertEqual(part["packet_chars"], len((f.root / part["packet"]).read_text(encoding="utf-8")))
+        rendered = [packets.render_packet(packets.read_packet(f.root, "s01", page=p, page_size=30))
+                    for p in (1, 2)]
+        self.assertEqual(part["input_chars"], sum(map(len, rendered)))
+        self.assertEqual(part["input_chars"], chars)
+
+    def test_measured_diff_is_summed_and_cannot_be_overridden(self):
+        f = self.fixture([Fixture.row(diff_lines="3"), Fixture.row(line="4", new="新乙", diff_lines="5")])
+        f.init()
+        f.plan([{"slice_id": "s01", "item_ids": ["C000001", "C000002"]}])
+        preview = f.prepare()
+        self.assertTrue(preview["diff_budget_verified"])
+        self.assertEqual(preview["slices"][0]["diff_lines"], 8)
+        self.assertEqual(preview["warnings"], [])
+        f.plan()
+        with self.assertRaisesRegex(ValueError, "与实测合计 8 不符"):
+            f.prepare(apply=True)
+        self.assertFalse((f.root / "session.json").exists())
+        f.plan([{"slice_id": "s01", "item_ids": ["C000001", "C000002"], "diff_lines": 8}])
+        self.assertTrue(f.prepare(apply=True)["diff_budget_verified"])
+        for value, message in (("401", "硬边界"), ("0", "正整数"), ("bad", "正整数")):
+            f = self.fixture([Fixture.row(diff_lines=value)], name=f"bad-lines-{value}")
+            f.init()
+            f.plan([{"slice_id": "s01", "item_ids": ["C000001"]}])
+            with self.subTest(diff_lines=value), self.assertRaisesRegex(ValueError, message):
+                f.prepare()
+
+    def test_mixed_diff_measurements_preserve_lower_bound_and_estimate(self):
+        f = self.fixture([Fixture.row(diff_lines=n) for n in ("200", "", "100")])
+        f.init()
+        part = {"slice_id": "s01", "item_ids": ["C000001", "C000002", "C000003"]}
+        f.plan([part])
+        result = f.prepare()
+        frozen = result["slices"][0]
+        self.assertIsNone(frozen["diff_lines"])
+        self.assertEqual(frozen["diff_lines_min"], 301)
+        self.assertEqual(frozen["diff_lines_estimate"], 302)
+        self.assertFalse(result["diff_budget_verified"])
+        f.plan([dict(part, diff_lines=300)])
+        with self.assertRaisesRegex(ValueError, "下界 301"):
+            f.prepare(apply=True)
+        f.plan([dict(part, diff_lines=301)])
+        self.assertTrue(f.prepare()["diff_budget_verified"])
+        f.rows[2]["diff_lines"] = "250"
+        f.write_changes()
+        for plan in (part, dict(part, diff_lines=4)):
+            f.plan([plan])
+            with self.subTest(plan=plan), self.assertRaisesRegex(ValueError, "硬边界.*451"):
+                f.prepare(apply=True)
+        self.assertFalse((f.root / "session.json").exists())
+
     def test_read_filter_page_and_render_do_not_modify_packets(self):
         f = self.fixture([Fixture.row(), Fixture.row(line="4", new="新乙", flags="other")]).freeze()
         packet_path = f.root / "slices/packets/s01.json"
@@ -172,6 +317,9 @@ class PacketTests(unittest.TestCase):
                 packets.source_context(f.root, "s01", "C000001", **kwargs)
         with self.assertRaisesRegex(ValueError, "不属于本片"):
             packets.source_context(f.root, "s01", "C999999")
+        for endpoint in (0, 2, True):
+            with self.subTest(endpoint=endpoint), self.assertRaisesRegex(ValueError, "endpoint"):
+                packets.source_context(f.root, "s01", "C000001", endpoint=endpoint)
 
     def test_plan_requires_exact_unique_ownership(self):
         cases = [[], [{"slice_id": "s01", "item_ids": ["C000001", "C000001"]}],
@@ -398,7 +546,7 @@ class PacketTests(unittest.TestCase):
         self.assertEqual(len(content["items"]), 2)
         self.assertEqual([it["item_id"] for it in content["items"]], ["C000001", "C000002"])
         for it in content["items"]:
-            self.assertEqual(it["decision"], "保留新译")
+            self.assertEqual(it["decision"], "")
             self.assertEqual(it["reason"], "")
             self.assertIsNone(it["proposed_cn"])
             self.assertIsNone(it["original_fix"])

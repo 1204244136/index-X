@@ -10,7 +10,7 @@
 
 产物（默认 `.cache/epub-work/proofread-review/`）：
 
-- `changes.tsv`  全部片段：`commit / 作品 / 文件 / 行号 / 级别 / 子类 / 旧 / 新`
+- `changes.tsv`  全部片段，含原始分级、风险、日文及可核实的增删行数
 - `semantic.tsv` 需要回原文判断的片段（`tiny` / `local` / `rewrite`）
 - `spec.tsv`     规范确定性改动（`spec`）：可批量放行，不进 semantic
 - `groups.txt`   语义级按「最小差异」聚类，样例只给差异上下文
@@ -27,10 +27,7 @@
 规范级只收可由文本形状确定的体例调整（见 `spec_kind`）。删除「儿」以及句内的语气词替换
 需要区分实义词与语气表达，保留在 `semantic.tsv` 逐条判断。
 
-回查原文：`semantic.tsv` / `groups.txt` 只给「旧 => 新」，判定对错要回日文原文。
-日文缓存 `S3_01-NN.xhtml` 与中文 `S3_01-NN_*.xhtml` 按内容序 NN 一一对应
-（01=序章 / 02=行间一 / 03=第一章 … 11=终章）；文件内部不是逐行对齐，按关键字检索。
-需要把日文抽成纯文本时用 `xhtml_text.text_of`，本工具不重复实现。
+日文列按表头与物理行定位，供初筛。冻结会话另行核对来源版本、配对和行数。
 
 依赖：`epub_ids.work_id`（作品号解析）、`xhtml_text.text_of`（XHTML -> 纯文本）。
 """
@@ -52,7 +49,7 @@ else:
 from xhtml_text import text_of
 from epub_ids import work_id
 from japanese_lookup import JapaneseSourceLookup, DEFAULT_JP_BASE, strip_ruby_markup
-from audit_risk import audit_risk_flags, load_ruling_terms
+from audit_risk import LARGE_CHANGE_CHARS, audit_risk_flags, large_change_delta, load_ruling_terms
 from check_illustration_mapping import load_cn_anchors
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -204,6 +201,7 @@ def parse_diff_rows(text: str, label: str) -> list[dict]:
     rows: list[dict] = []
     cur_file = "?"
     old_no, new_no = 0, 0
+    in_hunk = False
     olds: list[tuple[str, int]] = []
     news: list[tuple[str, int]] = []
 
@@ -215,26 +213,32 @@ def parse_diff_rows(text: str, label: str) -> list[dict]:
         if len(o_list) == len(n_list):
             pairs = [(o, n, nl or ol, markup) for o, n, (_, ol), (markup, nl)
                      in zip(o_list, n_list, olds, news)]
+            # 空标签等被过滤的物理行无法可靠分配给同一段中剩余的片段。
+            measured = "2" if all(o or n for o, n, _, _ in pairs) else ""
         else:
             pairs = [(" ‖ ".join(o_list), " ‖ ".join(n_list),
                       news[0][1] if news else olds[0][1], "\n".join(x for x, _ in news))]
+            measured = str(len(olds) + len(news))
         for old, new, ln, new_markup in pairs:
             if not old and not new:
                 continue
             rows.append({"commit": label, "file": cur_file, "line": str(ln),
-                         "old": old, "new": new, "_new_markup": new_markup})
+                         "old": old, "new": new, "_new_markup": new_markup,
+                         "diff_lines": measured if in_hunk else ""})
 
     for line in text.split("\n"):
         if line.startswith("diff --git"):
             flush()
             olds, news = [], []
+            in_hunk = False
             cur_file = os.path.basename(parse_diff_file(line))
         elif line.startswith("@@"):
             flush()
             olds, news = [], []
             m = HUNK_RE.match(line)
+            in_hunk = m is not None
             old_no, new_no = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
-        elif line.startswith(("---", "+++", "index ")):
+        elif not in_hunk and line.startswith(("---", "+++", "index ")):
             continue
         elif line.startswith("-"):
             olds.append((line[1:], old_no))
@@ -314,13 +318,13 @@ def grade(row: dict) -> tuple[str, str]:
 
 def render_groups(rows: list[dict]) -> str:
     groups: dict[tuple[str, str], list[dict]] = defaultdict(list)
-    long_rows: list[dict] = []
+    long_rows: list[tuple[dict, str, str]] = []
     for r in rows:
         mo, mn = minimal_diff(r["old"], r["new"])
         if len(mo) <= LONG_DIFF and len(mn) <= LONG_DIFF:
             groups[(mo, mn)].append(r)
         else:
-            long_rows.append(r)
+            long_rows.append((r, mo, mn))
 
     out = []
     for (mo, mn), vs in sorted(groups.items(), key=lambda kv: -len(kv[1])):
@@ -332,8 +336,7 @@ def render_groups(rows: list[dict]) -> str:
         out.append("")
     if long_rows:
         out.append("========== 整句/整段重写  count=%d ==========" % len(long_rows))
-        for r in long_rows:
-            mo, mn = minimal_diff(r["old"], r["new"])
+        for r, mo, mn in long_rows:
             out.append("%s\t%s\tL%s\t-%s\t+%s"
                        % (r["commit"], r["file"], r["line"],
                           clip(r["old"], mo), clip(r["new"], mn)))
@@ -346,7 +349,8 @@ def render_groups(rows: list[dict]) -> str:
 # 输出与模块化增强（日文提取 + 风险审计）
 # --------------------------------------------------------------------------
 
-COLUMNS = ["commit", "work", "file", "line", "grade", "kind", "flags", "old", "new", "jp"]
+COLUMNS = ["commit", "work", "file", "line", "grade", "kind", "flags", "old", "new", "jp",
+           "diff_lines"]
 
 
 def _load_illustration_index(
@@ -360,6 +364,12 @@ def _load_illustration_index(
     return {} if errors else exact
 
 
+def _illustration_key(row: dict) -> tuple[str, str, int] | None:
+    if not str(row.get("line", "")).isdigit():
+        return None
+    return row.get("work", ""), os.path.basename(row.get("file", "")), int(row["line"])
+
+
 def enrich_rows(
     rows: list[dict],
     repo_root: str = REPO_ROOT,
@@ -368,8 +378,8 @@ def enrich_rows(
     enable_audit: bool = True,
     illustration_doc: str | None = None,
 ) -> None:
+    """自动关联日文原文对应行，执行启发式语义与规范风险诊断。"""
     cn_anchors = _load_illustration_index(repo_root, illustration_doc) if enable_audit else {}
-    """模块化增强：自动关联日文原文对应行，并执行启发式语义与规范风险诊断。"""
     lookup = JapaneseSourceLookup(repo_root, jp_base_dir) if enable_jp else None
     # 裁定表登记的「成品旧译」纳入受控术语标记：此前只传日文与新旧译，
     # 复核片段里出现已裁定回退（如把裁定写法改回旧译）时不会有风险标签。
@@ -389,27 +399,15 @@ def enrich_rows(
         r["jp"] = jp_text
 
         # 2. 启发式风险标记
-        flags_str = ""
+        flags = []
+        r.pop("_illustration_matches", None)
         if enable_audit:
-            # 规范级（spec）通常由体例决定，但若有加粗标点或日文新字体残留依然可测；
-            # 传给风险审计的日文使用 strip_ruby_markup 快速剥除注音，确保正则匹配不受假名粘连干扰
-            fl = audit_risk_flags(r.get("old", ""), r.get("new", ""), strip_ruby_markup(jp_text),
-                                  extra_terms=ruling_terms)
-            # 标签风险读取原始新行；其余提示继续使用报告的纯文本口径。
-            if "_new_markup" in r and "bold_punct" not in fl:
-                markup_flags = audit_risk_flags("", r["_new_markup"])
-                if "bold_punct" in markup_flags:
-                    fl.append("bold_punct")
-            if fl:
-                flags_str = ",".join(fl)
-        if cn_anchors and str(r.get("line", "")).isdigit():
-            key = (r.get("work", ""), os.path.basename(r.get("file", "")), int(r["line"]))
-            if key in cn_anchors:
-                cur_flags = [x for x in flags_str.split(",") if x]
-                if "illustration_text" not in cur_flags:
-                    cur_flags.append("illustration_text")
-                flags_str = ",".join(cur_flags)
-        r["flags"] = flags_str
+            flags = audit_risk_flags(r.get("old", ""), r.get("new", ""), strip_ruby_markup(jp_text),
+                                     new_markup=r.get("_new_markup"), extra_terms=ruling_terms)
+        if cn_anchors and (key := _illustration_key(r)) in cn_anchors:
+            flags.append("illustration_text")
+            r["_illustration_matches"] = cn_anchors[key]
+        r["flags"] = ",".join(flags)
 
 
 def write_tsv(path: str, rows: list[dict]) -> None:
@@ -433,15 +431,14 @@ def summarize(
     grades = Counter(r["grade"] for r in rows)
     kinds = Counter(r["kind"] for r in rows if r["grade"] == "spec")
     semantic = [r for r in rows if r["grade"] != "spec"]
-    grown = [r for r in semantic if len(r["new"]) - len(r["old"]) >= 5]
-    shrunk = [r for r in semantic if len(r["old"]) - len(r["new"]) >= 5]
+    deltas = [large_change_delta(r["old"], r["new"]) for r in semantic]
     print("改动片段 %d 条 -> %s" % (len(rows), out_dir))
     for k in ("rewrite", "local", "tiny", "spec"):
         print("  %-8s %d" % (k, grades.get(k, 0)))
     if kinds:
         print("    规范级明细 %s" % " ".join("%s=%d" % (k, n) for k, n in kinds.most_common()))
-    print("  明显增补(new-old>=5) %d" % len(grown))
-    print("  明显删减(old-new>=5) %d  <- 误删实义成分的高发区" % len(shrunk))
+    print(f"  明显增补(new-old>={LARGE_CHANGE_CHARS}) {sum(d > 0 for d in deltas)}（原始语义级）")
+    print(f"  明显删减(old-new>={LARGE_CHANGE_CHARS}) {sum(d < 0 for d in deltas)}（原始语义级）")
     print("  需要回原文的片段 %d（semantic.tsv）" % len(semantic))
 
     # 日文原文覆盖统计
@@ -460,7 +457,7 @@ def summarize(
     all_flags = [f for r in rows for f in r.get("flags", "").split(",") if f]
     if all_flags:
         flag_counts = Counter(all_flags)
-        print("  风险标记检出:")
+        print("  风险标记检出（全部片段，含规范级）:")
         for fl, cnt in flag_counts.most_common():
             print("    %-16s %d" % (fl, cnt))
 
@@ -469,18 +466,15 @@ def summarize(
         print("  %-10s %d" % (name, n))
     illu_rows = [r for r in rows if "illustration_text" in r.get("flags", "").split(",")]
     if illu_rows:
-        cn_anchors = _load_illustration_index(repo_root, illustration_doc)
+        # 直接汇总已导出的 TSV 时没有内存中的命中详情，才需要重新查表。
+        cn_anchors = (_load_illustration_index(repo_root, illustration_doc)
+                      if any("_illustration_matches" not in r for r in illu_rows) else {})
         print(
             f"\n[插图文本联动提醒] 检出 {len(illu_rows)} 处改动命中彩色插图对应正文行"
             "（请同步更新 docs/illustration-text-mapping.tsv 对应正文行号／原句，如涉及待重嵌状态或清单请同步 .md，并在最终回复末尾额外提醒用户受影响的中文插图）："
         )
         for r in illu_rows:
-            key = (
-                (r.get("work", ""), os.path.basename(r.get("file", "")), int(r["line"]))
-                if str(r.get("line", "")).isdigit()
-                else None
-            )
-            matched = cn_anchors.get(key, []) if key else []
+            matched = r.get("_illustration_matches") or cn_anchors.get(_illustration_key(r), [])
             imgs = ", ".join(dict.fromkeys(m["中文图片"] for m in matched if m.get("中文图片") not in {"", "—"})) or "未关联图片名"
             img_txts = " / ".join(dict.fromkeys(m["中文图片文字"] for m in matched if m.get("中文图片文字") not in {"", "—"}))
             detail = f"｜图上「{img_txts}」" if img_txts else ""

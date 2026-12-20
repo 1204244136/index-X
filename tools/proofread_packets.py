@@ -11,11 +11,13 @@ import os
 import re
 import tempfile
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 
 from epub_ids import book_id, header_of, work_id
 from alignment_rules import TEXTUAL_IMAGE_HEADERS
-from japanese_lookup import strip_rt_and_tags, to_ruby_markup
+from japanese_lookup import source_index, to_ruby_markup
+from xhtml_text import physical_lines, strip_rt_and_tags
 from proofread_review import minimal_diff, to_text
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -23,6 +25,7 @@ REPORT_BASE = REPO_ROOT / ".cache" / "epub-work" / "proofread-review"
 MANIFEST_COLUMNS = ("item_id", "commit", "work", "file", "line", "old", "new",
                     "source_grade", "effective_grade", "parent_id")
 GRADES = frozenset({"spec", "tiny", "local", "rewrite"})
+READING_PAGE_SIZE = 30
 SLICE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,159}\Z")
 
 
@@ -113,10 +116,24 @@ def _changes(root: Path) -> list[dict]:
     return rows
 
 
+def _is_echo(root: Path) -> bool:
+    if not (root / "candidates.json").is_file():
+        return False
+    if (root / "changes.tsv").exists():
+        raise ValueError("呼应候选与校对改动必须使用独立报告目录")
+    return True
+
+
 def load_manifest(report_root: Path | str) -> list[dict]:
-    """Read the complete manifest and reconcile immutable fields with changes.tsv."""
+    """Reconcile immutable manifest fields with the run's original input."""
     root = require_report_target(report_root)
-    changes = _changes(root)
+    if _is_echo(root):
+        from proofread_echo import load_echo_manifest
+        return load_echo_manifest(root)
+    return _change_manifest(root, _changes(root))
+
+
+def _change_manifest(root: Path, changes: list[dict]) -> list[dict]:
     manifest = _read_tsv(root / "manifest.tsv", MANIFEST_COLUMNS)
     if len(manifest) != len(changes):
         raise ValueError("manifest.tsv 与 changes.tsv 条目数不符；请建立新轮")
@@ -171,12 +188,22 @@ def write_new_artifacts(outputs: dict[Path, bytes], apply: bool = False) -> None
             temporary.unlink(missing_ok=True)
 
 
+def manifest_bytes(manifest: list[dict]) -> bytes:
+    stream = io.StringIO(newline="")
+    writer = csv.DictWriter(stream, MANIFEST_COLUMNS, delimiter="\t", lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(manifest)
+    return stream.getvalue().encode("utf-8")
+
+
 def initialize_manifest(report_root: Path | str, *, apply: bool = False) -> dict:
     root = require_report_target(report_root)
+    if _is_echo(root):
+        raise ValueError("呼应候选须通过独立呼应入口初始化")
     path = root / "manifest.tsv"
     changes = _changes(root)
     if path.exists():
-        manifest = load_manifest(root)
+        manifest = _change_manifest(root, changes)
         reused = True
     else:
         manifest = []
@@ -185,20 +212,19 @@ def initialize_manifest(report_root: Path | str, *, apply: bool = False) -> dict
             item.update(item_id=f"C{index:06d}", source_grade=row["grade"],
                         effective_grade=row["grade"], parent_id="")
             manifest.append(item)
-        stream = io.StringIO(newline="")
-        writer = csv.DictWriter(stream, MANIFEST_COLUMNS, delimiter="\t", lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(manifest)
-        write_new_artifacts({path: stream.getvalue().encode("utf-8")}, apply)
+        write_new_artifacts({path: manifest_bytes(manifest)}, apply)
         reused = False
     return {"run_id": root.name, "manifest": str(path), "applied": bool(apply and not reused),
             "reused": reused, "stats": {"total": len(manifest),
             "grades": dict(Counter(item["effective_grade"] for item in manifest))}}
 
 
-def _read_json(path: Path) -> dict:
+def _read_json(path: Path, *, digest: str | None = None) -> dict:
     try:
-        result = json.loads(path.read_text(encoding="utf-8"))
+        data = path.read_bytes()
+        if digest is not None and hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError(f"冻结 {path.name} 已变化；请建立新轮")
+        result = json.loads(data.decode("utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise ValueError(f"无法读取 JSON {path}：{exc}") from exc
     if not isinstance(result, dict):
@@ -242,31 +268,6 @@ def _plan(root: Path, plan_path: Path | str | None, semantic_ids: list[str]) -> 
     return slices
 
 
-def _source_index(base: Path, headers: set[str]) -> dict[str, Path]:
-    if not base.is_dir():
-        raise ValueError(f"源目录不存在：{base}")
-    result: dict[str, Path] = {}
-    for path in sorted(base.rglob("*.xhtml")):
-        header = header_of(path.name)
-        if header not in headers:
-            continue
-        resolved = path.resolve()
-        if not _inside(resolved, base):
-            raise ValueError(f"源文件经过链接逃逸源目录：{path}")
-        if header in result:
-            raise ValueError(f"同侧重复表头 {header}：{result[header]} / {path}")
-        result[header] = resolved
-    return result
-
-
-def _physical_lines(data: bytes) -> list[str]:
-    text = data.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
-    if not text:
-        return []
-    lines = text.split("\n")
-    return lines[:-1] if lines[-1] == "" else lines
-
-
 def _check_line_ruby(lines: list[str], path: Path) -> None:
     """Do not flatten multiline ruby and silently change the physical line basis."""
     for number, line in enumerate(lines, 1):
@@ -304,135 +305,269 @@ def _evidence(source: dict, header: str, lines: list[str], number: int) -> dict:
             "plain": strip_rt_and_tags(raw), "markup": to_ruby_markup(raw)}
 
 
-def prepare_session(report_root: Path | str, *, jp_base: Path | str, cn_base: Path | str,
-                    plan_path: Path | str | None = None, max_input_chars: int = 60000,
-                    max_files: int = 3, context: int = 1, apply: bool = False) -> dict:
-    """Preflight every slice and freeze actual source hashes and minimal packets.
+class EvidenceSources:
+    """Read each requested source once and keep its exact physical line basis."""
 
-    Slice ownership is supplied by the Lead. Budgets never split semantic units.
-    Optional per-slice diff_lines is the Lead's actual diff measurement; omitted
-    values are explicitly estimates and remain a manual gate.
-    """
-    root = require_report_target(report_root)
-    if context not in (0, 1) or isinstance(context, bool):
-        raise ValueError("context 只支持 0 或 1")
-    if not isinstance(max_input_chars, int) or isinstance(max_input_chars, bool) or max_input_chars < 1:
-        raise ValueError("max_input_chars 必须是正整数")
-    if not isinstance(max_files, int) or isinstance(max_files, bool) or max_files < 1:
-        raise ValueError("max_files 必须是正整数")
-    if (root / "session.json").exists():
-        raise ValueError("session.json 已存在，禁止覆盖；输入变化请建立新轮")
-    jp_root, cn_root = Path(jp_base).resolve(), Path(cn_base).resolve()
-    for base in (jp_root, cn_root):
-        if _inside(root, base) or _inside(base, root):
-            raise ValueError(f"报告与只读源目录重叠：{root} / {base}")
-    manifest = load_manifest(root)
-    by_id = {item["item_id"]: item for item in manifest}
-    semantic_ids = [item["item_id"] for item in manifest if item["effective_grade"] != "spec"]
-    slices = _plan(root, plan_path, semantic_ids)
-    changes = {f"C{i:06d}": item for i, item in enumerate(_changes(root), 1)}
-    headers: set[str] = set()
-    for item_id in semantic_ids:
-        row = by_id[item_id]
-        header = header_of(row["file"])
-        if not header or work_id(row["file"]) != row["work"].upper():
-            raise ValueError(f"{item_id} 文件表头与作品号不符：{row['file']} / {row['work']}")
-        headers.add(header)
-    indexes = {"jp": _source_index(jp_root, headers), "cn": _source_index(cn_root, headers)}
-    sources: dict[str, dict] = {}
-    source_lines: dict[str, list[str]] = {}
-    packets: dict[Path, bytes] = {}
-    frozen_slices = []
-    warnings = []
+    def __init__(self, jp_base: Path | str, cn_base: Path | str, headers: set[str]):
+        self.indexes = {side: source_index(Path(base).resolve(), headers)
+                        for side, base in (("jp", jp_base), ("cn", cn_base))}
+        self.sources: dict[str, dict] = {}
+        self._lines: dict[str, list[str]] = {}
+        self._evidence: dict[tuple[str, int], dict] = {}
 
-    def lines_for(side: str, header: str) -> list[str]:
+    def lines_for(self, side: str, header: str) -> list[str]:
         source_id = f"{side}:{header}"
-        if source_id not in source_lines:
-            path = indexes[side].get(header)
+        if source_id not in self._lines:
+            path = self.indexes[side].get(header)
             if path is None:
                 raise ValueError(f"缺少 {side.upper()} 配对文件：{header}")
             try:
                 data = path.read_bytes()
-                lines = _physical_lines(data)
+                lines = physical_lines(data)
                 _check_line_ruby(lines, path)
             except (OSError, UnicodeError) as exc:
                 raise ValueError(f"无法读取源文件 {path}：{exc}") from exc
-            sources[source_id] = {"path": str(path), "sha256": hashlib.sha256(data).hexdigest(),
-                                  "line_count": len(lines)}
-            source_lines[source_id] = lines
-        return source_lines[source_id]
+            self.sources[source_id] = {"path": str(path), "sha256": hashlib.sha256(data).hexdigest(),
+                                       "line_count": len(lines)}
+            self._lines[source_id] = lines
+        return self._lines[source_id]
 
+    def evidence(self, header: str, number: int) -> dict:
+        key = (header, number)
+        if key not in self._evidence:
+            lines = self.lines_for("jp", header)
+            if not 1 <= number <= len(lines):
+                raise ValueError(f"日文行号越界：{header}:{number}")
+            self._evidence[key] = _evidence(self.sources[f"jp:{header}"], header, lines, number)
+        return self._evidence[key].copy()
+
+
+@dataclass
+class ReviewItems:
+    """Validated source material shared by planning and freezing."""
+
+    manifest: dict[str, dict]
+    items: dict[str, dict]
+    diff_lines: dict[str, int | None]
+    sources: dict[str, dict]
+    echo_coverage: dict | None = None
+
+
+def _change_item(row: dict, change: dict, sources: EvidenceSources, context: int) -> dict:
+    item_id = row["item_id"]
+    header = header_of(row["file"])
+    jp, cn = sources.lines_for("jp", header), sources.lines_for("cn", header)
+    is_textual_image = header in TEXTUAL_IMAGE_HEADERS
+    if len(jp) != len(cn) and not is_textual_image:
+        jp_name = Path(sources.sources["jp:" + header]["path"]).name
+        raise ValueError(f"配对行数不齐 {row['file']} / {jp_name}："
+                         f"CN={len(cn)} JP={len(jp)} 差值(CN-JP)={len(cn) - len(jp):+d}")
+    try:
+        line = int(row["line"])
+    except ValueError as exc:
+        raise ValueError(f"{item_id} 行号无效：{row['line']}") from exc
+    if line < 1 or line > len(cn):
+        raise ValueError(f"{item_id} 行号越界：{line} / {len(cn)}")
+    span = _match_new_span(cn, line, row)
+    neighbors = []
+    if is_textual_image:
+        evidence = [sources.evidence(header, n) for n in range(1, len(jp) + 1)]
+    else:
+        evidence = [sources.evidence(header, n) for n in range(line, line + span)]
+        if row["new"] == "" and row["old"] and to_text(cn[line - 1]) != "":
+            evidence[0]["cn"] = strip_rt_and_tags(cn[line - 1])
+        for n in range(max(1, line - context), min(len(jp), line + span - 1 + context) + 1):
+            if not line <= n < line + span:
+                neighbors.append(dict(sources.evidence(header, n), cn=strip_rt_and_tags(cn[n - 1])))
+    return {"item_id": item_id, "file": row["file"], "work": row["work"],
+            "seq": header, "line": line, "grade": row["effective_grade"],
+            "flags": [x for x in change.get("flags", "").split(",") if x],
+            "old": row["old"], "new": row["new"], "evidence": evidence, "context": neighbors}
+
+
+def build_review_items(report_root: Path | str, *, jp_base: Path | str, cn_base: Path | str,
+                       context: int = 1) -> ReviewItems:
+    """Build expanded items once, independent of the eventual slice boundaries."""
+    root = require_report_target(report_root)
+    if type(context) is not int or context not in (0, 1):
+        raise ValueError("context 只支持 0 或 1")
+    for base in (Path(jp_base).resolve(), Path(cn_base).resolve()):
+        if _inside(root, base) or _inside(base, root):
+            raise ValueError(f"报告与只读源目录重叠：{root} / {base}")
+    if _is_echo(root):
+        from proofread_echo import build_echo_items
+        return ReviewItems(*build_echo_items(root, jp_base=jp_base, cn_base=cn_base, context=context))
+    changes = _changes(root)
+    manifest = _change_manifest(root, changes)
+    selected = [(row, change) for row, change in zip(manifest, changes) if row["effective_grade"] != "spec"]
+    headers = set()
+    diff_lines = {}
+    for row, change in selected:
+        iid = row["item_id"]
+        header = header_of(row["file"])
+        if not header or work_id(row["file"]) != row["work"].upper():
+            raise ValueError(f"{iid} 文件表头与作品号不符：{row['file']} / {row['work']}")
+        headers.add(header)
+        value = change.get("diff_lines", "")
+        if value and not re.fullmatch(r"[1-9][0-9]*", value):
+            raise ValueError(f"{iid} diff_lines 必须是正整数实测值")
+        diff_lines[iid] = int(value) if value else None
+    sources = EvidenceSources(jp_base, cn_base, headers)
+    items = {row["item_id"]: _change_item(row, change, sources, context) for row, change in selected}
+    return ReviewItems({row["item_id"]: row for row in manifest}, items, diff_lines, sources.sources)
+
+
+def reading_chars(run_id: str, slice_id: str, items: list[dict]) -> int:
+    """Count the same plain-text pages the standard reading workflow presents."""
+    return sum(len(render_packet({"run_id": run_id, "slice_id": slice_id, "total": len(items),
+                                  "page": start // READING_PAGE_SIZE + 1,
+                                  "items": items[start:start + READING_PAGE_SIZE]}))
+               for start in range(0, len(items), READING_PAGE_SIZE))
+
+
+def diff_budget(items: list[dict], diffs: dict[str, int | None]) -> tuple[int | None, int, int]:
+    """Return exact count, lower bound and estimate without discarding measured rows."""
+    counts = [diffs[item["item_id"]] for item in items]
+    known = sum(value for value in counts if value is not None)
+    unknown = counts.count(None)
+    return (None if unknown else known, known + unknown, known + 2 * unknown)
+
+
+_JP_FIELDS = ("source_id", "file", "seq", "line", "raw", "plain", "markup")
+
+
+def _encode_packet(run_id: str, slice_id: str, items: list[dict]) -> bytes:
+    """Intern Japanese lines within a slice. Each ID keeps its own ordered windows."""
+    rows = []
+    indexes = {}
+
+    def reference(row: dict) -> int | dict:
+        key = (row["source_id"], row["line"])
+        if key not in indexes:
+            indexes[key] = len(rows)
+            rows.append({field: row[field] for field in _JP_FIELDS})
+        extra = {k: v for k, v in row.items() if k not in _JP_FIELDS}
+        return dict(extra, ref=indexes[key]) if extra else indexes[key]
+
+    packed = [dict(item, evidence=[reference(row) for row in item["evidence"]],
+                   context=[reference(row) for row in item["context"]]) for item in items]
+    data = {"schema_version": 2, "run_id": run_id, "slice_id": slice_id,
+            "rows": rows, "items": packed}
+    return (json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+
+
+def packet_chars(run_id: str, slice_id: str, items: list[dict]) -> int:
+    """Measure the independent storage limit using exactly the frozen encoding."""
+    return len(_encode_packet(run_id, slice_id, items).decode("utf-8"))
+
+
+def _expand_packet(packet: dict, context: int) -> dict:
+    """Resolve only the rows referenced by each ID, never expose the full row pool."""
+    rows = packet.pop("rows", None)
+    if not isinstance(rows, list) or any(
+            not isinstance(row, dict) or set(row) != set(_JP_FIELDS)
+            or not isinstance(row["seq"], str) or row["source_id"] != f"jp:{row['seq']}"
+            or type(row["line"]) is not int or row["line"] < 1 for row in rows):
+        raise ValueError("冻结 packet 证据表无效")
+
+    def expand(ref: int | dict) -> dict:
+        extra = {}
+        if isinstance(ref, dict):
+            extra = {key: value for key, value in ref.items() if key != "ref"}
+            if any(key in _JP_FIELDS for key in extra):
+                raise ValueError("冻结 packet 引用不得重写日文证据")
+            ref = ref.get("ref")
+        if type(ref) is not int or not 0 <= ref < len(rows):
+            raise ValueError("冻结 packet 证据索引越界或无效")
+        return {**rows[ref], **extra}
+
+    for item in packet["items"]:
+        for window in ("evidence", "context"):
+            if not isinstance(item.get(window), list):
+                raise ValueError(f"冻结 packet {window} 窗口无效")
+            item[window] = [expand(ref) for ref in item[window]]
+        anchors = [(row["seq"], row["line"]) for row in item["evidence"]]
+        if item.get("grade") != "echo" and item.get("seq") not in TEXTUAL_IMAGE_HEADERS:
+            line = item.get("line")
+            if (type(line) is not int or not anchors
+                    or anchors != [(item.get("seq"), line + i) for i in range(len(anchors))]):
+                raise ValueError("冻结 packet 证据越出本条位置")
+        allowed = {(seq, n + delta) for seq, n in anchors for delta in (-1, 1)} if context else set()
+        if any((row["seq"], row["line"]) not in allowed for row in item["context"]):
+            raise ValueError("冻结 packet 邻行越出本条窗口")
+    return packet
+
+
+def prepare_session(report_root: Path | str, *, jp_base: Path | str, cn_base: Path | str,
+                    plan_path: Path | str | None = None, max_input_chars: int = 60000,
+                    max_files: int = 3, context: int = 1, apply: bool = False,
+                    max_packet_chars: int | None = None, write_plan: bool = False) -> dict:
+    """Freeze an explicit plan after checking ownership, sources and per-slice budgets."""
+    root = require_report_target(report_root)
+    for name, value in (("max_input_chars", max_input_chars), ("max_files", max_files),
+                        ("max_packet_chars", max_packet_chars)):
+        if name == "max_packet_chars" and value is None:
+            continue
+        if type(value) is not int or value < 1:
+            raise ValueError(f"{name} 必须是正整数")
+    if (root / "session.json").exists():
+        raise ValueError("session.json 已存在，禁止覆盖；输入变化请建立新轮")
+    review = build_review_items(root, jp_base=jp_base, cn_base=cn_base, context=context)
+    slices = _plan(root, plan_path, list(review.items))
+    packets: dict[Path, bytes] = {}
+    frozen_slices = []
+    warnings = []
     for part in slices:
         sid, ids = part["slice_id"], part["item_ids"]
-        files = {by_id[item]["file"] for item in ids}
+        items = [review.items[iid] for iid in ids]
+        files = {row["seq"] for item in items for row in item["evidence"]}
+        files.update(item["seq"] for item in items)
         diff_lines = part.get("diff_lines")
-        if len(ids) > 150 or len(files) > max_files or (diff_lines is not None and diff_lines > 400):
+        actual, minimum, estimate = diff_budget(items, review.diff_lines)
+        if actual is not None:
+            if diff_lines is not None and actual != diff_lines:
+                raise ValueError(f"{sid} 计划 diff_lines={diff_lines} 与实测合计 {actual} 不符")
+            diff_lines = actual
+        if len(ids) > 150 or len(files) > max_files or max(minimum, diff_lines or 0) > 400:
             raise ValueError(f"{sid} 超出切片硬边界：{len(ids)} 条/{len(files)} 文件/"
-                             f"{diff_lines if diff_lines is not None else '未实测'} diff 行")
+                             f"实测 {diff_lines if diff_lines is not None else '未知'}、至少 {minimum} diff 行")
+        if diff_lines is not None and diff_lines < minimum:
+            raise ValueError(f"{sid} 计划 diff_lines={diff_lines} 低于实测与未知行数下界 {minimum}")
         if diff_lines is None:
-            warnings.append(f"{sid} 未提供 diff_lines 实测值，约 {len(ids) * 2} 行仅为估计；"
+            warnings.append(f"{sid} 未提供完整 diff_lines 实测值，约 {estimate} 行仅为估计；"
                             "Lead 仍须核对原始 diff 不超过 400 行")
-        items = []
-        for item_id in ids:
-            row = by_id[item_id]
-            header = header_of(row["file"])
-            jp, cn = lines_for("jp", header), lines_for("cn", header)
-            is_textual_image = header in TEXTUAL_IMAGE_HEADERS
-            if len(jp) != len(cn) and not is_textual_image:
-                raise ValueError(f"配对行数不齐 {row['file']} / {Path(sources['jp:' + header]['path']).name}："
-                                 f"CN={len(cn)} JP={len(jp)} 差值(CN-JP)={len(cn) - len(jp):+d}")
-            try:
-                line = int(row["line"])
-            except ValueError as exc:
-                raise ValueError(f"{item_id} 行号无效：{row['line']}") from exc
-            if line < 1 or line > len(cn):
-                raise ValueError(f"{item_id} 行号越界：{line} / {len(cn)}")
-            span = _match_new_span(cn, line, row)
-
-            if is_textual_image:
-                evidence_rows = [_evidence(sources[f"jp:{header}"], header, jp, jp_line)
-                                 for jp_line in range(1, len(jp) + 1)]
-                neighbors = []
-            else:
-                if line + span - 1 > len(jp):
-                    raise ValueError(f"{item_id} 行号越界：{line + span - 1} / {len(jp)}")
-                evidence_rows = [_evidence(sources[f"jp:{header}"], header, jp, number)
-                                 for number in range(line, line + span)]
-                if row["new"] == "" and row["old"] and to_text(cn[line - 1]) != "":
-                    evidence_rows[0]["cn"] = strip_rt_and_tags(cn[line - 1])
-                neighbors = []
-                covered = set(range(line, line + span))
-                for number in range(max(1, line - context), min(len(jp), line + span - 1 + context) + 1):
-                    if number not in covered:
-                        neighbors.append(dict(_evidence(sources[f"jp:{header}"], header, jp, number),
-                                              cn=strip_rt_and_tags(cn[number - 1])))
-            items.append({"item_id": item_id, "file": row["file"], "work": row["work"],
-                          "seq": header, "line": line, "grade": row["effective_grade"],
-                          "flags": [x for x in changes[item_id].get("flags", "").split(",") if x],
-                          "old": row["old"], "new": row["new"],
-                          "evidence": evidence_rows,
-                          "context": neighbors})
-        packet = {"schema_version": 1, "run_id": root.name, "slice_id": sid, "items": items}
-        data = _json_bytes(packet)
-        input_chars = len(data.decode("utf-8"))
+        input_chars = reading_chars(root.name, sid, items)
+        if input_chars > max_input_chars:
+            raise ValueError(f"{sid} 输入 {input_chars} 字符超过预算 {max_input_chars}；"
+                             "请由 Lead 调整语义边界或说明依据后显式调整预算，不自动拆片")
+        data = _encode_packet(root.name, sid, items)
+        packet_chars = len(data.decode("utf-8"))
+        if max_packet_chars is not None and packet_chars > max_packet_chars:
+            raise ValueError(f"{sid} 取证包 {packet_chars} 字符超过预算 {max_packet_chars}")
         relative = f"slices/packets/{sid}.json"
         packets[root / relative] = data
         frozen_slices.append({"slice_id": sid, "item_ids": ids, "packet": relative,
                               "sha256": hashlib.sha256(data).hexdigest(), "input_chars": input_chars,
-                              "file_count": len(files), "diff_lines": diff_lines,
-                              "diff_lines_estimate": len(ids) * 2})
-        if input_chars > max_input_chars:
-            raise ValueError(f"{sid} 输入 {input_chars} 字符超过预算 {max_input_chars}；"
-                             "请由 Lead 调整语义边界或说明依据后显式调整预算，不自动拆片")
-    session = {"schema_version": 1, "run_id": root.name,
+                              "packet_chars": packet_chars, "file_count": len(files),
+                              "diff_lines": diff_lines, "diff_lines_min": minimum,
+                              "diff_lines_estimate": estimate})
+    echo = _is_echo(root)
+    session = {"schema_version": 2, "run_id": root.name, "kind": "E" if echo else "C",
                "manifest_sha256": sha256_file(root / "manifest.tsv"),
-               "changes_sha256": sha256_file(root / "changes.tsv"), "source_files": sources,
-               "slices": frozen_slices,
-               "spec_ids": [item["item_id"] for item in manifest if item["effective_grade"] == "spec"],
-               "context": context, "max_input_chars": max_input_chars, "max_files": max_files,
-               "warnings": warnings,
-               "diff_budget_verified": all(part.get("diff_lines") is not None for part in slices),
-               "diff_lines_estimate": "每条按 2 行估计；不代替原始 diff 行数核查"}
+               "source_files": review.sources, "slices": frozen_slices,
+               "spec_ids": [iid for iid, row in review.manifest.items() if row["effective_grade"] == "spec"],
+               "context": context, "max_input_chars": max_input_chars, "reading_page_size": READING_PAGE_SIZE,
+               "max_packet_chars": max_packet_chars, "max_files": max_files, "warnings": warnings,
+               "diff_budget_verified": all(part["diff_lines"] is not None for part in frozen_slices),
+               "diff_lines_estimate": "保留实测行数，未知项每条按 2 行估计；不代替原始 diff 行数核查"}
+    if echo:
+        session["candidates_sha256"] = sha256_file(root / "candidates.json")
+        session["echo_coverage"] = review.echo_coverage
+    else:
+        session["changes_sha256"] = sha256_file(root / "changes.tsv")
+    if write_plan:
+        from proofread_planning import plan_artifacts
+        packets.update(plan_artifacts(root, session, slices))
     packets[root / "session.json"] = _json_bytes(session)
     packets[root / "session.sha256"] = (
         hashlib.sha256(packets[root / "session.json"]).hexdigest() + "\n").encode("ascii")
@@ -452,19 +587,38 @@ def _packet_path(root: Path, part: dict) -> Path:
     return path
 
 
-def load_session(report_root: Path | str, *, verify_sources: bool = True) -> dict:
+@dataclass
+class LoadedReview:
+    """A verified snapshot for one command, never cached across invocations."""
+
+    session: dict
+    manifest: dict[str, dict]
+    packets: dict[str, dict]
+
+    def packet(self, slice_id: str) -> dict:
+        if slice_id not in self.packets:
+            raise ValueError(f"未知 slice_id：{slice_id}")
+        return self.packets[slice_id]
+
+
+def load_review(report_root: Path | str, *, verify_sources: bool = True) -> LoadedReview:
     root = require_report_target(report_root)
     try:
         digest = (root / "session.sha256").read_text(encoding="ascii").strip()
     except (OSError, UnicodeError) as exc:
         raise ValueError("缺少有效 session.sha256 封存摘要；请建立新轮") from exc
-    if not re.fullmatch(r"[0-9a-f]{64}", digest) or sha256_file(root / "session.json") != digest:
+    if not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise ValueError("冻结 session.json 已变化；请建立新轮")
-    session = _read_json(root / "session.json")
-    if session.get("schema_version") != 1 or session.get("run_id") != root.name:
+    session = _read_json(root / "session.json", digest=digest)
+    version = session.get("schema_version")
+    if type(version) is not int or version not in (1, 2) or session.get("run_id") != root.name:
         raise ValueError("session 版本或 run_id 无效")
-    for filename, key in (("manifest.tsv", "manifest_sha256"), ("changes.tsv", "changes_sha256")):
-        if sha256_file(root / filename) != session.get(key):
+    kind = session.get("kind", "C" if version == 1 else None)
+    if kind not in ("C", "E") or (kind == "E") != _is_echo(root) or (version == 1 and kind != "C"):
+        raise ValueError("冻结会话输入类型已变化；请建立新轮")
+    original = ("candidates.json", "candidates_sha256") if kind == "E" else ("changes.tsv", "changes_sha256")
+    for filename, key in (("manifest.tsv", "manifest_sha256"), original):
+        if not (root / filename).is_file() or sha256_file(root / filename) != session.get(key):
             raise ValueError(f"冻结 {filename} 已变化；请建立新轮")
     manifest = load_manifest(root)
     slices = session.get("slices")
@@ -473,6 +627,7 @@ def load_session(report_root: Path | str, *, verify_sources: bool = True) -> dic
         raise ValueError("session 的 slices/source_files 格式无效")
     seen = set()
     seen_ids: list[str] = []
+    packets = {}
     for part in slices:
         if not isinstance(part, dict):
             raise ValueError("冻结切片格式无效")
@@ -484,15 +639,16 @@ def load_session(report_root: Path | str, *, verify_sources: bool = True) -> dic
         if not isinstance(ids, list) or not ids or not all(isinstance(item, str) for item in ids):
             raise ValueError(f"冻结切片 item_ids 无效：{part['slice_id']}")
         seen_ids.extend(ids)
-        if sha256_file(path) != part.get("sha256"):
+        if not isinstance(part.get("sha256"), str):
             raise ValueError(f"冻结 packet 已变化：{path}；请建立新轮")
-        packet = _read_json(path)
-        if (packet.get("schema_version") != 1 or packet.get("run_id") != session["run_id"]
+        packet = _read_json(path, digest=part["sha256"])
+        if (packet.get("schema_version") != version or packet.get("run_id") != session["run_id"]
                 or packet.get("slice_id") != part["slice_id"]
                 or not isinstance(packet.get("items"), list)
                 or not all(isinstance(item, dict) for item in packet["items"])
                 or [item.get("item_id") for item in packet["items"]] != ids):
             raise ValueError(f"packet 标识或 ID 与冻结计划不符：{part['slice_id']}")
+        packets[part["slice_id"]] = _expand_packet(packet, session.get("context")) if version == 2 else packet
     expected = {item["item_id"] for item in manifest if item["effective_grade"] != "spec"}
     spec = [item["item_id"] for item in manifest if item["effective_grade"] == "spec"]
     if len(seen_ids) != len(set(seen_ids)) or set(seen_ids) != expected or session.get("spec_ids") != spec:
@@ -506,25 +662,19 @@ def load_session(report_root: Path | str, *, verify_sources: bool = True) -> dic
             path = Path(source["path"])
             if not path.is_file() or sha256_file(path) != source.get("sha256"):
                 raise ValueError(f"冻结源文件已变化或缺失：{source_id} {path}；请建立新轮")
-    return session
+    return LoadedReview(session, {row["item_id"]: row for row in manifest}, packets)
+
+
+def load_session(report_root: Path | str, *, verify_sources: bool = True) -> dict:
+    return load_review(report_root, verify_sources=verify_sources).session
 
 
 def load_packet(report_root: Path | str, slice_id: str, *, verify_sources: bool = True) -> dict:
-    root = require_report_target(report_root)
-    session = load_session(root, verify_sources=verify_sources)
-    part = next((part for part in session["slices"] if part["slice_id"] == slice_id), None)
-    if part is None:
-        raise ValueError(f"未知 slice_id：{slice_id}")
-    packet = _read_json(_packet_path(root, part))
-    if (packet.get("schema_version") != 1 or packet.get("run_id") != session["run_id"]
-            or packet.get("slice_id") != slice_id or not isinstance(packet.get("items"), list)
-            or not all(isinstance(item, dict) for item in packet["items"])
-            or [item.get("item_id") for item in packet["items"]] != part.get("item_ids")):
-        raise ValueError(f"packet 标识或 ID 与冻结计划不符：{slice_id}")
-    return packet
+    return load_review(report_root, verify_sources=verify_sources).packet(slice_id)
 
 
-def source_context(report_root: Path | str, slice_id: str, item_id: str, *, radius: int = 2) -> dict:
+def source_context(report_root: Path | str, slice_id: str, item_id: str, *, radius: int = 2,
+                   endpoint: int = 1) -> dict:
     """Read an item-specific larger window from the unchanged frozen source pair.
 
     The caller may save this as a new immutable supplement. It does not mutate
@@ -532,12 +682,18 @@ def source_context(report_root: Path | str, slice_id: str, item_id: str, *, radi
     """
     if not isinstance(radius, int) or isinstance(radius, bool) or not 1 <= radius <= 10:
         raise ValueError("radius 必须是 1..10 的整数")
-    packet = load_packet(report_root, slice_id)
+    review = load_review(report_root)
+    packet = review.packet(slice_id)
     item = next((item for item in packet["items"] if item["item_id"] == item_id), None)
     if item is None:
         raise ValueError(f"请求 ID 不属于本片：{item_id}")
-    session = load_session(report_root)
-    header, line = item["seq"], item["line"]
+    session = review.session
+    echo = item["grade"] == "echo"
+    if type(endpoint) is not int or not 1 <= endpoint <= (len(item["evidence"]) if echo else 1):
+        raise ValueError("endpoint 必须为本条有效端点序号（从 1 开始）")
+    anchor = item["evidence"][endpoint - 1] if echo else item
+    header, line = anchor["seq"], anchor["line"]
+    cn_line = anchor.get("cn_line", line)
     source_files = session.get("source_files") or {}
     pair: dict[str, dict] = {}
     for key in (f"jp:{header}", f"cn:{header}"):
@@ -549,20 +705,31 @@ def source_context(report_root: Path | str, slice_id: str, item_id: str, *, radi
         data = Path(source["path"]).read_bytes()
         if hashlib.sha256(data).hexdigest() != source["sha256"]:
             raise ValueError(f"冻结源文件读取时变化：{key}；请建立新轮")
-        lines[key] = _physical_lines(data)
+        lines[key] = physical_lines(data)
         if len(lines[key]) != source["line_count"]:
             raise ValueError(f"冻结源行数不符：{key}")
     jp, cn = lines[f"jp:{header}"], lines[f"cn:{header}"]
-    if line < 1 or line > min(len(jp), len(cn)):
+    if not 1 <= line <= len(jp) or not 1 <= cn_line <= len(cn):
         raise ValueError(f"行号越界：{header}:{line}")
-    neighbors = [dict(_evidence(pair[f"jp:{header}"], header, jp, number),
-                      cn=strip_rt_and_tags(cn[number - 1]))
-                 for number in range(max(1, line - radius), min(len(jp), len(cn), line + radius) + 1)
-                 if number != line]
-    return {"schema_version": 1, "run_id": packet["run_id"], "slice_id": slice_id,
-            "item_id": item_id, "radius": radius, "source_files": copy.deepcopy(pair),
-            "evidence": [_evidence(pair[f"jp:{header}"], header, jp, line)],
-            "context": neighbors}
+    neighbors = []
+    for delta in range(-radius, radius + 1):
+        number, cn_number = line + delta, cn_line + delta
+        if not delta or not 1 <= number <= len(jp) or not 1 <= cn_number <= len(cn):
+            continue
+        row = _evidence(pair[f"jp:{header}"], header, jp, number)
+        row["cn"] = strip_rt_and_tags(cn[cn_number - 1])
+        if echo:
+            row.update(cn_file=anchor["cn_file"], cn_line=cn_number)
+        neighbors.append(row)
+    result = {"schema_version": 1, "run_id": packet["run_id"], "slice_id": slice_id,
+              "item_id": item_id, "radius": radius, "source_files": copy.deepcopy(pair),
+              "evidence": [_evidence(pair[f"jp:{header}"], header, jp, line)],
+              "context": neighbors}
+    if echo:
+        result["endpoint"] = endpoint
+        result["evidence"][0].update(cn_file=anchor["cn_file"], cn_line=cn_line,
+                                     cn=strip_rt_and_tags(cn[cn_line - 1]))
+    return result
 
 
 def read_packet(report_root: Path | str, slice_id: str, *, item_ids: list[str] | None = None,
@@ -598,7 +765,7 @@ def read_packet(report_root: Path | str, slice_id: str, *, item_ids: list[str] |
 def scaffold_decisions(report_root: Path | str, slice_id: str, *,
                        output_path: Path | str | None = None,
                        attempt: int = 1, apply: bool = False) -> dict:
-    """为指定切片生成按分配顺序排列的决策 JSON 草稿骨架（reason 留空待填）。"""
+    """为指定切片生成按分配顺序排列的决策 JSON 草稿，判定和理由均留空。"""
     if type(attempt) is not int or attempt not in (1, 2):
         raise ValueError("attempt 必须为整数 1 或 2")
     root = require_report_target(report_root)
@@ -613,7 +780,7 @@ def scaffold_decisions(report_root: Path | str, slice_id: str, *,
         "items": [
             {
                 "item_id": item["item_id"],
-                "decision": "保留新译",
+                "decision": "",
                 "reason": "",
                 "proposed_cn": None,
                 "original_fix": None,
@@ -631,6 +798,7 @@ def render_packet(data: dict) -> str:
     lines = [f"run_id={data['run_id']} slice_id={data['slice_id']} "
              f"page={data.get('page', 1)} total={data.get('total', len(data['items']))}"]
     page_targets: dict[tuple[str, int], str] = {}
+    page_neighbors: dict[tuple[str, int], str] = {}
     for item in data["items"]:
         iid = item["item_id"]
         line = item["line"]
@@ -642,12 +810,17 @@ def render_packet(data: dict) -> str:
             page_targets[(h, line)] = iid
         for ev in item.get("evidence", []):
             if "file" in ev:
-                page_targets[(ev["file"], line)] = iid
+                page_targets[(ev["file"], ev["line"])] = iid
 
     for item in data["items"]:
         lines.extend(["", f"[{item['item_id']}] {item['file']}:{item['line']} "
-                      f"grade={item['grade']} flags={','.join(item['flags'])}",
-                      f"旧译: {item['old']}", f"新译: {item['new']}"])
+                      f"grade={item['grade']} flags={','.join(item['flags'])}"])
+        if item["grade"] == "echo":
+            lines.append(f"呼应候选依据: {item['basis']}")
+            if item["unresolved"]:
+                lines.append("出处未定位，须补查")
+        else:
+            lines.extend([f"旧译: {item['old']}", f"新译: {item['new']}"])
         if item.get("grade") in ("tiny", "local") and item.get("old") != item.get("new"):
             mo, mn = minimal_diff(item["old"], item["new"])
             lines.append(f"差异: [{mo}] -> [{mn}]")
@@ -656,7 +829,10 @@ def render_packet(data: dict) -> str:
                           f"底字: {evidence['plain']}"])
             if evidence.get("markup") != evidence.get("plain"):
                 lines.append(f"注音: {evidence['markup']}")
-            if "cn" in evidence:
+            if "cn_file" in evidence:
+                lines.append(f"中文 {evidence['cn_file']}:{evidence.get('cn_line', evidence['line'])} "
+                             f"{evidence['cn']}")
+            elif "cn" in evidence:
                 lines.append(f"当前中文: {evidence['cn']}")
         for neighbor in item["context"]:
             n_file = neighbor.get("file", "")
@@ -666,7 +842,10 @@ def render_packet(data: dict) -> str:
                         or page_targets.get((header_of(n_file), n_line)))
             if other_id:
                 lines.append(f"邻接 {n_file}:{n_line} -> 见本页 [{other_id}]")
+            elif (n_file, n_line) in page_neighbors:
+                lines.append(f"邻接 {n_file}:{n_line} -> 见本页 [{page_neighbors[n_file, n_line]}] 的邻接")
             else:
+                page_neighbors[n_file, n_line] = item["item_id"]
                 lines.extend([f"邻接 {n_file}:{n_line}",
                               f"JP: {neighbor.get('markup') or neighbor['plain']}",
                               f"CN: {neighbor['cn']}"])

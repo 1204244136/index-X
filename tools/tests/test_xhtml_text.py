@@ -8,6 +8,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from xhtml_text import (
     RT_ELEMENT,
     RUBY_ELEMENT,
+    physical_lines,
+    strip_rt_and_tags,
     strip_ruby_annotations,
     text_of,
     text_of_without_ruby,
@@ -20,6 +22,17 @@ class XhtmlTextTests(unittest.TestCase):
     """注音剥除与纯文本提取的唯一实现：四种口径各测正例与边界。"""
 
     RUBY = "<p><ruby>超電磁砲<rt>レールガン</rt></ruby>はすごい</p>"
+
+    def test_physical_lines_only_split_on_file_line_endings(self):
+        self.assertEqual(physical_lines(b""), [])
+        self.assertEqual(physical_lines("\ufeff甲\r\n\r乙\u2028丙\u2029丁\n".encode()),
+                         ["甲", "", "乙\u2028丙\u2029丁"])
+
+    def test_evidence_preserves_internal_spaces_and_annotation_line_numbers(self):
+        raw = "<p>甲  <ruby>乙<rp>（</rp><rt>よ\nみ</rt><rp>）</rp></ruby>&amp;丙</p>"
+        self.assertEqual(strip_rt_and_tags(raw), "甲  乙&丙")
+        self.assertEqual(strip_ruby_annotations(raw, preserve_lines=True),
+                         "<p>甲  <ruby>乙\n</ruby>&amp;丙</p>")
 
     def test_text_of_keeps_readings(self):
         """复核口径保留注音，否则注音改动不会出现在 diff 里。"""
