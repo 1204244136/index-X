@@ -8,6 +8,16 @@
 - `prerelease/<完整作品号>` 只增加该卷自己的 `EPUB/【作品号】.../` 成品目录，不得携带共享资料、工具或其他卷的改动；预发布分支不公开推送，也不上传 OneDrive。
 - 预发布卷必须在独立 Git worktree 中维护，使用该 worktree 自己的 `.cache/epub-work/` 与清单；日文参考由工具自动只读复用主检出的 `.cache/epub-work/japanese-text/`。主工作树不得切到预发布分支后沿用正式缓存。
 
+## 全库检查范围
+
+全库文本检查、检索和统计须先用 `git worktree list --porcelain` 列出仓库的全部 Git 工作树，逐树核对。用户另有限定时，按指定范围执行。
+
+- `master` 检查全部正式卷。
+- 每个 `prerelease/<完整作品号>` 工作树只检查该分支新增的一卷，跳过待同步主分支的正式卷副本。
+- 其他工作树检查与任务相关的新增或变更内容。
+
+汇总时按完整作品号去重，说明各工作树的实际覆盖范围及未核验项。
+
 ## 标准 Git 操作流程
 
 1. **建卷登记**：先在 `master` 的 [作品对照表](../work-correspondence.md) 登记占位与 `📝 预发布` 状态，并在 [`site/catalog-data.js`](../../site/catalog-data.js) 对应条目设置 `"status": "pending"` 与 `"preview": true`（书名与 X 版目录一致）；提交后用原生 Git 建分支与独立工作树：
@@ -16,7 +26,7 @@
    git worktree add <独立路径> prerelease/<作品号>
    ```
 2. **制作与本卷同步**：在独立 worktree 按[新书导入](../../.agents/skills/volume-import/SKILL.md)或校对流程制作，写后运行 `python tools/publish_preflight.py --from-git`、`python tools/publish_auto.py --only-books "chinese-text/<书目录>"`（仅更新本 worktree 本地缓存并自动阻断上传）并提交本卷。
-3. **跟进主线与复核**：主线更新后在独立 worktree 执行 `git rebase master`（必要时 `git rebase -i` 压成单卷提交），再在主工作树运行 `python tools/prerelease.py check <作品号> --require-jp` 按最新规则与跨书 UUID 复核成品。跨工作树全文检索可用 `search_text.py`／`rg` 分别定位正式归档与对应 worktree。
+3. **跟进主线与复核**：主线更新后在独立 worktree 执行 `git rebase master`（必要时 `git rebase -i` 压成单卷提交），再在主工作树运行 `python tools/prerelease.py check <作品号> --require-jp` 按最新规则与跨书 UUID 复核成品。
 4. **正式转正**：在独立 worktree 确认已完成最新 `rebase`、仅领先 `master` 一笔且 `prerelease.py check <作品号> --require-jp` 通过后，切回主工作树：
    - 执行 `git merge --ff-only prerelease/<作品号>`（只导入本卷目录）；
    - 将 [`site/catalog-data.js`](../../site/catalog-data.js) 对应条目的 `status` 改为 `"done"`、移除 `"preview"` 并补全 `source`／`note`，同步更新 [作品对照表](../work-correspondence.md) 状态为 `✅ 已成品`；

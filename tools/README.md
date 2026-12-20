@@ -570,7 +570,7 @@ python tools/check_echo.py --book S2_19 --cross-books S2_18        # 限定跨�
 
 ### 全库惯例统计
 
-候选只说明「应当一致」，不说明往哪边一致。高频叙述定型本身可能按语境分轨（如 `息を吐く` 已在 [译名裁定总表](../docs/translation-name-rulings.md) §10 裁定按语境分轨、不强行拉齐）；确需统一的表达在卷内倾向与全库冲突时，先用本模式查全库及分卷分布，避免拿局部多数反向改动。
+`check_echo.py --convention` 统计所选作品中的译法分布。跨工作树汇总按[全库检查范围](../docs/agents/prerelease.md#全库检查范围)选书，取形依据见[翻译规范 §4.8](../docs/translation-spec.md#4-语义与信息)。
 
 ```powershell
 python tools/check_echo.py --convention "呆れたように息を吐" --convention "そっと息を吐" --convention-words "叹[气了息]|叹息|无奈,吐[出了气]|呼[出了]|呼气"
@@ -850,7 +850,7 @@ python tools/search_text.py "超电磁炮" --side cn -w "S1_*" -C 1
 python tools/search_text.py "カリキュラム" --format markdown
 ```
 
-用于在 EPUB 工作缓存（`.cache/epub-work/`）及归档中进行精准的全文与术语检索，支持注音假名搜索、汉字长词跨标签搜索、BW 源假名妥协折叠与中日双向对齐联动。只读，不修改文件。
+在 EPUB 工作缓存（`.cache/epub-work/`）及归档中只读检索全文与术语，支持注音假名搜索、汉字长词跨标签搜索、BW 源假名妥协折叠与中日双向对齐联动。跨工作树检索时，按[全库检查范围](../docs/agents/prerelease.md#全库检查范围)选书，用 `-w` 限定作品。
 
 `--cn-root`／`--jp-root` 指定独立参考根，显式中文路径失效不回退其它源。`both` 缺日文时继续搜中文，并通过 stderr 说明未核验日文；`jp` 缺源返回 2。无可搜索文件、作品筛选未命中或无效显式输入返回 2，有实际检索范围而零命中仍为 0。JSON／TSV 保持机器格式，前置错误和范围提示走 stderr。
 
