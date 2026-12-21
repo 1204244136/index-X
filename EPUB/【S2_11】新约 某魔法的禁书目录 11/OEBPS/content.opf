@@ -162,7 +162,7 @@
     <item href="Text/S2_11-09_Chapter4.xhtml" id="id12" media-type="application/xhtml+xml"/>
     <item href="Text/S2_11-10_Epilogue.xhtml" id="id13" media-type="application/xhtml+xml"/>
     <item id="id15" href="Text/S2_11-Back_cover.xhtml" media-type="application/xhtml+xml"/>
-    <item href="Text/S2_11-Afterwords.xhtml" id="id17" media-type="application/xhtml+xml"/>
+    <item href="Text/S2_11-11_Afterwords.xhtml" id="id17" media-type="application/xhtml+xml"/>
     <item id="nav" href="../nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
     <item id="toc" href="../toc.ncx" media-type="application/x-dtbncx+xml"/>
     <item href="Styles/style.css" id="id5" media-type="text/css"/>
