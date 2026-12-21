@@ -487,9 +487,9 @@ class HealthCheckNegativeTests(unittest.TestCase):
         import alignment_rules
         self.assertEqual(
             alignment_rules.TEMPLATE_EXEMPT_WORK_IDS,
-            frozenset({"S0_00", "S6_10.06.26"}))
+            frozenset({"S0_00"}))
         self.assertTrue(alignment_rules.template_exempt("S0_00"))
-        self.assertTrue(alignment_rules.template_exempt("s6_10.06.26"))
+        self.assertFalse(alignment_rules.template_exempt("s6_10.06.26"))
         self.assertFalse(alignment_rules.template_exempt("S6_24.12.10"))
         self.assertFalse(alignment_rules.template_exempt("S1_01"))
         self.assertFalse(alignment_rules.template_exempt(None))

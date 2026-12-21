@@ -91,7 +91,7 @@ window.INDEX_X_CATALOG = {
     {"id": "S5_03_02", "series": "S5", "title": "某魔法的禁书目录SS 生物黑客篇", "source": "网翻", "status": "done", "note": "外典书库 3｜动画《某科学的一方通行》BD 特典小说"},
     {"id": "S5_04_01", "series": "S5", "title": "某科学的超电磁炮SS3 斯塔蒂瓦里篇", "source": "网翻", "status": "done", "note": "外典书库 4｜动画《某魔法的禁书目录Ⅲ》BD 特典小说"},
     {"id": "S5_04_02", "series": "S5", "title": "某魔法的禁书目录外传 让御坂美琴和食蜂操祈卿卿我我的完全乱来的方法", "source": "网翻", "status": "done", "note": "外典书库 4｜文库合集新写小说"},
-    {"id": "S6_10.06.26", "series": "S6", "title": "某自动贩卖机的存在证明", "source": "网翻（仅中文）", "status": "done", "note": "漫画《某科学的超电磁炮》第 5 卷特装版《伪典·超电磁炮》收录"},
+    {"id": "S6_10.06.26", "series": "S6", "title": "某自动贩卖机的存在证明", "source": "网翻", "status": "done", "note": "漫画《某科学的超电磁炮》第 5 卷特装版《伪典·超电磁炮》收录"},
     {"id": "S6_14.09.10", "series": "S6", "title": "新约 某魔法的禁书目录SS", "source": "网翻", "status": "done", "note": "灰村清孝画集 2《rainbow spectrum: notes》附赠短篇小说"},
     {"id": "S6_18.04.10", "series": "S6", "title": "新约 某魔法的禁书目录 玻璃另一侧的BIRTHDAY", "source": "网翻", "status": "done", "note": "《电击文库 MAGAZINE》Vol.61 附录短篇小说"},
     {"id": "S6_20.05.09", "series": "S6", "title": "创约 某魔法的禁书目录SS 黑夜海鸟篇", "source": "网翻", "status": "done", "note": "灰村清孝画集 3《CROSS》附赠短篇小说"},

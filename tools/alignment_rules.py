@@ -52,8 +52,6 @@ SETTLED_ANCHORS = {
 TEMPLATE_EXEMPT_WORK_IDS = frozenset({
     # 读前必看，非正文作品，结构本身与正文模板无关
     "S0_00",
-    # 无 BW 分页源，明确不处理（保持原始快照结构）
-    "S6_10.06.26",
 })
 
 

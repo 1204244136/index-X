@@ -64,8 +64,8 @@
 
 豁免名单（`alignment_rules.py`，唯一事实来源）
 --------------------------------------------------
-- `TEMPLATE_EXEMPT_WORK_IDS`：`S0_00`（读前必看，非正文）、`S6_10.06.26`（无 BW 分页源，保持原始结构）。
-  豁免粒度按「书 + 检查项」，这两本只豁免 template，其余照查
+- `TEMPLATE_EXEMPT_WORK_IDS`：`S0_00`（读前必看，非正文）。
+  豁免粒度按「书 + 检查项」，此处只豁免 template，其余照查
   （如 `S0_00-00` 这类非法内容序仍会被 `check_alignment.py` 报出来）；`check_alignment.py` 与此共用一份。
 - `HEALTH_EXEMPT_WORK_IDS`：成品构成项按「检查项 → 作品」登记，当前只有 `S0_00` 的
   `toc-entry` 一项（阅读说明非卷：目录首条目为「阅读器测试」）。
