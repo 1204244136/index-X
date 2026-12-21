@@ -157,7 +157,7 @@ python tools/check_alignment.py --jp-root .cache/epub-work/japanese-text --requi
 | 准备复核取证包、分页阅读或验收子报告 | C5 | `python tools/proofread_session.py --help` |
 | 做字符级规范化 | C5 | `python tools/text_norm.py --root EPUB --pattern "*S1_01*" --apply`（默认预览） |
 | 查某个词／某句话在哪 | C6 | `python tools/search_text.py "…" --side both` |
-| 估算篇幅／换算页数 | C6 | 要「占比」列：`python tools/epub_char_count.py <epub 或目录>`；要「印刷页区间」推算：`python tools/epub_composition_metrics.py <目录或epub>` |
+| 估算篇幅／换算页数 | C6 | 要「占比」列：`python tools/epub_char_count.py <epub 或目录>`；要「印刷页区间」推算：`python tools/epub_composition_metrics.py <目录或epub>`，先[核对印刷目录页码](../docs/agents/reference-access.md#印刷页定位与页数估算) |
 
 ## 阻塞与恢复
 
@@ -918,14 +918,16 @@ python tools/epub_composition_metrics.py <目录或epub> [--csv OUT.csv] [--page
 在 `epub_char_count` 的同一套字数口径上追加**印刷页**维度：BookWalker 分页源的正文插图文件名带印刷页码（`S3_13-i-045.jpg` → 第 45 页、`S3_13-i-314-315.jpg` → 第 314-315 页跨页图），且图片在章节 XHTML 中保留原始先后位置，因此「正文累计字符数 → 印刷页」可以标定：
 
 - **密度** = 相邻锚点「字符差 / 页差」的中位数（相邻页差是实测硬事实，不受单张插图占页影响）；
-- **锚点之间**按字符比例在实测页差内插值，锚点之外用密度外推，页号单调、不跨章累积漂移；
+- **锚点之间**按字符比例在实测页差内插值，锚点之外用密度外推；
 - 每个成分/子成分按字符累计位置取起止页区间；同一成分内子成分区间按顺序压实，严格递增不重叠。
 
 同章内全部正文插图锚点都按各自之前的可见字符数定位，是否有 `<h2>` 不影响锚点保留；子成分只登记自身范围的锚点。只有一个可用页码位置、无法估计密度时保留已知页码范围，密度标为不可用，不将已知插图重置到第 1 页。
 
 输出列：`成分 / 子成分 / 全字符 / 页数（换算）/ 印刷页区间 / 印刷页数`（合计行给出全书正文印刷页推算区间）。成分名规范化（序章/第N章/终章、行间、后记、引子/尾声位置规则）与 `epub_char_count` 完全一致；正文按 `<h2>` 展开子成分，`--chars-only` 只按成分输出。与 `epub_char_count` 的取舍：要「占比」列用前者，要「印刷页推算」用后者——两者的 CLI 面与输出列不互相包含。
 
-**估算边界**：锚点页本身是实测的，锚点之间按字数比例分配；书首（首个插图之前，通常 30~50 页）无锚点、只能靠密度外推，误差最大，单成分页数约 ±10%。页区间是推算值，不是书内页码标记。默认只读，不修改输入；CSV 默认写到 `.cache/epub-work/composition-metrics/<书目录名>.csv`，不落进书籍目录，避免被 `package_cache_epubs.py` 打进 EPUB。CSV 完成提示走 stderr，`--json` 的 stdout 保持纯 JSON；`--no-csv` 只打印、不生成 CSV。
+**估算边界**：工具只从正文插图提取印刷页码，不自动读取目录页码。首张插图之前和末张插图之后的页码靠密度外推，取整和消除区间重叠也可能使后续章节的起始页偏移。交付页数表前，按[印刷页定位与页数估算](../docs/agents/reference-access.md#印刷页定位与页数估算)人工核对目录与推算结果。
+
+默认只读，不修改输入；CSV 默认写到 `.cache/epub-work/composition-metrics/<书目录名>.csv`，不落进书籍目录，避免被 `package_cache_epubs.py` 打进 EPUB。CSV 完成提示走 stderr，`--json` 的 stdout 保持纯 JSON；`--no-csv` 只打印、不生成 CSV。
 
 ## C0 共享内核
 
