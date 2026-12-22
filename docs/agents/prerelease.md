@@ -26,7 +26,7 @@
    git worktree add <独立路径> prerelease/<作品号>
    ```
 2. **制作与本卷同步**：在独立 worktree 按[新书导入](../../.agents/skills/volume-import/SKILL.md)或校对流程制作，写后运行 `python tools/publish_preflight.py --from-git`、`python tools/publish_auto.py --only-books "chinese-text/<书目录>"`（仅更新本 worktree 本地缓存并自动阻断上传）并提交本卷。
-3. **跟进主线与复核**：主线更新后在独立 worktree 执行 `git rebase master`（保留各次修订的独立提交，任何情况下均不要求压成单笔），再在主工作树运行 `python tools/prerelease.py check <作品号> --require-jp` 按最新规则与跨书 UUID 复核成品。
+3. **跟进主线与复核**：主线更新后在主工作树运行 `python tools/prerelease.py rebase`（或在独立 worktree 手工执行 `git rebase master`；保留各次修订的独立提交，任何情况下均不要求压成单笔），再运行 `python tools/prerelease.py check <作品号> --require-jp` 按最新规则与跨书 UUID 复核成品。
 4. **正式转正**：在独立 worktree 确认已完成最新 `rebase`（落后 `master` 为 0，不限制领先提交数）且 `prerelease.py check <作品号> --require-jp` 通过后，切回主工作树：
    - 执行 `git merge --ff-only prerelease/<作品号>`（只导入本卷目录）；
    - 将 [`site/catalog-data.js`](../../site/catalog-data.js) 对应条目的 `status` 改为 `"done"`、移除 `"preview"` 并补全 `source`／`note`，同步更新 [作品对照表](../work-correspondence.md) 状态为 `✅ 已成品`；

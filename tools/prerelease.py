@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""只读管理与核验单卷预发布分支及书目一致性。"""
+"""管理、核验与变基单卷预发布分支及书目一致性。"""
 from __future__ import annotations
 
 import argparse
 import io
+import os
 from pathlib import Path, PurePosixPath
 import subprocess
 import sys
@@ -19,6 +20,7 @@ if __package__:
     from .epub_ids import book_id
     from .sync_core import (
         CATALOG_DATA_PATH,
+        LOCAL_CACHE_REL,
         PRERELEASE_BRANCH_PREFIX,
         WORK_ID_RE,
         inspect_scope,
@@ -26,11 +28,13 @@ if __package__:
         load_catalog_data,
         preview_books,
     )
+    from .sync_lock import SyncLockBusy, cache_lock
 else:
     from cli_output import configure_output
     from epub_ids import book_id
     from sync_core import (
         CATALOG_DATA_PATH,
+        LOCAL_CACHE_REL,
         PRERELEASE_BRANCH_PREFIX,
         WORK_ID_RE,
         inspect_scope,
@@ -38,6 +42,7 @@ else:
         load_catalog_data,
         preview_books,
     )
+    from sync_lock import SyncLockBusy, cache_lock
 
 ROOT = TOOLS_DIR.parent
 MASTER_REF = "refs/heads/master"
@@ -52,14 +57,43 @@ def parser() -> argparse.ArgumentParser:
     chk = commands.add_parser("check", help="提取不可变提交中的单卷成品并执行预检")
     chk.add_argument("book", help="完整作品号（如 S3_12）")
     chk.add_argument("--require-jp", action="store_true", help="缺日文参考时阻断")
+    rb = commands.add_parser("rebase", help="将干净且无越界的预发布工作树变基到 master")
+    rb.add_argument("books", nargs="*", metavar="作品号", help="限定变基的完整作品号；省略时处理全部预发布分支")
+    rb.add_argument("--dry-run", action="store_true", help="仅做冲突与状态预检并输出计划，不修改任何分支")
     pull = commands.add_parser("pull-scope", help="输出 pull.ps1 必须跳过的预发布中文作品号")
     pull.add_argument("--epub", type=Path, required=True)
     pull.add_argument("--cache", type=Path, required=True)
     return cli
 
 
+_GIT_ENV_SCRUB = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+)
+
+
+def _clean_git_env() -> dict[str, str]:
+    env = os.environ.copy()
+    for key in _GIT_ENV_SCRUB:
+        env.pop(key, None)
+    return env
+
+
+def _git_run(root: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(
+        ["git", "-C", str(root), "-c", "core.quotepath=false", *args],
+        capture_output=True,
+        check=False,
+        env=_clean_git_env(),
+    )
+
+
 def _git_bytes(root: Path, *args: str) -> bytes:
-    result = subprocess.run(["git", "-C", str(root), *args], capture_output=True, check=False)
+    result = _git_run(root, *args)
     if result.returncode:
         raise ValueError(result.stderr.decode("utf-8", "replace").strip() or f"git {args[0]} 失败")
     return result.stdout
@@ -271,6 +305,322 @@ def cmd_check(root: Path, uid: str, *, require_jp: bool) -> int:
     return 0
 
 
+def _worktree_in_progress_reasons(wt: Path) -> list[str]:
+    wt_git_dir = Path(_git(wt, "rev-parse", "--path-format=absolute", "--git-dir"))
+    checks = (
+        (("rebase-merge", "rebase-apply"), "正在进行的 rebase"),
+        (("MERGE_HEAD",), "正在进行的 merge"),
+        (("CHERRY_PICK_HEAD",), "正在进行的 cherry-pick"),
+        (("REVERT_HEAD",), "正在进行的 revert"),
+        (("BISECT_LOG",), "正在进行的 bisect"),
+        (("index.lock",), "Git 索引锁（index.lock，可能有其他进程正在操作）"),
+    )
+    return [label for names, label in checks if any((wt_git_dir / name).exists() for name in names)]
+
+
+def _inspect_commit_foreign_files(root: Path, directory: str, base: str, head: str) -> list[tuple[str, list[str]]]:
+    prefix = f"EPUB/{directory}/"
+    result: list[tuple[str, list[str]]] = []
+    commits = list(filter(None, _git(root, "rev-list", "--reverse", f"{base}..{head}").splitlines()))
+    for sha in commits:
+        raw = _git(root, "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", sha)
+        paths = [p for p in raw.split("\0") if p and not p.startswith(prefix)]
+        if paths:
+            result.append((sha, paths))
+    return result
+
+
+def _master_book_conflicts(root: Path, master: str, uid: str, directory: str) -> list[str]:
+    names = filter(None, _git(root, "ls-tree", "-z", "-d", "--name-only", master, "EPUB/").split("\0"))
+    conflicts: list[str] = []
+    for path in names:
+        name = path.removeprefix("EPUB/")
+        if name == directory or book_id(name) == uid:
+            conflicts.append(path)
+    return conflicts
+
+
+def _format_paths(paths: list[str], limit: int = 5) -> str:
+    shown = "、".join(paths[:limit])
+    return f"{shown} 等共 {len(paths)} 项" if len(paths) > limit else shown
+
+
+def _run_rebase_with_abort(
+    wt: Path, target_rev: str, before_head: str, branch_ref: str
+) -> tuple[bool, list[str]]:
+    res = _git_run(wt, "rebase", target_rev)
+    if res.returncode == 0:
+        return True, []
+
+    diagnostics: list[str] = []
+    wt_git_dir = Path(_git(wt, "rev-parse", "--path-format=absolute", "--git-dir"))
+    stopped_sha = ""
+    for candidate in (wt_git_dir / "rebase-merge" / "stopped-sha", wt_git_dir / "rebase-apply" / "original-commit"):
+        if candidate.is_file():
+            stopped_sha = candidate.read_text(encoding="utf-8", errors="replace").strip()
+            if stopped_sha:
+                break
+    if stopped_sha:
+        info_res = _git_run(wt, "show", "-s", "--format=%h %s", stopped_sha)
+        info = info_res.stdout.decode("utf-8", "replace").strip() if info_res.returncode == 0 else stopped_sha[:8]
+        diagnostics.append(f"  冲突提交：{info}")
+
+    unmerged_res = _git_run(wt, "diff", "--name-only", "--diff-filter=U", "-z")
+    if unmerged_res.returncode == 0:
+        unmerged = [p for p in unmerged_res.stdout.decode("utf-8", "replace").split("\0") if p]
+        if unmerged:
+            diagnostics.append(f"  冲突文件（{len(unmerged)} 个）：{_format_paths(unmerged, limit=10)}")
+
+    raw_lines = [
+        ln.strip()
+        for ln in (res.stderr.decode("utf-8", "replace") + "\n" + res.stdout.decode("utf-8", "replace")).splitlines()
+        if ln.strip()
+    ]
+    for ln in raw_lines[:6]:
+        diagnostics.append(f"  git：{ln}")
+
+    if (wt_git_dir / "rebase-merge").exists() or (wt_git_dir / "rebase-apply").exists():
+        abort_res = _git_run(wt, "rebase", "--abort")
+        head_res = _git_run(wt, "rev-parse", "HEAD")
+        sym_res = _git_run(wt, "symbolic-ref", "-q", "HEAD")
+        cur_head = head_res.stdout.decode("utf-8", "replace").strip() if head_res.returncode == 0 else ""
+        cur_sym = sym_res.stdout.decode("utf-8", "replace").strip() if sym_res.returncode == 0 else ""
+        if abort_res.returncode == 0 and cur_head == before_head and cur_sym == branch_ref:
+            diagnostics.append(f"  已自动执行 git rebase --abort，工作树已恢复至变基前提交 {before_head[:8]}")
+        else:
+            abort_err = abort_res.stderr.decode("utf-8", "replace").strip()
+            diagnostics.append(
+                f"  [严重] 自动回滚未完全确认（当前 HEAD={cur_head[:8] or '未知'}，分支={cur_sym or '游离'}）"
+                + (f"：{abort_err}" if abort_err else "")
+                + f"；请手工执行 git -C \"{wt}\" rebase --abort"
+            )
+    else:
+        diagnostics.append(f"  工作树未进入 rebase 中间态（变基前提交 {before_head[:8]}）")
+    return False, diagnostics
+
+
+def _preview_merge_tree_conflicts(root: Path, base: str, master: str, head: str) -> list[str] | None:
+    """在支持 --write-tree --merge-base 的 Git 上只读探测潜在冲突。"""
+    res = _git_run(root, "merge-tree", "--write-tree", "--name-only", "--merge-base", base, master, head)
+    if res.returncode == 0:
+        return []
+    if res.returncode != 1:
+        return None
+    lines = res.stdout.decode("utf-8", "replace").splitlines()
+    conflicts: list[str] = []
+    if len(lines) > 1:
+        for ln in lines[1:]:
+            if not ln.strip():
+                break
+            conflicts.append(ln.strip())
+    if not conflicts:
+        conflicts = [ln.strip() for ln in lines if "CONFLICT" in ln]
+    return conflicts or ["存在未知合并冲突"]
+
+
+def cmd_rebase(root: Path, books: list[str], *, dry_run: bool) -> int:
+    master = _git(root, "rev-parse", "--verify", MASTER_REF)
+    released = _archive_map(root)
+    previews = preview_books(root)
+    heads = _local_branches(root)
+    worktrees = _worktree_map(root)
+
+    master_wt = worktrees.get(MASTER_REF)
+    if master_wt and master_wt.is_dir():
+        reasons = _worktree_in_progress_reasons(master_wt)
+        if reasons:
+            raise ValueError(f"主工作树正处于未完成操作或被锁（{'、'.join(reasons)}），请先完成或中止后再执行变基")
+
+    if books:
+        targets: list[str] = []
+        seen: set[str] = set()
+        for uid in books:
+            if not WORK_ID_RE.fullmatch(uid):
+                raise ValueError(f"需要完整作品号：{uid}")
+            if uid in seen:
+                continue
+            seen.add(uid)
+            if uid in released and uid not in previews:
+                raise ValueError(f"{uid} 已正式入库，请在 master 维护")
+            if uid not in previews:
+                raise ValueError(f"{uid} 未在 {CATALOG_DATA_PATH} 标为预发布")
+            targets.append(uid)
+    else:
+        targets = sorted(previews.keys() | heads.keys())
+
+    action = "预览" if dry_run else "变基"
+    print(f"master {master[:8]}，计划{action} {len(targets)} 个预发布分支")
+    rebased = skipped = blocked = 0
+
+    for uid in targets:
+        if uid in released and uid not in previews:
+            print(f"[跳过] {uid} 已正式入库，跳过变基，可按需清理本地分支 {PRERELEASE_BRANCH_PREFIX}{uid}")
+            skipped += 1
+            continue
+        if uid not in previews:
+            print(f"[阻断] {uid} 未在 {CATALOG_DATA_PATH} 登记的本地预发布分支，拒绝变基", file=sys.stderr)
+            blocked += 1
+            continue
+        if uid not in heads:
+            print(f"[阻断] {uid} 已登记预发布但缺少本地分支 {PRERELEASE_BRANCH_PREFIX}{uid}", file=sys.stderr)
+            blocked += 1
+            continue
+
+        directory = previews[uid]
+        branch_ref = PRERELEASE_REF_PREFIX + uid
+        head = heads[uid]
+
+        master_conflicts = _master_book_conflicts(root, master, uid, directory)
+        if master_conflicts:
+            print(
+                f"[阻断] {uid} 已存在于 master 的 EPUB/（{'、'.join(master_conflicts)}），"
+                "与预发布分支冲突（分支打架），请核对是否已转正或存在重复目录",
+                file=sys.stderr,
+            )
+            blocked += 1
+            continue
+
+        wt = worktrees.get(branch_ref)
+        if wt is None:
+            print(
+                f"[阻断] {uid} 未挂载独立 Git worktree，请先执行 "
+                f"git worktree add <独立路径> {PRERELEASE_BRANCH_PREFIX}{uid} 后再变基",
+                file=sys.stderr,
+            )
+            blocked += 1
+            continue
+        if not wt.is_dir():
+            print(f"[阻断] {uid} 关联工作树目录不存在（{wt}），请先修复或清理 worktree", file=sys.stderr)
+            blocked += 1
+            continue
+        if not (wt / ".git").is_file():
+            print(f"[阻断] {uid} 检出在主工作树（{wt}），违反独立 worktree 隔离规范，拒绝变基", file=sys.stderr)
+            blocked += 1
+            continue
+
+        sym_res = _git_run(wt, "symbolic-ref", "-q", "HEAD")
+        cur_ref = sym_res.stdout.decode("utf-8", "replace").strip() if sym_res.returncode == 0 else ""
+        if cur_ref != branch_ref:
+            print(
+                f"[阻断] {uid} 工作树当前检出不是 {branch_ref}（当前 {cur_ref or '游离 HEAD'}），已跳过（{wt}）",
+                file=sys.stderr,
+            )
+            blocked += 1
+            continue
+
+        in_progress = _worktree_in_progress_reasons(wt)
+        if in_progress:
+            print(f"[阻断] {uid} 工作树正处于异常或并发状态（{'、'.join(in_progress)}），已跳过（{wt}）", file=sys.stderr)
+            blocked += 1
+            continue
+
+        status_out = _git_run(wt, "status", "--porcelain").stdout.decode("utf-8", "replace")
+        dirty_lines = [ln for ln in status_out.splitlines() if ln.strip()]
+        if dirty_lines:
+            print(
+                f"[阻断] {uid} 工作树存在未提交改动（{_format_paths(dirty_lines)}），已跳过；请先提交或清理 {wt}",
+                file=sys.stderr,
+            )
+            blocked += 1
+            continue
+
+        base = _git(root, "merge-base", master, head)
+        ahead, behind, own, foreign = _inspect_branch(root, directory, master, head)
+        master_changes = set(filter(None, _git(root, "diff", "--no-renames", "--name-only", "-z", base, master).split("\0")))
+        commit_foreign = _inspect_commit_foreign_files(root, directory, base, head)
+        all_commit_foreign = {p for _, paths in commit_foreign for p in paths}
+        master_book_touched = sorted(p for p in master_changes if p.startswith(f"EPUB/{directory}/"))
+
+        if foreign or commit_foreign or master_book_touched:
+            overlap = sorted((set(foreign) | all_commit_foreign) & master_changes)
+            print(f"[阻断] {uid} 存在越界改动或与 master 分支打架，拒绝自动变基（{wt}）：", file=sys.stderr)
+            if overlap:
+                print(f"  双向修改／分支打架文件：{_format_paths(overlap, limit=10)}", file=sys.stderr)
+            if foreign:
+                print(f"  净 diff 越界文件：{_format_paths(foreign, limit=10)}", file=sys.stderr)
+            elif commit_foreign:
+                print("  净 diff 无越界，但历史中间提交触碰了越界文件：", file=sys.stderr)
+                for sha, paths in commit_foreign[:5]:
+                    print(f"    {sha[:8]}：{_format_paths(paths, limit=6)}", file=sys.stderr)
+                if len(commit_foreign) > 5:
+                    print(f"    其余 {len(commit_foreign) - 5} 笔提交略", file=sys.stderr)
+            if master_book_touched:
+                print(f"  master 亦修改了本卷目录：{_format_paths(master_book_touched, limit=10)}", file=sys.stderr)
+            print(f"  建议：先将越界或冲突改动拆分回 master，或在 {wt} 手工处理后重试", file=sys.stderr)
+            blocked += 1
+            continue
+
+        merges = list(filter(None, _git(root, "rev-list", "--merges", f"{master}..{head}").splitlines()))
+        if merges:
+            short_merges = "、".join(m[:8] for m in merges[:5])
+            suffix = f" 等共 {len(merges)} 个" if len(merges) > 5 else ""
+            print(
+                f"[阻断] {uid} 历史包含 {len(merges)} 个合并提交（{short_merges}{suffix}），"
+                f"自动线性变基可能引发冲突或改动丢失，请在 {wt} 手工核查并变基",
+                file=sys.stderr,
+            )
+            blocked += 1
+            continue
+
+        if behind == 0:
+            print(f"[跳过] {uid} 已基于最新 master {master[:8]}（+{ahead}/-0，无需变基）")
+            skipped += 1
+            continue
+
+        if dry_run:
+            mt_conflicts = _preview_merge_tree_conflicts(root, base, master, head)
+            if mt_conflicts:
+                print(
+                    f"[阻断] {uid} 预检检测到合并冲突（分支打架）：{_format_paths(mt_conflicts, limit=10)}",
+                    file=sys.stderr,
+                )
+                blocked += 1
+                continue
+            print(f"[预览] {uid} 将变基至 master {master[:8]}（当前 +{ahead}/-{behind}，{wt}）")
+            rebased += 1
+            continue
+
+        before_book_tree = _git(root, "rev-parse", f"{head}:EPUB/{directory}") if own else ""
+        cache_dir = wt / LOCAL_CACHE_REL
+        try:
+            if cache_dir.is_dir():
+                with cache_lock(cache_dir):
+                    ok, diagnostics = _run_rebase_with_abort(wt, master, head, branch_ref)
+            else:
+                ok, diagnostics = _run_rebase_with_abort(wt, master, head, branch_ref)
+        except SyncLockBusy as exc:
+            print(f"[阻断] {uid} {exc}", file=sys.stderr)
+            blocked += 1
+            continue
+
+        if not ok:
+            print(f"[阻断] {uid} 变基发生冲突或异常（分支打架，{wt}）：", file=sys.stderr)
+            for line in diagnostics:
+                print(line, file=sys.stderr)
+            blocked += 1
+            continue
+
+        after_head = _git(root, "rev-parse", branch_ref)
+        after_ahead, after_behind, _, after_foreign = _inspect_branch(root, directory, master, after_head)
+        after_book_tree = _git(root, "rev-parse", f"{after_head}:EPUB/{directory}") if own else ""
+        if after_behind != 0 or after_foreign or (before_book_tree and after_book_tree != before_book_tree):
+            print(
+                f"[阻断] {uid} 变基后校验未通过（+{after_ahead}/-{after_behind}，越界 {len(after_foreign)}，"
+                f"目录树{'一致' if after_book_tree == before_book_tree else '不一致'}）；"
+                f"可回退：git -C \"{wt}\" reset --hard {head[:8]}",
+                file=sys.stderr,
+            )
+            blocked += 1
+            continue
+
+        tree_note = f"，本卷目录树一致 {after_book_tree[:10]}" if after_book_tree else ""
+        print(f"[完成] {uid} 已变基至 master {master[:8]}（{head[:8]} -> {after_head[:8]}，+{after_ahead}/-0{tree_note}）")
+        rebased += 1
+
+    print(f"汇总：{action} {rebased} 个，跳过 {skipped} 个，阻断 {blocked} 个")
+    return 1 if blocked else 0
+
+
 def run(root: Path, args: argparse.Namespace) -> int:
     if args.cmd == "guard":
         return check_guard(root)
@@ -278,6 +628,8 @@ def run(root: Path, args: argparse.Namespace) -> int:
         return cmd_status(root)
     if args.cmd == "check":
         return cmd_check(root, args.book, require_jp=args.require_jp)
+    if args.cmd == "rebase":
+        return cmd_rebase(root, args.books, dry_run=args.dry_run)
     for wid in sorted(inspect_scope(args.epub, args.cache, mode="A").excluded):
         print(wid)
     return 0

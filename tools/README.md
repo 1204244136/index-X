@@ -201,17 +201,18 @@ python tools/check_alignment.py --jp-root .cache/epub-work/japanese-text --requi
 | `manifest.py` | `python tools/manifest.py --update-books chinese-text/某书目录` | 写 `manifest.json` 基线；与同步入口共用缓存锁 | 只按已确认状态更新，不得掩盖未发布变化【P2】 | `test_publish_auto.py`、`test_sync_and_rename.py`、`test_sync_lock.py` |
 | `sync_lock.py` | `python tools/sync_lock.py --cache <缓存根> -- <命令及参数...>` | 缓存级互斥；包装子命令，受控继承同一锁 | 锁忙时退出 1；退出后自动释放；不判断内容取舍【无】 | `test_sync_lock.py` |
 | `publish_preflight.py` | `python tools/publish_preflight.py --from-git` / `--source EPUB [--jp-root …]` | 只读；自动识别 Git 分档（`G0`–`G3`）或校验显式范围，写显式报告 | 任一硬错误非零，不推进该书发布与基线；**含 `text_norm` 0 命中、`check_translation_spec.audit_book` 的 error 级**（P1–P27）与 `check_epub_health` 的 `note-structure`【P3】 | `test_publish_preflight.py` |
-| `prerelease.py` | `python tools/prerelease.py status` | 只读守门；不写盘、不建分支、不改书目、不推送、不上传 | 预发布分支只能含本卷 `EPUB/`；归档、站点书目与作品对照表失配即阻断【P3】 | `test_prerelease.py` |
+| `prerelease.py` | `python tools/prerelease.py status` | `status`/`guard`/`check`/`pull-scope` 只读守门；`rebase` 显式变基预发布 worktree（不建分支、不改书目、不推送、不上传） | 预发布分支只能含本卷 `EPUB/`；归档、站点书目与作品对照表失配即阻断；变基遇脏工作区、越界碰撞或冲突即报诊断并回滚【P3】 | `test_prerelease.py` |
 
 ### 单卷预发布
 
-`python tools/prerelease.py <子命令>` 为纯只读守门器；建分支、独立 worktree、`rebase` 与 `merge --ff-only` 转正均使用原生 Git，步骤与分工见[预发布维护](../docs/agents/prerelease.md)。
+`python tools/prerelease.py <子命令>` 的 `status`/`guard`/`check`/`pull-scope` 为只读守门，`rebase` 为显式一键变基入口；建分支、独立 worktree 与 `merge --ff-only` 转正仍使用原生 Git，步骤与分工见[预发布维护](../docs/agents/prerelease.md)。
 
 | 子命令 | 行为 |
 | --- | --- |
 | `status` | 核对 `master`、`EPUB/`、`site/catalog-data.js` 预发布标记、本地分支与关联 worktree，报告领先／落后数与越界改动（不限制领先提交数，仅落后 `master` 时提示待变基）；存在越界或归属错误时非零退出。 |
 | `guard` | 校验正式 `EPUB/`、`site/catalog-data.js` 与 `docs/work-correspondence.md` 中的已成品／预发布集合及书名一致且无重叠，供本地与 CI 调用。 |
 | `check <作品号> [--require-jp]` | 核对无越界改动后，以 `git archive` 提取不可变提交中的本卷成品到临时目录，按当前主线规则运行 `publish_preflight.py` 与跨书 UUID 唯一性核验。 |
+| `rebase [作品号 ...] [--dry-run]` | 将干净且无越界的预发布独立 worktree 变基到最新 `master`（保留全部独立提交）；存在脏工作区、未完成 Git 操作／锁、越界改动或与 `master` 双向修改碰撞、合并提交及运行期冲突时输出明确诊断并阻断（冲突时自动 `git rebase --abort` 回滚，不留半变基状态），单支失败不影响报告其余分支，有阻断即非零退出。 |
 | `pull-scope --epub <EPUB> --cache <CACHE>` | 供 `pull.ps1` 在加锁前调用，输出正式拉取必须跳过的预发布中文作品号。 |
 
 预发布工作树的中文镜像由 `publish_auto.py` 首次本地同步时初始化。预检、配对、呼应、译名、原文检索等入口通过 `sync_core.japanese_reference()` 自动优先本工作树日文参考，缺失时只读复用主工作树日文源（显式指定参考目录时沿用指定位置）。主线 `check_illustration_mapping.py` 全表检查单列已登记但正文尚未入库的预发布映射，点名 `--book` 或缺失正式目录仍按错误阻断。正式 Release、Pages 与自动规范化 workflow 仅在 `master` 执行，Release 额外运行 `guard`。

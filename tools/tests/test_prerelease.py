@@ -362,5 +362,223 @@ class PrereleaseSyncGuardTests(unittest.TestCase):
             self.assertIn("预发布中文卷", result.stdout + result.stderr)
 
 
+class PrereleaseRebaseTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.tmp = Path(temp.name).resolve()
+        self.root = self.tmp / "main"
+        self.root.mkdir()
+        _git(self.root, "init", "-q", "-b", "master")
+        _git(self.root, "config", "user.email", "test@example.invalid")
+        _git(self.root, "config", "user.name", "Test")
+        _git(self.root, "config", "commit.gpgsign", "false")
+        _git(self.root, "config", "core.autocrlf", "false")
+        self.books = [
+            {"id": "S3_11", "series": "S3", "title": "前卷", "source": "网翻", "status": "done", "note": ""},
+            {"id": "S3_12", "series": "S3", "title": "第十二卷", "source": "网翻", "status": "pending", "note": "", "preview": True},
+            {"id": "S4_06", "series": "S4", "title": "第六卷", "source": "网翻", "status": "pending", "note": "", "preview": True},
+        ]
+        self._write(self.root, CATALOG_DATA_PATH, _catalog_text(self.books).encode("utf-8"))
+        self._write(self.root, "EPUB/【S3_11】前卷/OEBPS/Text/S3_11-01.xhtml", b"<p>base</p>\n")
+        self._write(self.root, "docs/shared.md", b"line1\nline2\n")
+        _git(self.root, "add", ".")
+        _git(self.root, "commit", "-qm", "base")
+
+    def _write(self, base: Path, rel: str, data: bytes) -> None:
+        dest = base / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+
+    def _add_preview_worktree(self, uid: str, directory: str) -> Path:
+        wt = self.tmp / f"wt-{uid}"
+        _git(self.root, "branch", f"prerelease/{uid}", "master")
+        _git(self.root, "worktree", "add", "-q", str(wt), f"prerelease/{uid}")
+        _git(wt, "config", "user.email", "test@example.invalid")
+        _git(wt, "config", "user.name", "Test")
+        _git(wt, "config", "commit.gpgsign", "false")
+        _git(wt, "config", "core.autocrlf", "false")
+        self._write(wt, f"EPUB/{directory}/OEBPS/Text/{uid}-01.xhtml", "<p>v1</p>\n".encode("utf-8"))
+        _git(wt, "add", ".")
+        _git(wt, "commit", "-qm", f"import {uid}")
+        return wt
+
+    def _advance_master(self, rel: str, data: bytes, msg: str) -> str:
+        self._write(self.root, rel, data)
+        _git(self.root, "add", rel)
+        _git(self.root, "commit", "-qm", msg)
+        return _git(self.root, "rev-parse", "master")
+
+    def _cli(self, *args: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = pr.run(self.root, pr.parser().parse_args(args))
+        return code, out.getvalue(), err.getvalue()
+
+    def test_rebase_dry_run_multi_commit_preserves_commits_and_skips_when_up_to_date(self):
+        wt = self._add_preview_worktree("S3_12", "【S3_12】第十二卷")
+        self._write(wt, "EPUB/【S3_12】第十二卷/OEBPS/Text/S3_12-01.xhtml", "<p>v2</p>\n".encode("utf-8"))
+        _git(wt, "add", ".")
+        _git(wt, "commit", "-qm", "revise S3_12")
+        before_head = _git(wt, "rev-parse", "HEAD")
+        before_tree = _git(wt, "rev-parse", "HEAD:EPUB/【S3_12】第十二卷")
+        self._advance_master("docs/shared.md", b"line1\nmaster-update\n", "advance master")
+
+        code, out, err = self._cli("rebase", "S3_12", "--dry-run")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("[预览] S3_12", out)
+        self.assertIn("+2/-1", out)
+        self.assertEqual(_git(wt, "rev-parse", "HEAD"), before_head)
+
+        code, out, err = self._cli("rebase", "S3_12")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("[完成] S3_12", out)
+        self.assertIn("+2/-0", out)
+        self.assertEqual(_git(wt, "rev-parse", "HEAD:EPUB/【S3_12】第十二卷"), before_tree)
+        self.assertEqual(len(_git(wt, "rev-list", "master..HEAD").splitlines()), 2)
+
+        code, out, err = self._cli("rebase", "S3_12")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("[跳过] S3_12", out)
+        self.assertIn("无需变基", out)
+
+    def test_rebase_blocks_dirty_worktree_and_in_progress_lock(self):
+        wt = self._add_preview_worktree("S3_12", "【S3_12】第十二卷")
+        self._advance_master("docs/shared.md", b"line1\nmaster-update\n", "advance master")
+        before_head = _git(wt, "rev-parse", "HEAD")
+        dirty_file = wt / "EPUB/【S3_12】第十二卷/OEBPS/Text/S3_12-01.xhtml"
+        dirty_file.write_text("<p>dirty</p>\n", encoding="utf-8")
+
+        code, out, err = self._cli("rebase", "S3_12")
+        self.assertEqual(code, 1)
+        self.assertIn("未提交改动", err)
+        self.assertIn("S3_12-01.xhtml", err)
+        self.assertEqual(_git(wt, "rev-parse", "HEAD"), before_head)
+
+        _git(wt, "checkout", "--", ".")
+        wt_git_dir = Path(_git(wt, "rev-parse", "--path-format=absolute", "--git-dir"))
+        lock_file = wt_git_dir / "index.lock"
+        lock_file.write_bytes(b"")
+        try:
+            code, out, err = self._cli("rebase", "S3_12")
+            self.assertEqual(code, 1)
+            self.assertIn("index.lock", err)
+            self.assertEqual(_git(wt, "rev-parse", "HEAD"), before_head)
+        finally:
+            lock_file.unlink(missing_ok=True)
+
+        merge_head = wt_git_dir / "MERGE_HEAD"
+        merge_head.write_text(before_head + "\n", encoding="utf-8")
+        try:
+            code, out, err = self._cli("rebase", "S3_12")
+            self.assertEqual(code, 1)
+            self.assertIn("正在进行的 merge", err)
+        finally:
+            merge_head.unlink(missing_ok=True)
+
+    def test_rebase_reports_branch_fighting_on_foreign_overlap_and_hidden_intermediate_commit(self):
+        wt_a = self._add_preview_worktree("S3_12", "【S3_12】第十二卷")
+        wt_b = self._add_preview_worktree("S4_06", "【S4_06】第六卷")
+
+        # S3_12: 净 diff 直接越界并与 master 双向修改
+        self._write(wt_a, "docs/shared.md", b"line1\npreview-edit\n")
+        _git(wt_a, "add", "docs/shared.md")
+        _git(wt_a, "commit", "-qm", "foreign edit")
+
+        # S4_06: 中间提交触碰越界文件，下一笔又还原（净 diff 越界为 0）
+        self._write(wt_b, "docs/shared.md", b"line1\nhidden-edit\n")
+        _git(wt_b, "add", "docs/shared.md")
+        _git(wt_b, "commit", "-qm", "touch shared")
+        hidden_sha = _git(wt_b, "rev-parse", "--short", "HEAD")
+        self._write(wt_b, "docs/shared.md", b"line1\nline2\n")
+        _git(wt_b, "add", "docs/shared.md")
+        _git(wt_b, "commit", "-qm", "revert shared")
+
+        self._advance_master("docs/shared.md", b"line1\nmaster-edit\n", "master edits shared")
+
+        code, out, err = self._cli("rebase", "S3_12")
+        self.assertEqual(code, 1)
+        self.assertIn("双向修改／分支打架", err)
+        self.assertIn("docs/shared.md", err)
+
+        code, out, err = self._cli("rebase", "S4_06")
+        self.assertEqual(code, 1)
+        self.assertIn("历史中间提交触碰了越界文件", err)
+        self.assertIn(hidden_sha, err)
+        self.assertIn("docs/shared.md", err)
+
+    def test_rebase_blocks_merge_commit_master_book_collision_and_missing_worktree(self):
+        # 1. master 重复新增同卷目录
+        self._add_preview_worktree("S3_12", "【S3_12】第十二卷")
+        # 2. 未挂载 worktree 的预发布分支
+        _git(self.root, "branch", "prerelease/S4_06", "master")
+        self._advance_master("EPUB/【S3_12】第十二卷/OEBPS/Text/S3_12-01.xhtml", b"<p>master dup</p>\n", "master dup")
+
+        code, out, err = self._cli("rebase", "S3_12")
+        self.assertEqual(code, 1)
+        self.assertIn("已存在于 master 的 EPUB/", err)
+        self.assertIn("分支打架", err)
+
+        code, out, err = self._cli("rebase", "S4_06")
+        self.assertEqual(code, 1)
+        self.assertIn("未挂载独立 Git worktree", err)
+
+        # 3. 历史包含 merge commit
+        _git(self.root, "branch", "-D", "prerelease/S4_06")
+        wt_m = self._add_preview_worktree("S4_06", "【S4_06】第六卷")
+        _git(wt_m, "checkout", "-qb", "side-tmp")
+        self._write(wt_m, "EPUB/【S4_06】第六卷/OEBPS/Text/S4_06-02.xhtml", b"<p>side</p>\n")
+        _git(wt_m, "add", ".")
+        _git(wt_m, "commit", "-qm", "side commit")
+        _git(wt_m, "checkout", "-q", "prerelease/S4_06")
+        self._write(wt_m, "EPUB/【S4_06】第六卷/OEBPS/Text/S4_06-01.xhtml", b"<p>mainline</p>\n")
+        _git(wt_m, "add", ".")
+        _git(wt_m, "commit", "-qm", "mainline commit")
+        _git(wt_m, "merge", "--no-ff", "-qm", "merge side", "side-tmp")
+        self._advance_master("docs/shared.md", b"line1\nmaster-new\n", "advance master")
+
+        code, out, err = self._cli("rebase", "S4_06")
+        self.assertEqual(code, 1)
+        self.assertIn("合并提交", err)
+
+    def test_runtime_rebase_conflict_reports_details_and_aborts_cleanly(self):
+        wt = self._add_preview_worktree("S3_12", "【S3_12】第十二卷")
+        self._write(wt, "docs/shared.md", b"line1\nbranch-conflict\n")
+        _git(wt, "add", "docs/shared.md")
+        _git(wt, "commit", "-qm", "conflict commit")
+        conflict_short = _git(wt, "rev-parse", "--short", "HEAD")
+        before_head = _git(wt, "rev-parse", "HEAD")
+        master = self._advance_master("docs/shared.md", b"line1\nmaster-conflict\n", "master conflict")
+
+        ok, diagnostics = pr._run_rebase_with_abort(wt, master, before_head, "refs/heads/prerelease/S3_12")
+        self.assertFalse(ok)
+        joined = "\n".join(diagnostics)
+        self.assertIn(conflict_short, joined)
+        self.assertIn("docs/shared.md", joined)
+        self.assertIn("git rebase --abort", joined)
+        self.assertEqual(_git(wt, "rev-parse", "HEAD"), before_head)
+        wt_git_dir = Path(_git(wt, "rev-parse", "--path-format=absolute", "--git-dir"))
+        self.assertFalse((wt_git_dir / "rebase-merge").exists())
+        self.assertFalse((wt_git_dir / "rebase-apply").exists())
+
+    def test_multi_branch_partial_block_still_rebases_clean_sibling(self):
+        wt_clean = self._add_preview_worktree("S3_12", "【S3_12】第十二卷")
+        wt_dirty = self._add_preview_worktree("S4_06", "【S4_06】第六卷")
+        dirty_before = _git(wt_dirty, "rev-parse", "HEAD")
+        (wt_dirty / "EPUB/【S4_06】第六卷/OEBPS/Text/S4_06-01.xhtml").write_text("<p>dirty</p>\n", encoding="utf-8")
+        self._advance_master("docs/shared.md", b"line1\nmaster-advance\n", "advance master")
+
+        code, out, err = self._cli("rebase")
+        self.assertEqual(code, 1)
+        self.assertIn("[完成] S3_12", out)
+        self.assertIn("+1/-0", out)
+        self.assertIn("[阻断] S4_06", err)
+        self.assertEqual(_git(wt_dirty, "rev-parse", "HEAD"), dirty_before)
+        self.assertEqual(
+            _git(wt_clean, "rev-list", "--left-right", "--count", "master...HEAD"),
+            "0\t1",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
