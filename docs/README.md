@@ -17,7 +17,7 @@
 | [`typeset/README.md`](../typeset/README.md) | 彩插排版模块目录、环境配置与 `patch_text`/`plan_runner`/`deploy` 命令速查 | 使用或调试 `typeset/` 工具前 |
 | [issue-tracker](agents/issue-tracker.md)／[triage-labels](agents/triage-labels.md)／[domain](agents/domain.md) | 仓库级工程 skill 配置：GitHub Issues 读写约定、五角色 triage 标签映射与领域文档消费方式 | 仓库级工程 skill 交互 GitHub Issues、分配标签或探索领域文档时 |
 | [提交规范](commit-spec.md) | 提交单元、标题、正文字段、业务提交分支、执行核验与对话收尾格式 | 编写、检查或重写提交信息；各 skill 的提交格式只引用本规范 |
-| [预发布维护](agents/prerelease.md) | 单卷预发布、[全库检查范围](agents/prerelease.md#全库检查范围)、共享资料归属与转正 | 全库文本排查或维护预发布卷时 |
+| [预发布维护](agents/prerelease.md) | 单卷预发布、[全库检查范围](agents/prerelease.md#全库检查范围)、共享资料归属与转正 | 未限定单卷的文本查询／排查，或维护预发布卷时 |
 | [`tools/README.md`](../tools/README.md) | 工具入口、参数、数据流、判定口径与可验证行为 | 运行任何 `tools/` 命令前 |
 | [`translation-term-unification/SKILL.md`](../.agents/skills/translation-term-unification/SKILL.md) | 流程：译名／术语统一**怎么做** | 收敛异译、统一角色口癖与专名、裁定敬称与术语分层 |
 | [`proofread-review/SKILL.md`](../.agents/skills/proofread-review/SKILL.md) | 流程：批量译文改动**怎么复核** | 复核校对产出、判定误改并回改 |

@@ -22,7 +22,7 @@
 - `.cache/`：本地参考副本与分析产物，不提交；书籍内容写入限制、同步器权限与报告目录按「数据流与编辑边界」执行。
 - `.venv/`、`.venv-vector/`、`.venv-typeset/`：本项目本地工具、L2 语义检查与彩插 CV/OCR 环境，不提交；安装与核验按 `tools/README.md`「克隆后的运行环境」及 `typeset/README.md` 执行。
 
-工作树分工见[预发布维护](docs/agents/prerelease.md)。全库文本排查先确认[全库检查范围](docs/agents/prerelease.md#全库检查范围)。
+工作树分工见[预发布维护](docs/agents/prerelease.md)。凡未限定单卷的文本查询、排查与统计，先按[全库检查范围](docs/agents/prerelease.md#全库检查范围)一并核对其他工作树新增或变更卷（不重复扫正式卷副本）。
 
 ## 系列编号
 
