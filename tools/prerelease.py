@@ -212,7 +212,7 @@ def cmd_status(root: Path) -> int:
             continue
         ahead, behind, own, foreign = _inspect_branch(root, previews[uid], master, heads[uid])
         state = ("需拆分" if foreign else "制作中" if not own else
-                 "待整理" if behind or ahead != 1 else "单卷")
+                 "待变基" if behind else "单卷")
         wt = worktrees.get(PRERELEASE_REF_PREFIX + uid)
         note = ""
         if wt:

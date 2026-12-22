@@ -191,6 +191,29 @@ class PrereleaseGuardCliTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "混入其他改动"):
             pr.run(self.root, pr.parser().parse_args(["check", self.key]))
 
+    def test_status_allows_multiple_ahead_commits_and_flags_behind_master(self):
+        _git(self.root, "switch", "-q", "prerelease/" + self.key)
+        self._write(self.book_file, "<p>第二笔校订</p>\n".encode("utf-8"))
+        _git(self.root, "add", self.book_file)
+        _git(self.root, "commit", "-qm", "revise S3_12")
+        _git(self.root, "switch", "-q", "master")
+
+        code, out, _ = self._cli("status")
+        self.assertEqual(code, 0, out)
+        self.assertIn("+2/-0", out)
+        self.assertIn("单卷", out)
+        self.assertNotIn("待变基", out)
+        self.assertNotIn("待整理", out)
+
+        self._write("docs/note.md", b"master update\n")
+        _git(self.root, "add", "docs/note.md")
+        _git(self.root, "commit", "-qm", "advance master")
+
+        code, out, _ = self._cli("status")
+        self.assertEqual(code, 0, out)
+        self.assertIn("+2/-1", out)
+        self.assertIn("待变基", out)
+
     def test_preflight_from_git_blocks_cross_branch_leak(self):
         from publish_preflight import main as preflight_main
         args = ["--source", str(self.root / "EPUB"), "--from-git"]

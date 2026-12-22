@@ -209,7 +209,7 @@ python tools/check_alignment.py --jp-root .cache/epub-work/japanese-text --requi
 
 | 子命令 | 行为 |
 | --- | --- |
-| `status` | 核对 `master`、`EPUB/`、`site/catalog-data.js` 预发布标记、本地分支与关联 worktree，报告领先／落后数与越界改动；存在越界或归属错误时非零退出。 |
+| `status` | 核对 `master`、`EPUB/`、`site/catalog-data.js` 预发布标记、本地分支与关联 worktree，报告领先／落后数与越界改动（不限制领先提交数，仅落后 `master` 时提示待变基）；存在越界或归属错误时非零退出。 |
 | `guard` | 校验正式 `EPUB/`、`site/catalog-data.js` 与 `docs/work-correspondence.md` 中的已成品／预发布集合及书名一致且无重叠，供本地与 CI 调用。 |
 | `check <作品号> [--require-jp]` | 核对无越界改动后，以 `git archive` 提取不可变提交中的本卷成品到临时目录，按当前主线规则运行 `publish_preflight.py` 与跨书 UUID 唯一性核验。 |
 | `pull-scope --epub <EPUB> --cache <CACHE>` | 供 `pull.ps1` 在加锁前调用，输出正式拉取必须跳过的预发布中文作品号。 |
