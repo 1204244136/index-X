@@ -146,6 +146,17 @@ class SpeechHabitsTests(unittest.TestCase):
         self.assertEqual(tuple(reader.fieldnames or ()), check_speech_habits.CSV_COLUMNS)
         self.assertEqual(len(list(reader)), 56)
 
+    def test_cli_output_clarifies_table_structure_scope(self):
+        import io
+        from contextlib import redirect_stdout
+
+        self.write_rows(["| 甲 | `あ` | 阿 | — | 说明 |  |  |\n"])
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = check_speech_habits.main(["--rulings", str(self.rulings)])
+        self.assertEqual(code, 0)
+        self.assertIn("仅校表格，不检正文落地", buf.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

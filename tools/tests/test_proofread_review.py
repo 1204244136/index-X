@@ -431,6 +431,42 @@ class EnrichRowsTests(unittest.TestCase):
         self.assertEqual(rows[0]["jp"], "")
         self.assertEqual(rows[0]["flags"], "")
 
+    def test_enrich_detects_ruling_regress_and_summarize_warns_on_spec_high_risk(self):
+        with tempfile.TemporaryDirectory() as directory:
+            jp_book = Path(directory) / "【S2_06】日本語" / "item" / "xhtml"
+            jp_book.mkdir(parents=True)
+            (jp_book / "S2_06-05.xhtml").write_text("<p>「大体、それは何？」</p>\n", encoding="utf-8")
+            rows = [{
+                "commit": "test",
+                "work": "S2_06",
+                "file": "S2_06-05_Chapter.xhtml",
+                "line": "1",
+                "grade": "local",
+                "kind": "",
+                "old": "「说起来，那是什么？」",
+                "new": "「大概，那是什么？」",
+                "_old_markup": "<p>「说起来，那是什么？」</p>",
+                "_new_markup": "<p>「大概，那是什么？」</p>",
+            }]
+            enrich_rows(rows, jp_base_dir=directory, enable_jp=True, enable_audit=True)
+            self.assertIn("ruling_regress", rows[0]["flags"].split(","))
+
+        spec_rows = [
+            {"work": "S1_01", "grade": "spec", "kind": "quote", "flags": "bold_punct",
+             "old": "甲", "new": "甲", "jp": "甲"},
+            {"work": "S1_01", "grade": "spec", "kind": "punct", "flags": "add_large",
+             "old": "甲", "new": "甲！！！！！！", "jp": "甲"},
+        ]
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            summarize(spec_rows, "reports", enable_jp=False)
+        self.assertIn("[R2 警示] spec 级含高危风险标记 1 条（bold_punct=1）", buf.getvalue())
+
+        safe_buf = io.StringIO()
+        with redirect_stdout(safe_buf):
+            summarize(spec_rows[1:], "reports", enable_jp=False)
+        self.assertNotIn("[R2 警示]", safe_buf.getvalue())
+
 
 class TsvRoundTripTests(unittest.TestCase):
     def test_quotes_tabs_and_multiline_evidence_survive_export(self):

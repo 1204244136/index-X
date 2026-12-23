@@ -685,6 +685,41 @@ class PacketTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "冻结会话缺少源文件记录"):
             packets.source_context(f.root, "s01", packets.load_packet(f.root, "s01")["items"][0]["item_id"])
 
+    def test_render_packet_expands_risk_hints_only_for_non_echo_ruling_flags(self):
+        data = {
+            "run_id": "r",
+            "slice_id": "s",
+            "items": [
+                {
+                    "item_id": "C000001", "file": "f.xhtml", "line": 1,
+                    "grade": "local", "flags": ["ruling_regress"],
+                    "old": "「说起来，这是啥？」", "new": "「大概，这是啥？」",
+                    "evidence": [{"file": "f.xhtml", "line": 1, "plain": "「大体、何？」", "markup": "「大体、何？」"}],
+                    "context": [],
+                },
+                {
+                    "item_id": "E000001", "file": "f.xhtml", "line": 2,
+                    "grade": "echo", "flags": ["ruling_regress"], "basis": "引述", "unresolved": False,
+                    "old": "", "new": "",
+                    "evidence": [{"file": "f.xhtml", "line": 2, "plain": "「大体、何？」", "markup": "「大体、何？」",
+                                  "cn_file": "f.xhtml", "cn_line": 2, "cn": "大概"}],
+                    "context": [],
+                },
+            ],
+        }
+        rendered = packets.render_packet(data)
+        self.assertIn("风险提示: [ruling_regress]", rendered)
+        self.assertEqual(rendered.count("风险提示:"), 1)
+
+    def test_prepare_write_plan_includes_risk_column(self):
+        f = self.fixture([Fixture.row(flags="ruling_regress,negation")], name="plan-risk-col")
+        f.init()
+        f.plan()
+        f.prepare(write_plan=True, apply=True)
+        plan_md = (f.root / "slices/plan.md").read_text(encoding="utf-8")
+        self.assertIn("| 风险 |", plan_md)
+        self.assertIn("ruling_regress=1", plan_md)
+
 
 if __name__ == "__main__":
     unittest.main()

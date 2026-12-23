@@ -127,6 +127,25 @@ class PlanningTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "变化"):
                 results.coverage_summary(f.root, selection)
 
+    def test_risk_pool_splits_flagged_items_before_regular_slices(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Fixture(Path(tmp), [
+                Fixture.row(line="3", new="新甲", flags=""),
+                Fixture.row(line="4", new="新乙", flags="ruling_regress"),
+            ])
+            f.init()
+            plain = suggest_plan(f.root, jp_base=f.jp, cn_base=f.cn)
+            self.assertEqual([s["slice_id"] for s in plain["slices"]], ["S1_01-s0001"])
+            self.assertEqual(plain["slices"][0]["risk_count"], 1)
+            self.assertEqual(plain["slices"][0]["flags"], {"ruling_regress": 1})
+
+            pooled = suggest_plan(f.root, jp_base=f.jp, cn_base=f.cn, risk_pool=True)
+            self.assertEqual([s["slice_id"] for s in pooled["slices"]], ["risk-S1_01-s0001", "S1_01-s0002"])
+            self.assertEqual(pooled["slices"][0]["item_ids"], ["C000002"])
+            self.assertEqual(pooled["slices"][0]["risk_count"], 1)
+            self.assertEqual(pooled["slices"][1]["item_ids"], ["C000001"])
+            self.assertEqual(pooled["slices"][1]["risk_count"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

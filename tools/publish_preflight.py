@@ -432,7 +432,7 @@ def _run_doc_gates_if_needed(
         if rulings_path.is_file():
             try:
                 habit_issues, rulings = check_speech_habits_files(rulings_path)
-                print(f"说话习惯表联动检查：§6 {rulings} 条；问题 {len(habit_issues)} 条")
+                print(f"说话习惯表结构联动检查（仅校表格，不检正文落地）：§6 {rulings} 条；问题 {len(habit_issues)} 条")
                 problems.extend(f"说话习惯表: {issue}" for issue in habit_issues)
                 if not habit_issues:
                     wrote, _rr, _ep = export_speech_habits_csv(rulings_path, out_csv_path)
@@ -442,7 +442,7 @@ def _run_doc_gates_if_needed(
                 problems.append(f"说话习惯表检查失败：{exc}")
         elif repo_root == Path(__file__).resolve().parents[1]:
             habit_issues, rulings = check_speech_habits_files(DEFAULT_SPEECH_RULINGS)
-            print(f"说话习惯表联动检查：§6 {rulings} 条；问题 {len(habit_issues)} 条")
+            print(f"说话习惯表结构联动检查（仅校表格，不检正文落地）：§6 {rulings} 条；问题 {len(habit_issues)} 条")
             problems.extend(f"说话习惯表: {issue}" for issue in habit_issues)
     elif rulings_path.is_file() and not out_csv_path.is_file():
         try:

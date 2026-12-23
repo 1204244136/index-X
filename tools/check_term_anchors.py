@@ -36,7 +36,7 @@ from alignment_rules import (  # noqa: E402
     PAIR_RULES,
     TEXTUAL_IMAGE_HEADERS,
 )
-from check_translation_table import body_markup, load_rulings, norm_anchor  # noqa: E402
+from check_translation_table import body_markup, fold_ascii, load_rulings, norm_anchor  # noqa: E402
 from epub_ids import book_id, japanese_book_id  # noqa: E402
 from sync_core import japanese_reference  # noqa: E402
 from xhtml_structure import books_by_id, header_index, pair_structure_problems  # noqa: E402
@@ -136,15 +136,17 @@ def excerpt(text: str, width: int = 40) -> str:
 
 def match_line(jp_text: str, cn_text: str, rules: list[dict]) -> list[dict]:
     """一行内逐锚点判定；返回命中（未命中时返回空列表）。"""
-    remaining = jp_text
+    jp_folded = fold_ascii(jp_text)
+    remaining = jp_folded
     hits: list[dict] = []
     for rule in rules:
         anchor = rule["anchor"]
-        count = remaining.count(anchor)
+        match_anchor = fold_ascii(anchor)
+        count = remaining.count(match_anchor)
         if not count:
             continue
-        remaining = remaining.replace(anchor, "\u3000" * len(anchor))
-        if rule["exception"] is not None and rule["exception"].search(jp_text):
+        remaining = remaining.replace(match_anchor, "\u3000" * len(match_anchor))
+        if rule["exception"] is not None and rule["exception"].search(jp_folded):
             continue
         if any(form in cn_text for form in rule["accepted"]):
             continue
@@ -219,7 +221,7 @@ def audit_coverage(cn_root: Path, jp_root: Path, work_ids: set[str] | None = Non
     if not anchors:
         raise ValueError("裁定表没有标记「机检」的锚点")
     rules = load_rules(rulings_path, anchors)
-    any_anchor_re = re.compile("|".join(re.escape(rule["anchor"]) for rule in rules))
+    any_anchor_re = re.compile("|".join(re.escape(fold_ascii(rule["anchor"])) for rule in rules))
 
     jp_ids = {japanese_book_id(wid) for wid in work_ids} if work_ids is not None else None
     cn_books = books_by_id(cn_root, work_ids)
@@ -303,7 +305,7 @@ def audit_coverage(cn_root: Path, jp_root: Path, work_ids: set[str] | None = Non
             result.checked += 1
             for line_no, (cn_line, jp_line) in enumerate(zip(cn_body.split("\n"), jp_body.split("\n")), 1):
                 jp_text = text_of_without_ruby_compact_str(jp_line, strip_script_style=False)
-                if not jp_text or any_anchor_re.search(jp_text) is None:
+                if not jp_text or any_anchor_re.search(fold_ascii(jp_text)) is None:
                     continue
                 cn_text = text_of_without_ruby_compact_str(cn_line, strip_script_style=False)
                 for hit in match_line(jp_text, cn_text, rules):

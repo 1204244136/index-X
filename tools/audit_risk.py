@@ -22,10 +22,14 @@ import re
 import sys
 
 if __package__:
+    from .check_term_anchors import ANCHOR_CONTEXT_EXCEPTIONS, CJK_FORM, form_list
+    from .check_translation_table import fold_ascii, load_rulings
     from .cli_output import configure_output
     from .text_norm import BOLD_RULE_ID, split_bold_punct
     from .xhtml_text import strip_rt_and_tags as strip_html
 else:
+    from check_term_anchors import ANCHOR_CONTEXT_EXCEPTIONS, CJK_FORM, form_list
+    from check_translation_table import fold_ascii, load_rulings
     from cli_output import configure_output
     from text_norm import BOLD_RULE_ID, split_bold_punct
     from xhtml_text import strip_rt_and_tags as strip_html
@@ -36,7 +40,7 @@ JP_SHINJITAI = {
     '竜': '龙', '滝': '泷', '覚': '觉', '証': '证', '転': '转', '撃': '击',
     '弾': '弹', '権': '权', '辺': '边', '桜': '樱', '渋': '涩', '変': '变',
     '剤': '剂', '済': '济', '歳': '岁', '覇': '霸', '絵': '绘', '続': '续',
-    '練': '练', '総': '总', '窓': '窗', '観': '观', '辞': '辞', '読': '读',
+    '練': '练', '総': '总', '窓': '窗', '観': '观', '辭': '辞', '読': '读',
     '説': '说', '語': '语', '誰': '谁', '調': '调', '談': '谈', '許': '许',
     '認': '认', '訳': '译', '論': '论', '計': '计', '記': '记', '訪': '访',
     '設': '设', '試': '试', '話': '话', '誠': '诚'
@@ -52,6 +56,67 @@ CONTROLLED_TERMS = [
 ]
 
 _RULING_ALT_FORM_RE = re.compile(r"[\u4e00-\u9fffA-Za-z0-9\-]+")
+_GENERIC_SINGLE_CHARS = frozenset("我你他她它们的了是在有不侧")
+_DIALOGUE_QUOTE_RE = re.compile(r"[「『]")
+_ANCHOR_CONTENT_RE = re.compile(r"[\u3040-\u30ff\u3400-\u9fffA-Za-z0-9]")
+
+
+def load_ruling_anchor_rules(path: str) -> list[dict]:
+    """从《译名裁定总表》生成用于改动回退检测的锚点规则。
+
+    覆盖 §5／§6 全表（不限于 `机检=是` 或标注「成品旧译」的条目），仅在改动前后的
+    对比中检出「裁定写法消失」或「新译引入长度≥2的否决写法」；按日文锚点长度降序排序。
+    """
+    from pathlib import Path
+
+    p = Path(path)
+    if not p.is_file():
+        return []
+    merged: dict[str, dict] = {}
+    for slot in load_rulings(p).values():
+        rows = slot.get("rows") or []
+        if not rows:
+            continue
+        accepted: list[str] = []
+        rejected: list[str] = []
+        for row in rows:
+            for form in row.get("forms") or []:
+                if (1 <= len(form) <= 12 and CJK_FORM.match(form)
+                        and form not in _GENERIC_SINGLE_CHARS and form not in accepted):
+                    accepted.append(form)
+            for form in form_list(row.get("alt_raw") or ""):
+                if form not in rejected:
+                    rejected.append(form)
+        rejected = [f for f in rejected if f not in accepted]
+        if not accepted and not rejected:
+            continue
+        slot_human_only = all(bool(row.get("human_only")) for row in rows)
+        for anc in dict.fromkeys(slot.get("ori_raw") or []):
+            anc_plain = fold_ascii(strip_html(anc).strip())
+            if (not anc_plain or anc_plain.startswith("—")
+                    or "××" in anc_plain or "〜" in anc_plain
+                    or not _ANCHOR_CONTENT_RE.search(anc_plain)):
+                continue
+            entry = merged.get(anc_plain)
+            if entry is None:
+                merged[anc_plain] = {
+                    "anchor": anc_plain,
+                    "accepted": list(accepted),
+                    "rejected": list(rejected),
+                    "human_only": slot_human_only,
+                    "single_char": len(anc_plain) == 1,
+                    "exception": ANCHOR_CONTEXT_EXCEPTIONS.get(anc_plain),
+                }
+            else:
+                for form in accepted:
+                    if form not in entry["accepted"]:
+                        entry["accepted"].append(form)
+                for form in rejected:
+                    if form not in entry["rejected"]:
+                        entry["rejected"].append(form)
+                entry["rejected"] = [f for f in entry["rejected"] if f not in entry["accepted"]]
+                entry["human_only"] = entry["human_only"] and slot_human_only
+    return sorted(merged.values(), key=lambda r: len(r["anchor"]), reverse=True)
 
 
 def load_ruling_terms(path: str) -> list[tuple[str, str, str]]:
@@ -124,27 +189,40 @@ def large_change_delta(old: str, new: str) -> int:
 
 
 def audit_risk_flags(old: str, new: str, jp: str = "", *,
+                     old_markup: str | None = None,
                      new_markup: str | None = None,
-                     extra_terms: list[tuple[str, str, str]] | None = None) -> list[str]:
-    """返回改动命中风险标记的短标签列表（如 ['negation', 'number']）。
+                     extra_terms: list[tuple[str, str, str]] | None = None,
+                     ruling_anchors: list[dict] | None = None) -> list[str]:
+    """返回改动命中风险标记的保序去重短标签列表（如 ['negation', 'number']）。
 
-    `extra_terms` 与 `audit_risk_details` 同义，供复核入口把裁定表登记的
-    「成品旧译」一并纳入受控术语标记。
+    `extra_terms` 与 `ruling_anchors` 同 `audit_risk_details`，供复核入口把裁定表
+    登记的旧译与全表锚点回退一并纳入风险标记。
     """
-    details = audit_risk_details(old, new, jp, new_markup=new_markup, extra_terms=extra_terms)
-    return [d["flag"] for d in details]
+    details = audit_risk_details(
+        old, new, jp,
+        old_markup=old_markup,
+        new_markup=new_markup,
+        extra_terms=extra_terms,
+        ruling_anchors=ruling_anchors,
+    )
+    return list(dict.fromkeys(d["flag"] for d in details))
 
 
 def audit_risk_details(old: str, new: str, jp: str = "",
                        extra_terms: list[tuple[str, str, str]] | None = None, *,
-                       new_markup: str | None = None) -> list[dict]:
+                       old_markup: str | None = None,
+                       new_markup: str | None = None,
+                       ruling_anchors: list[dict] | None = None) -> list[dict]:
     """返回改动命中的所有风险详情列表。
 
-    传入独立的 `new_markup` 时，old/new 是已提取的报告纯文本，只有排版检查读取原始标签。
-    `extra_terms` 追加受控术语规则（格式同 `CONTROLLED_TERMS`），供调用方传入
-    `load_ruling_terms()` 从裁定表生成的条目。
+    传入独立的 `new_markup` 时，old/new 是已提取的报告纯文本，只有排版检查读取原始标签；
+    `old_markup`／`new_markup` 用于剥除注音后得到 `ruling_regress` 与受控词比对所需的纯基文。
+    `extra_terms` 追加受控术语规则（格式同 `CONTROLLED_TERMS`），`ruling_anchors` 追加
+    `load_ruling_anchor_rules()` 生成的全表回退检测规则。
     """
     old_p, new_p = (strip_html(old), strip_html(new)) if new_markup is None else (old, new)
+    old_base = re.sub(r"\s+", "", strip_html(old_markup) if old_markup is not None else old_p)
+    new_base = re.sub(r"\s+", "", strip_html(new_markup) if new_markup is not None else new_p)
     jp_p = strip_html(jp)
 
     risks = []
@@ -202,13 +280,49 @@ def audit_risk_details(old: str, new: str, jp: str = "",
             "desc": "对话「」内部同级嵌套了「」，应使用二级引号『』"
         })
 
-    # 7. 受控术语与已知误改模式（在剥注音与标签的纯文本上匹配，避免命中属性）
+    # 7. 受控术语与已知误改模式（在剥注音与标签的紧缩纯基文上匹配，避免属性或注音干扰）
     for pat, standard, note in list(CONTROLLED_TERMS) + list(extra_terms or []):
-        if re.search(pat, new_p):
+        if re.search(pat, new_base):
             risks.append({
                 "flag": "controlled_term",
                 "desc": f"命中受控词规则 [{pat}]，规范应为 [{standard}] ({note})"
             })
+
+    # 7.5 裁定锚点回退（覆盖全表：旧译裁定写法消失，或新译引入长度≥2的否决写法）
+    if jp_p and ruling_anchors:
+        jp_folded = fold_ascii(jp_p)
+        remaining = jp_folded
+        for rule in ruling_anchors:
+            anchor = rule["anchor"]
+            match_anchor = fold_ascii(anchor)
+            if match_anchor not in remaining:
+                continue
+            remaining = remaining.replace(match_anchor, "\u3000" * len(match_anchor))
+            if rule["exception"] is not None and rule["exception"].search(jp_folded):
+                continue
+            if rule["single_char"] and not _DIALOGUE_QUOTE_RE.search(jp_p):
+                continue
+            accepted = rule["accepted"]
+            old_has_acc = any(f in old_base for f in accepted)
+            new_has_acc = any(f in new_base for f in accepted)
+            if old_has_acc and not new_has_acc:
+                risks.append({
+                    "flag": "ruling_regress",
+                    "desc": f"日文含锚点「{anchor}」，旧译含裁定写法但在新译中消失（应作：{'／'.join(accepted)}）"
+                })
+            elif not rule["human_only"] and not new_has_acc:
+                introduced = [
+                    f for f in rule["rejected"]
+                    if len(f) >= 2 and f in new_base and f not in old_base
+                ]
+                if introduced:
+                    risks.append({
+                        "flag": "ruling_regress",
+                        "desc": (
+                            f"日文含锚点「{anchor}」，新译引入否决写法「{'／'.join(introduced)}」"
+                            f"（应作：{'／'.join(accepted)}）"
+                        )
+                    })
 
     # 8. 明显实义删减与增补（排除规范标签）
     d_len = large_change_delta(old_p, new_p)
@@ -237,8 +351,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="输出 JSON 格式")
     args = parser.parse_args(argv)
 
-    risks = audit_risk_details(args.old, args.new, args.jp,
-                               extra_terms=load_ruling_terms(args.rulings))
+    risks = audit_risk_details(
+        args.old,
+        args.new,
+        args.jp,
+        extra_terms=load_ruling_terms(args.rulings),
+        ruling_anchors=load_ruling_anchor_rules(args.rulings),
+    )
     if args.json:
         print(json.dumps(risks, ensure_ascii=False, indent=2))
     else:

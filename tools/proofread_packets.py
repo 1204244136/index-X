@@ -16,6 +16,7 @@ from pathlib import Path
 
 from epub_ids import book_id, header_of, work_id
 from alignment_rules import TEXTUAL_IMAGE_HEADERS
+from audit_risk import audit_risk_details, load_ruling_anchor_rules, load_ruling_terms
 from japanese_lookup import source_index, to_ruby_markup
 from xhtml_text import physical_lines, strip_rt_and_tags
 from proofread_review import minimal_diff, to_text
@@ -567,7 +568,7 @@ def prepare_session(report_root: Path | str, *, jp_base: Path | str, cn_base: Pa
         session["changes_sha256"] = sha256_file(root / "changes.tsv")
     if write_plan:
         from proofread_planning import plan_artifacts
-        packets.update(plan_artifacts(root, session, slices))
+        packets.update(plan_artifacts(root, session, slices, items_by_id=review.items))
     packets[root / "session.json"] = _json_bytes(session)
     packets[root / "session.sha256"] = (
         hashlib.sha256(packets[root / "session.json"]).hexdigest() + "\n").encode("ascii")
@@ -793,6 +794,43 @@ def scaffold_decisions(report_root: Path | str, slice_id: str, *,
     return {"output": str(target), "applied": bool(apply), "items": len(template["items"])}
 
 
+_DETAIL_HINT_FLAGS = frozenset({"ruling_regress", "controlled_term"})
+
+
+@functools.lru_cache(maxsize=2)
+def _default_ruling_rules(rulings_path: str) -> tuple[list[tuple[str, str, str]], list[dict]]:
+    return load_ruling_terms(rulings_path), load_ruling_anchor_rules(rulings_path)
+
+
+def _render_risk_hints(item: dict) -> list[str]:
+    if item.get("grade") == "echo":
+        return []
+    flags = set(item.get("flags") or ())
+    if not (flags & _DETAIL_HINT_FLAGS):
+        return []
+    jp_plain = " ".join(ev.get("plain", "") for ev in item.get("evidence") or () if ev.get("plain"))
+    ruling_terms, ruling_anchors = _default_ruling_rules(
+        str(REPO_ROOT / "docs" / "translation-name-rulings.md")
+    )
+    details = audit_risk_details(
+        item.get("old", ""),
+        item.get("new", ""),
+        jp_plain,
+        extra_terms=ruling_terms,
+        ruling_anchors=ruling_anchors,
+    )
+    out: list[str] = []
+    seen: set[str] = set()
+    for detail in details:
+        if detail["flag"] not in _DETAIL_HINT_FLAGS:
+            continue
+        line = f"风险提示: [{detail['flag']}] {detail['desc']}"
+        if line not in seen:
+            seen.add(line)
+            out.append(line)
+    return out
+
+
 def render_packet(data: dict) -> str:
     """Render a read_packet result without inferring or filling any decisions."""
     lines = [f"run_id={data['run_id']} slice_id={data['slice_id']} "
@@ -815,6 +853,7 @@ def render_packet(data: dict) -> str:
     for item in data["items"]:
         lines.extend(["", f"[{item['item_id']}] {item['file']}:{item['line']} "
                       f"grade={item['grade']} flags={','.join(item['flags'])}"])
+        lines.extend(_render_risk_hints(item))
         if item["grade"] == "echo":
             lines.append(f"呼应候选依据: {item['basis']}")
             if item["unresolved"]:

@@ -32,6 +32,7 @@ RULINGS = """# 测试裁定表
 | `天国` | 天堂 | 天国 | 测试用 |  | 是 |
 | `パラダイス` | 乐园 | 天堂 | 测试用 |  | 是 |
 | `海の家` | 海之家 | 海边民宿／海滨小店／海边小屋／海边旅馆 | 测试用 |  | 是 |
+| `TPO` | TPO | 时间地点场合 | 测试全半角折叠 |  | 是 |
 | `手品` | 魔术 | 戏法 | 未标记机检的对照行 |  |  |
 """
 
@@ -79,7 +80,7 @@ class RuleLoadingTests(unittest.TestCase):
         self.assertEqual(
             anchors,
             ("魔術", "魔術師", "チキンレース", "元女教皇", "低周波振動治療器",
-             "神の子", "天国", "パラダイス", "海の家"),
+             "神の子", "天国", "パラダイス", "海の家", "TPO"),
         )
         self.assertNotIn("手品", anchors)
 
@@ -129,6 +130,12 @@ class MatchLineTests(unittest.TestCase):
         self.assertEqual([hit["anchor"] for hit in hits], ["海の家"])
         self.assertEqual(hits[0]["found"], "海边民宿")
         self.assertEqual(match_line("海の家に行く。", "去海之家。", self.rules), [])
+
+    def test_fullwidth_ascii_in_japanese_matches_halfwidth_anchor(self):
+        hits = match_line("ＴＰＯを弁える。", "顾及时间地点场合。", self.rules)
+        self.assertEqual([hit["anchor"] for hit in hits], ["TPO"])
+        self.assertEqual(hits[0]["found"], "时间地点场合")
+        self.assertEqual(match_line("ＴＰＯを弁える。", "顾及TPO。", self.rules), [])
 
 
 class AuditTests(unittest.TestCase):
@@ -336,6 +343,18 @@ class AuditTests(unittest.TestCase):
             book.write(["<p>使用魔法。</p>"], ["<p>魔術。</p>"])
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(main(argv), 0)
+
+    def test_audit_roots_matches_fullwidth_japanese_with_halfwidth_anchor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = TempBook(Path(tmp))
+            book.write(["<p>顾及时间地点场合。</p>"], ["<p>ＴＰＯを弁える。</p>"])
+            rows, checked, skipped, _ = audit_roots(
+                book.cn_root, book.jp_root, rulings_path=book.rulings,
+            )
+        self.assertEqual((checked, skipped), (1, 0))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["anchor"], "TPO")
+        self.assertEqual(rows[0]["found"], "时间地点场合")
 
 
 if __name__ == "__main__":

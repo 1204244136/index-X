@@ -72,6 +72,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     plan = commands.add_parser("plan", help="计算工作量并建议切片，须由主审核定语义边界")
     _planning_options(plan)
+    plan.add_argument("--risk-pool", action="store_true",
+                      help="按作品先将含风险标记的条目抽离为 risk-<作品>-s* 风险池切片")
     prepare = commands.add_parser("prepare", help="验证人工切片，冻结来源与最小上下文包")
     _planning_options(prepare)
     prepare.add_argument("--plan", type=Path, help="显式 JSON 归属；省略则读 slices/ids/*.txt")
@@ -147,7 +149,7 @@ def main(argv: list[str] | None = None) -> int:
                            max_packet_chars=args.max_packet_chars, max_files=args.max_files, apply=args.apply)
             if args.command == "plan":
                 from proofread_planning import suggest_plan
-                result = suggest_plan(root, **options)
+                result = suggest_plan(root, risk_pool=args.risk_pool, **options)
             else:
                 if args.write_plan and not args.plan:
                     raise ValueError("--write-plan 须指定定稿 --plan JSON")

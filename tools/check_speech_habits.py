@@ -207,7 +207,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     if problems:
-        print(f"说话习惯表核对：§6 {count} 条；问题 {len(problems)} 条")
+        print(f"说话习惯表结构核对（仅校表格，不检正文落地）：§6 {count} 条；问题 {len(problems)} 条")
         for item in problems[: args.limit] if args.limit else problems:
             print(f"  {item}")
         if args.limit and len(problems) > args.limit:
@@ -216,7 +216,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args.quiet:
         suffix = f"；已生成 {args.out}" if (args.export and wrote) else (f"；未变化 {args.out}" if args.export else "")
-        print(f"说话习惯表核对：§6 {count} 条；问题 0 条{suffix}")
+        print(f"说话习惯表结构核对（仅校表格，不检正文落地）：§6 {count} 条；问题 0 条{suffix}")
     return 0
 
 

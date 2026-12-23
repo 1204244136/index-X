@@ -245,6 +245,13 @@ class SessionCliTests(unittest.TestCase):
         data = json.loads(shown.stdout)
         self.assertEqual(data["page_size"], 30)
 
+    def test_plan_risk_pool_cli_flag(self):
+        self.run_cli("init", "--apply")
+        out = self.run_cli("plan", "--jp-base", self.jp, "--cn-base", self.cn, "--risk-pool")
+        data = json.loads(out.stdout)
+        self.assertEqual([s["slice_id"] for s in data["slices"]], ["risk-S1_01-s0001"])
+        self.assertEqual(data["slices"][0]["risk_count"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

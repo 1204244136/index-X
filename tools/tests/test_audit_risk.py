@@ -8,7 +8,13 @@ from pathlib import Path
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
 
-from audit_risk import audit_risk_flags, audit_risk_details, large_change_delta
+from audit_risk import (
+    JP_SHINJITAI,
+    audit_risk_details,
+    audit_risk_flags,
+    large_change_delta,
+    load_ruling_anchor_rules,
+)
 
 
 class AuditRiskTests(unittest.TestCase):
@@ -133,6 +139,103 @@ class AuditRiskTests(unittest.TestCase):
         self.assertNotIn("controlled_term", audit_risk_flags(
             "正文", '<p><span data-old="和服裤裙">袴之少女</span></p>',
         ))
+
+    def test_shinjitai_has_no_self_mapping_and_detects_traditional_ci(self):
+        self.assertTrue(all(src != dst for src, dst in JP_SHINJITAI.items()))
+        self.assertNotIn("kanji", audit_risk_flags("言辞", "措辞", "言葉"))
+        self.assertIn("kanji", audit_risk_flags("言辞", "言辭", "言葉"))
+
+    def test_ruling_regress_detects_disappearance_and_introduced_rejected_with_guards(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rulings.md"
+            path.write_text(
+                "## 5. 术语\n\n"
+                "| 日文锚点 | 裁定 | 被否决或并存的候选 | 备注 | 判定 | 机检 |\n"
+                "| --- | --- | --- | --- | --- | --- |\n"
+                "| `魔術師` | 魔法师 | 魔术师 | — |  | 是 |\n"
+                "| `人読語` | 正解 | 旧误 | — | 人读 |  |\n"
+                "| `力` | 能力 | 力量 | — |  |  |\n\n"
+                "## 6. 角色\n\n"
+                "| 角色 | 日文锚点 | 裁定 | 被否决或并存的候选 | 备注 | 判定 | 机检 |\n"
+                "| --- | --- | --- | --- | --- | --- | --- |\n"
+                "| 芙蕾梅亚·塞维伦 | `大体` | 说起来 | 大概／基本上 | 句首发语词 |  |  |\n",
+                encoding="utf-8",
+            )
+            rules = load_ruling_anchor_rules(str(path))
+        # 分支 A：旧译含裁定写法，新译消失
+        self.assertIn(
+            "ruling_regress",
+            audit_risk_flags("「说起来，这是啥？」", "「总而言之，这是啥？」", "「大体、何？」",
+                             ruling_anchors=rules),
+        )
+        # 分支 B：旧译无裁定写法，新译引入长度>=2否决写法
+        self.assertIn(
+            "ruling_regress",
+            audit_risk_flags("「原来如此，这是啥？」", "「大概，这是啥？」", "「大体、何？」",
+                             ruling_anchors=rules),
+        )
+        # 人读锚点仅新译引入否决写法时不报；但旧译裁定写法消失仍报
+        self.assertNotIn(
+            "ruling_regress",
+            audit_risk_flags("别的说法", "旧误说法", "人読語を使う", ruling_anchors=rules),
+        )
+        self.assertIn(
+            "ruling_regress",
+            audit_risk_flags("正解说法", "旧误说法", "人読語を使う", ruling_anchors=rules),
+        )
+        # 塔罗牌语境例外跳过
+        self.assertNotIn(
+            "ruling_regress",
+            audit_risk_flags("タロット", "抽到魔术师牌", "タロットの魔術師", ruling_anchors=rules),
+        )
+        # 单字锚点仅在对话行检测
+        self.assertNotIn(
+            "ruling_regress",
+            audit_risk_flags("那是力。", "那是力量。", "それは力だ。", ruling_anchors=rules),
+        )
+        self.assertIn(
+            "ruling_regress",
+            audit_risk_flags("「那是力。」", "「那是力量。」", "「それは力だ。」", ruling_anchors=rules),
+        )
+
+    def test_ruling_regress_uses_stripped_markup_base_and_flags_are_deduplicated(self):
+        rules = [{
+            "anchor": "大体", "accepted": ["说起来"], "rejected": ["大概"],
+            "human_only": False, "single_char": False, "exception": None,
+        }]
+        # old 的注音若不剥离不会污染基文；new 紧缩去空白匹配受控词
+        flags = audit_risk_flags(
+            "「说 起 来」",
+            "「大概」和服 裤裙 和服裤裙",
+            "「大体」",
+            old_markup="<p>「<ruby>说<rt>x</rt></ruby>起来」</p>",
+            new_markup="<p>「大概」和服裤裙和服裤裙</p>",
+            ruling_anchors=rules,
+        )
+        self.assertEqual(flags.count("controlled_term"), 1)
+        self.assertEqual(flags.count("ruling_regress"), 1)
+
+    def test_ruling_regress_matches_fullwidth_japanese_with_halfwidth_anchor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rulings.md"
+            path.write_text(
+                "## 5. 术语\n\n"
+                "| 日文锚点 | 裁定 | 被否决或并存的候选 | 备注 | 判定 | 机检 |\n"
+                "| --- | --- | --- | --- | --- | --- |\n"
+                "| `TPO` | TPO | 时间地点场合 | — |  | 是 |\n",
+                encoding="utf-8",
+            )
+            rules = load_ruling_anchor_rules(str(path))
+        self.assertIn(
+            "ruling_regress",
+            audit_risk_flags("顾及TPO。", "顾及时间地点场合。", "ＴＰＯを弁える。",
+                             ruling_anchors=rules),
+        )
+        self.assertIn(
+            "ruling_regress",
+            audit_risk_flags("顾及场合。", "顾及时间地点场合。", "ＴＰＯを弁える。",
+                             ruling_anchors=rules),
+        )
 
 
 if __name__ == "__main__":

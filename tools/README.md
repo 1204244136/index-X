@@ -724,7 +724,7 @@ python tools/check_term_anchors.py --book S5_01_02 --book S5_01_01 --strict
 
 `check_translation_table.py` 用译名表的原始写法当锚：表里的 `【魔術】` 带括号，正文裸写 `魔術` 匹配不到。本工具补这一步：中日逐行配对，**日文出现裁定锚点、中文没有裁定写法却含裁定表登记的误形**时命中。规则只从《译名裁定总表》读——锚点取 §5／§6 表中「机检」列填「是」的行（应作取「裁定」列，误形取「被否决或并存的候选」列；新增锚点只需在裁定表标记该行，或用 `--anchor` 临时指定）。纳入条件及与「判定」列匹配轴的区分见裁定表 §11.8。
 
-书名、省略与改写也可能缺少裁定写法，因此只报「误形命中且无裁定写法」。逐行文本提取用 `text_of_without_ruby_compact`：`text_of` 把每个标签换成空格，按字注音的 `<ruby>魔</ruby><ruby>術</ruby>` 会读成「魔 術」，`魔術`／`魔術師` 这类锚点将永远匹配不到。同一锚点有多行登记时，机检只取「机检」列为「是」的行：牌名例外行（`魔術師`→魔术师）只作语境豁免说明，不并进无条件写法，否则该锚点的误形会被当成合规写法。**塔罗牌名是语境例外**：`ANCHOR_CONTEXT_EXCEPTIONS` 对 `魔術師` 命中 `タロット`／`大アルカナ`／`カード` 的日文行跳过（中文通行牌名「魔术师」）。已登记非配对作品、人工／结构特例、仅包装页及双侧纯图范围单列为不适用，不计文字核对数。缺书、缺正文表头、空白或仅元数据文件、行数或行类型错位、重复表头及未知选书属于未完成；普通报告可保留部分结果，`--strict` 返回 2。完整覆盖时误形命中返回 1，无命中返回 0；根目录或锚点缺失、报告写入失败为 2。报告默认 `.cache/epub-work/term-anchor-check.tsv`。库函数 `audit_coverage()` 返回命中和覆盖状态，旧 `audit_roots()` 四元组保留兼容。
+书名、省略与改写也可能缺少裁定写法，因此只报「误形命中且无裁定写法」。逐行文本提取用 `text_of_without_ruby_compact`：`text_of` 把每个标签换成空格，按字注音的 `<ruby>魔</ruby><ruby>術</ruby>` 会读成「魔 術」，`魔術`／`魔術師` 这类锚点将永远匹配不到。匹配时对日文与锚点按全角 ASCII → 半角折叠（复用 `fold_ascii`），使裁定表半角不妥协写法（如 `TPO`）可直接命中日文源中的全角英数。同一锚点有多行登记时，机检只取「机检」列为「是」的行：牌名例外行（`魔術師`→魔术师）只作语境豁免说明，不并进无条件写法，否则该锚点的误形会被当成合规写法。**塔罗牌名是语境例外**：`ANCHOR_CONTEXT_EXCEPTIONS` 对 `魔術師` 命中 `タロット`／`大アルカナ`／`カード` 的日文行跳过（中文通行牌名「魔术师」）。已登记非配对作品、人工／结构特例、仅包装页及双侧纯图范围单列为不适用，不计文字核对数。缺书、缺正文表头、空白或仅元数据文件、行数或行类型错位、重复表头及未知选书属于未完成；普通报告可保留部分结果，`--strict` 返回 2。完整覆盖时误形命中返回 1，无命中返回 0；根目录或锚点缺失、报告写入失败为 2。报告默认 `.cache/epub-work/term-anchor-check.tsv`。库函数 `audit_coverage()` 返回命中和覆盖状态，旧 `audit_roots()` 四元组保留兼容。
 
 接入点：`publish_preflight.py`（带日文参考的发布预检按书阻断）、`proofread-review` R7、`translation-term-unification` S6。CI 只有中文侧，工作流里仅在日文缓存存在时执行，否则明确跳过。
 
@@ -757,7 +757,7 @@ python tools/check_speech_habits.py
 python tools/check_speech_habits.py --export
 ```
 
-默认只读核对《译名裁定总表》§6「角色口癖与自称」的表格结构（7 列：`角色`、`日文锚点`、`裁定`、`被否决或并存的候选`、`备注`、`判定`、`机检`）：表头与列序、至少一行有效数据、列数正确、`角色`／`日文锚点`／`裁定` 非空、`(角色, 日文锚点)` 清理 Markdown 装饰符后唯一、`判定` 仅含合法词（`人读`／`匹配基文`／`严格全文`／`匹配注文` 或留空）以及 `机检` 仅留空或填 `是`。加 `--export` 时在校验通过后原子写出 7 列本地 CSV（默认 `.cache/character-speech-habits.csv`，UTF-8 无 BOM、LF，不入库；内容未变不重复写盘，有校验问题不覆写）；版本化 `.githooks/`（启用方式见上文「克隆后的运行环境」）以及 `publish_preflight.py`、`pull.ps1` 会自动静默刷新该文件。接入点：CI `check-epub-health` 工作流的 `tool-tests` 作业、`build-epub-release` 发布工作流（均只读检查，不写盘）、`translation-term-unification` §S6 与 `docs/agents/content-maintenance.md` 第 3 步。
+默认只读核对《译名裁定总表》§6「角色口癖与自称」的表格结构（7 列：`角色`、`日文锚点`、`裁定`、`被否决或并存的候选`、`备注`、`判定`、`机检`），**仅校验表格结构、不检查正文落地**：表头与列序、至少一行有效数据、列数正确、`角色`／`日文锚点`／`裁定` 非空、`(角色, 日文锚点)` 清理 Markdown 装饰符后唯一、`判定` 仅含合法词（`人读`／`匹配基文`／`严格全文`／`匹配注文` 或留空）以及 `机检` 仅留空或填 `是`。加 `--export` 时在校验通过后原子写出 7 列本地 CSV（默认 `.cache/character-speech-habits.csv`，UTF-8 无 BOM、LF，不入库；内容未变不重复写盘，有校验问题不覆写）；版本化 `.githooks/`（启用方式见上文「克隆后的运行环境」）以及 `publish_preflight.py`、`pull.ps1` 会自动静默刷新该文件。接入点：CI `check-epub-health` 工作流的 `tool-tests` 作业、`build-epub-release` 发布工作流（均只读检查，不写盘）、`translation-term-unification` §S6 与 `docs/agents/content-maintenance.md` 第 3 步。
 
 ## C5 内容质量
 
@@ -803,7 +803,7 @@ python tools/audit_risk.py --old "旧句" --new "新句" --jp "日文"
 
 产物为 `changes.tsv`、`semantic.tsv`、`spec.tsv`、`groups.txt`。TSV 使用标准 tab 分隔和 CSV 字段引用，保留字段里的双引号、制表符及换行，读取用 `csv.DictReader`。等长替换逐行配对，不等长连续块合为一条。末列 `diff_lines` 记录本片段实际增删行数，含无法可靠归属的过滤行时留空。用最小差异分级：spec 为确定规范形状，tiny 为 ≤2 字且全属虚词，local 为 ≤12 字局部变化，rewrite 为更大变化或整段增删；spec 仅在整段最小差异都能由规范解释时放行。数字／字母不当标点剥除。
 
-`line` 使用 Git 行级配对的新侧行号，纯删除回旧侧行号；不可用 word-diff 物理行推算。`jp` 是当前参考的同行，不证明历史提交对应关系；行数变动时人工检索上下文。lookup 按完整稳定表头解析普通系列、S5 与 S6 日期文件名，稳定名称文件保留原拼写。risk 标记包括否定、数字、疑问、字形、加粗标点、嵌套引号、受控术语、明显增删与插图映射命中（`illustration_text`，由 `enrich_rows` 对照 [插图文字映射表](../docs/illustration-text-mapping.md) 为规范级与语义级改动同步标注，命中时 `summarize` 另印 `[插图文本联动提醒]`）；加粗标点使用原始新行标签核验，纯文本分级与 TSV 列保持既有口径。它们只提示复核优先级与插图正文同步排查（未命中时静默）。人工处置和抽样范围以 [校对复核 skill](../.agents/skills/proofread-review/SKILL.md) 为准。
+`line` 使用 Git 行级配对的新侧行号，纯删除回旧侧行号；不可用 word-diff 物理行推算。`jp` 是当前参考的同行，不证明历史提交对应关系；行数变动时人工检索上下文。lookup 按完整稳定表头解析普通系列、S5 与 S6 日期文件名，稳定名称文件保留原拼写。risk 标记包括否定、数字、疑问、字形、加粗标点、嵌套引号、受控术语、裁定锚点回退（`ruling_regress`，覆盖《译名裁定总表》§5／§6 全表：旧译裁定写法消失或新译引入长度 ≥2 的否决写法；匹配时同样按全角 ASCII → 半角折叠日文与锚点；`audit_risk.py` CLI 同步加载）、明显增删与插图映射命中（`illustration_text`，由 `enrich_rows` 对照 [插图文字映射表](../docs/illustration-text-mapping.md) 为规范级与语义级改动同步标注，命中时 `summarize` 另印 `[插图文本联动提醒]`）；加粗标点使用原始新行标签核验，纯文本分级与 TSV 列保持既有口径，`audit_risk_flags` 返回保序去重列表。当 `spec` 级命中高危风险标记（`ruling_regress`／`controlled_term`／`bold_punct`／`quote_nest`／`illustration_text`／`kanji`／`negation`／`number`／`question`）时，`summarize` 另印 `[R2 警示]`。它们只提示复核优先级与插图正文同步排查（未命中时静默）。人工处置和抽样范围以 [校对复核 skill](../.agents/skills/proofread-review/SKILL.md) 为准。
 
 明显增删按纯文本新旧长度差的绝对值 ≥5 标记。摘要统计原始语义级，风险标签横跨全部分级，主报告按有效语义级重算。标签类规则在同次风险扫描中读取原始新行。日文定向检索和冻结取证共用作品与表头定位，检索允许显示多个候选，冻结索引遇重复表头或路径越界阻断。
 
@@ -831,10 +831,10 @@ python tools/proofread_session.py coverage --report-root <root> --selection <roo
 ```
 
 - **初始化**。C 按 `changes.tsv` 顺序分配 ID，已有清单只核对，保留重分类及 `parent_id`。E 使用 `--echo` 导入候选，来源及人工补入的端点随 `candidates.json` 封存。有效候选可以为零，零配对则拒绝建轮。检索缺口不会因候选已审完而自动消失。
-- **提议与冻结**。`plan` 将分文件工作量、连续区间、风险、高频差异和建议分片写入 `plan.json`。E 按首端归属，另列全部端点分布。建议按同作品连续分组，不自行判断语义边界或派发。`prepare` 接受定稿 `--plan` 或已有 `slices/ids/*.txt`。前者可加 `--write-plan` 同批生成 `slices/plan.md` 和 ID 清单。两个命令均支持 `--jp-base` 和 `--cn-base`，默认日文缓存和中文归档。核对配对、实际行与有效 ID 唯一归属，禁止跨轮覆盖。授权、基准与语义取舍由 Lead 记录。
+- **提议与冻结**。`plan` 将分文件工作量、连续区间、风险、高频差异和建议分片写入 `plan.json`（每片含 `risk_count` 与 `flags` 统计；加 `--risk-pool` 时按作品先将含风险标记条目抽离为 `risk-<作品>-s*` 风险池切片，其余为 `<作品>-s*`）。E 按首端归属，另列全部端点分布。建议按同作品连续分组，不自行判断语义边界或派发。`prepare` 接受定稿 `--plan` 或已有 `slices/ids/*.txt`。前者可加 `--write-plan` 同批生成 `slices/plan.md`（含「风险」列）和 ID 清单。两个命令均支持 `--jp-base` 和 `--cn-base`，默认日文缓存和中文归档。核对配对、实际行与有效 ID 唯一归属，禁止跨轮覆盖。授权、基准与语义取舍由 Lead 记录。
 - **预算**。每片 ≤150 条，默认 ≤3 文件（`--max-files`），C ≤400 行 diff，E ≤400 个端点位置。C 有全量计数时自动求和并核对显式值，缺项保留已知和与下界，未知项每条估计两行，缺实测值时由 Lead 补核。`--max-input-chars` 默认 60000，按每页 30 条、含邻接的标准文本页总字符数计算；`--max-packet-chars` 单独限制存储字符，默认不限。两者均为字符数，不能推算模型 Token。超限须调整后再冻结。
 - **产物**：`session.json` 保存清单／原始输入／源文件及每片取证包的 SHA-256，以 `session.sha256` 封存；v2 的 `slices/packets/<slice-id>.json` 按来源和物理行共享日文证据，各 ID 保留有序窗口，兼容读取 v1。包内保存原始行、连续底字、注音记号和默认 N−1/N/N+1 中日上下文。新产物拒绝覆盖；日文缓存、归档和 OneDrive 全程只读。报告放现有 `.cache/epub-work/proofread-review/<run-id>/` 或显式仓库外目录；禁止写书籍目录、其它缓存目录或 OneDrive。跨物理行的 ruby／rt／rp 及无法与中文源匹配的差异条目阻断，需提供行号稳定且匹配的工作源；在总行数保持对齐的前提下，hunk 合并多行新增（` ‖ `）与行序调整导致的纯删除条目分别按连续多行证据和当前行中文对照封包，旧译仍留在目标行时照常判为源版本不符阻断。
-- **读取与补包**。`read` 支持 `--ids`、`--flag`、`--page`、`--page-size`（默认 30）、`--context 0|1`、`--json`。标准文本折叠同页已显示邻行和重复注音，显示局部最小差异或 E 的全部端点。分页不改变归属与预算。`context` 仅对本 ID 生成同文件半径 1–10 行的独立补包，E 可指定 `--endpoint`（从 1 起）。每次命令独立核对冻结摘要和来源，命令内复用已验证的清单、来源与取证包。
+- **读取与补包**。`read` 支持 `--ids`、`--flag`、`--page`、`--page-size`（默认 30）、`--context 0|1`、`--json`。标准文本折叠同页已显示邻行和重复注音，显示局部最小差异或 E 的全部端点；对含 `ruling_regress`／`controlled_term` 标记的非 E 条目，另按规则展开 `风险提示: [flag] desc` 行。分页不改变归属与预算。`context` 仅对本 ID 生成同文件半径 1–10 行的独立补包，E 可指定 `--endpoint`（从 1 起）。每次命令独立核对冻结摘要和来源，命令内复用已验证的清单、来源与取证包。
 - **装配与重审**。`scaffold` 生成判定与理由留空的 JSON 骨架。`assemble` 接受显式五字段 TSV 或 JSON，可成对附加引用；缺列、越界、空判定、空理由均失败。省略引用时按本条附上冻结证据。E 明确判定须引用所有端点，出处未定位只允许 H/U。写后逐字节回读，返回 `valid` 与 `readback_verified`。同次纯格式修订用 `--revision N`，不得改变任何事实或判定。整片重审用 `--attempt 2`，局部重审另加 `--retry-from <同片 a1 正式结果> --ids <有序子集> --retry-reason <理由>`，只提交对应草稿，工具继承其余记录并验证完整结果。
 - **验收与报告**。`validate --json` 供单片诊断，区分 `structure / evidence / input`。`coverage` 批量验证选定文件、引句、修订链及局部继承，按计划顺序汇总 `T/S/M/K/R/H/U`，局部结果必须由 Lead 独立指定首轮文件名与 ID。无效或缺失片整片 U，H/U 阻断完成。`--apply` 必须指定轮内新 `--output`，可加 `--summary` 同批产生 `review-summary.md` 草稿。不完整时仅允许具名中间快照，保留最终路径。`validate / coverage` 成功返回 0，有阻断返回 1。`ready_for_lead_acceptance` 只反映机械条件，人工验收、专项覆盖与执行状态须另行记录。
 

@@ -49,7 +49,13 @@ else:
 from xhtml_text import text_of
 from epub_ids import work_id
 from japanese_lookup import JapaneseSourceLookup, DEFAULT_JP_BASE, strip_ruby_markup
-from audit_risk import LARGE_CHANGE_CHARS, audit_risk_flags, large_change_delta, load_ruling_terms
+from audit_risk import (
+    LARGE_CHANGE_CHARS,
+    audit_risk_flags,
+    large_change_delta,
+    load_ruling_anchor_rules,
+    load_ruling_terms,
+)
 from check_illustration_mapping import load_cn_anchors
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -211,19 +217,23 @@ def parse_diff_rows(text: str, label: str) -> list[dict]:
         o_list = [to_text(x) for x, _ in olds]
         n_list = [to_text(x) for x, _ in news]
         if len(o_list) == len(n_list):
-            pairs = [(o, n, nl or ol, markup) for o, n, (_, ol), (markup, nl)
+            pairs = [(o, n, nl or ol, old_m, new_m)
+                     for o, n, (old_m, ol), (new_m, nl)
                      in zip(o_list, n_list, olds, news)]
             # 空标签等被过滤的物理行无法可靠分配给同一段中剩余的片段。
-            measured = "2" if all(o or n for o, n, _, _ in pairs) else ""
+            measured = "2" if all(o or n for o, n, _, _, _ in pairs) else ""
         else:
             pairs = [(" ‖ ".join(o_list), " ‖ ".join(n_list),
-                      news[0][1] if news else olds[0][1], "\n".join(x for x, _ in news))]
+                      news[0][1] if news else olds[0][1],
+                      "\n".join(x for x, _ in olds),
+                      "\n".join(x for x, _ in news))]
             measured = str(len(olds) + len(news))
-        for old, new, ln, new_markup in pairs:
+        for old, new, ln, old_markup, new_markup in pairs:
             if not old and not new:
                 continue
             rows.append({"commit": label, "file": cur_file, "line": str(ln),
-                         "old": old, "new": new, "_new_markup": new_markup,
+                         "old": old, "new": new,
+                         "_old_markup": old_markup, "_new_markup": new_markup,
                          "diff_lines": measured if in_hunk else ""})
 
     for line in text.split("\n"):
@@ -381,11 +391,11 @@ def enrich_rows(
     """自动关联日文原文对应行，执行启发式语义与规范风险诊断。"""
     cn_anchors = _load_illustration_index(repo_root, illustration_doc) if enable_audit else {}
     lookup = JapaneseSourceLookup(repo_root, jp_base_dir) if enable_jp else None
-    # 裁定表登记的「成品旧译」纳入受控术语标记：此前只传日文与新旧译，
-    # 复核片段里出现已裁定回退（如把裁定写法改回旧译）时不会有风险标签。
-    ruling_terms = (load_ruling_terms(
-        os.path.join(repo_root, "docs", "translation-name-rulings.md"))
-        if enable_audit else [])
+    # 裁定表登记的「成品旧译」纳入受控术语标记，全表锚点纳入回退检测，
+    # 防止已裁定写法在外部校对中被静默改回却无风险标签。
+    rulings_path = os.path.join(repo_root, "docs", "translation-name-rulings.md")
+    ruling_terms = load_ruling_terms(rulings_path) if enable_audit else []
+    ruling_anchors = load_ruling_anchor_rules(rulings_path) if enable_audit else []
     for r in rows:
         # 1. 日文原文提取（保留汉化组标准 |基文[注音] 记号，兼顾基文与义训注音）
         jp_text = ""
@@ -402,8 +412,15 @@ def enrich_rows(
         flags = []
         r.pop("_illustration_matches", None)
         if enable_audit:
-            flags = audit_risk_flags(r.get("old", ""), r.get("new", ""), strip_ruby_markup(jp_text),
-                                     new_markup=r.get("_new_markup"), extra_terms=ruling_terms)
+            flags = audit_risk_flags(
+                r.get("old", ""),
+                r.get("new", ""),
+                strip_ruby_markup(jp_text),
+                old_markup=r.get("_old_markup"),
+                new_markup=r.get("_new_markup"),
+                extra_terms=ruling_terms,
+                ruling_anchors=ruling_anchors,
+            )
         if cn_anchors and (key := _illustration_key(r)) in cn_anchors:
             flags.append("illustration_text")
             r["_illustration_matches"] = cn_anchors[key]
@@ -417,6 +434,12 @@ def write_tsv(path: str, rows: list[dict]) -> None:
                                 extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
+
+
+_SPEC_HIGH_RISK_FLAGS = frozenset({
+    "ruling_regress", "controlled_term", "bold_punct", "quote_nest",
+    "illustration_text", "kanji", "negation", "number", "question",
+})
 
 
 def summarize(
@@ -460,6 +483,21 @@ def summarize(
         print("  风险标记检出（全部片段，含规范级）:")
         for fl, cnt in flag_counts.most_common():
             print("    %-16s %d" % (fl, cnt))
+
+    spec_high_risk = [
+        r for r in rows
+        if r["grade"] == "spec"
+        and any(f in _SPEC_HIGH_RISK_FLAGS for f in r.get("flags", "").split(",") if f)
+    ]
+    if spec_high_risk:
+        hit_counts = Counter(
+            f for r in spec_high_risk
+            for f in r.get("flags", "").split(",")
+            if f in _SPEC_HIGH_RISK_FLAGS
+        )
+        detail = " ".join(f"{fl}={cnt}" for fl, cnt in hit_counts.most_common())
+        print(f"  [R2 警示] spec 级含高危风险标记 {len(spec_high_risk)} 条（{detail}）；"
+              "放行前须核实并按需升入 local")
 
     print("按作品：")
     for name, n in Counter(r["work"] for r in rows).most_common():
