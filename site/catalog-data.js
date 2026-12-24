@@ -78,7 +78,7 @@ window.INDEX_X_CATALOG = {
     {"id": "S4_02", "series": "S4", "title": "某暗部的少女共栖 2", "source": "台版+网翻", "status": "done", "note": "已合入台版《暗部共生少女2》修订并复校"},
     {"id": "S4_03", "series": "S4", "title": "某暗部的少女共栖 3", "source": "台版+网翻", "status": "done", "note": "已合入台版《暗部共生少女3》修订并复校"},
     {"id": "S4_04", "series": "S4", "title": "某暗部的少女共栖 4", "source": "台版+网翻", "status": "done", "note": "已合入台版《暗部共生少女4》修订并复校"},
-    {"id": "S4_05", "series": "S4", "title": "某暗部的少女共栖 5", "source": "网翻", "status": "done", "note": "暂无台版 · 已以网翻为底本对照日文入库"},
+    {"id": "S4_05", "series": "S4", "title": "某暗部的少女共栖 5", "source": "台版+网翻", "status": "done", "note": "已合入台版《暗部共生少女5》修订并复校"},
     {"id": "S4_06", "series": "S4", "title": "某暗部的少女共栖 6", "source": "网翻", "status": "pending", "note": "暂无台版 · 某树状图的汉化组译稿", "preview": true},
     {"id": "S4_07", "series": "S4", "title": "某暗部的少女共栖 7", "source": "仅日文源", "status": "pending", "note": "已有日文工作源，待汉化入库（暂无台版）"},
     {"id": "S5_01_01", "series": "S5", "title": "某魔法的禁书目录SS 神裂火织篇", "source": "网翻", "status": "done", "note": "外典书库 1｜动画《某科学的超电磁炮》BD 特典小说"},

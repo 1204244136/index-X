@@ -31,7 +31,7 @@
     </navPoint>
     <navPoint id="num_4" playOrder="4">
       <navLabel>
-        <text>第一章 说什么健全的精神寓于健全的身体</text>
+        <text>第一章 健全的精神寓于健全的什么来着</text>
       </navLabel>
       <content src="OEBPS/Text/S4_05-03_Chapter1.xhtml"/>
       <navPoint id="num_5" playOrder="5">
@@ -145,7 +145,7 @@
     </navPoint>
     <navPoint id="num_23" playOrder="23">
       <navLabel>
-        <text>第三章 消除的犯罪</text>
+        <text>第三章 抹消犯罪</text>
       </navLabel>
       <content src="OEBPS/Text/S4_05-05_Chapter3.xhtml"/>
       <navPoint id="num_24" playOrder="24">
