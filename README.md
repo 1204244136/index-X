@@ -1,6 +1,6 @@
-<p>
+<p align="center">
   <a href="https://1204244136.github.io/index-X/">
-    <img src="site/favicon.svg" alt="index-X" width="120" />
+    <img src="site/favicon.svg" alt="index-X" width="200" />
   </a>
 </p>
 
