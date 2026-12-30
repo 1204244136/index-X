@@ -631,7 +631,7 @@ L2 环境按以下顺序选择：命令行 `--vector-python` 或兼容入口 `--
 python tools/check_note_order.py --root EPUB
 ```
 
-只读检查 Note 条目的物理顺序是否等于正文首次引用顺序，并报告重复 ID、悬空引用与未引用条目；允许缺号与数字顺序不同，不检查数值连续性或数值排序。支持单书多 Note 文件分别校验，并按 `href` 目标文件隔离引用（单 Note 书 JSON 键保持 `书目录名`，多 Note 书记为 `书目录名::Note文件名`）。ID 格式与属性由 `check_epub_health.py` 的 `note-structure` 检查。在输出目录生成 `note-order-check.tsv`／JSON／Markdown。TSV 每本 Note 一行，列为 `book`、`note_file`、`defined_order`、`appearance_order`、`first_appearance`、`issues`，复杂值用 JSON 单元格保全。输入根目录无效或报告写入失败时 stderr 诊断并返回 2；检查发现的问题仍按既有 strict 语义阻断。重排写入在 C3 的 `reorder_notes.py`，两者共享 `notes_core.py` 的阅读顺序。
+只读检查 Note 条目的物理顺序是否等于正文首次引用顺序，并报告重复 ID、悬空引用与未引用条目；允许缺号与数字顺序不同，不检查数值连续性或数值排序。`notes_core.py` 优先按 `content.opf` 的 `<spine>` 阅读顺序扫描正文，缺 OPF 或未列入 spine 时回退表头内容序。支持单书多 Note 文件分别校验，并按 `href` 目标文件隔离引用（单 Note 书 JSON 键保持 `书目录名`，多 Note 书记为 `书目录名::Note文件名`）。ID 格式与属性由 `check_epub_health.py` 的 `note-structure` 检查。在输出目录生成 `note-order-check.tsv`／JSON／Markdown。TSV 每本 Note 一行，列为 `book`、`note_file`、`defined_order`、`appearance_order`、`first_appearance`、`issues`，复杂值用 JSON 单元格保全。输入根目录无效或报告写入失败时 stderr 诊断并返回 2；检查发现的问题仍按既有 strict 语义阻断。重排写入在 C3 的 `reorder_notes.py`，两者共享 `notes_core.py` 的阅读顺序。
 
 默认中文输入为 `EPUB/`，`--root` 与兼容参数 `--cache` 互斥。没有选中书籍返回 2；选中书籍存在而无 Note 页返回 0，并说明「译注顺序检查不适用」，不声称核验了译注页。
 
@@ -986,7 +986,7 @@ python tools/tests/run_tests.py
 | `xhtml_template.py` | 固定模板纯重建 | 文件选择与历史标题语义迁移 |
 | `xhtml_slots.py` | 固定行模板 L1–L6 的槽位行号与名称常量（唯一来源）；译注页固定 h1 常量 `NOTE_H1`（唯一来源，`docx2epub.py` 与 `import_build_text.py` 共用） | 槽位判定策略：配对／分页／合并三类契约的宽严不同，留在各入口实现；译注页结构判据留在 `check_epub_health.find_note_structure_problems` |
 | `xhtml_structure.py` | 物理行类型、保守配对与页边界修复前提 | 语义拆合或猜测未确认偏移 |
-| `notes_core.py` | Note 解析和阅读顺序 | 同步、发布方向 |
+| `notes_core.py` | Note 解析和阅读顺序（优先 OPF spine，回退表头序） | 同步、发布方向 |
 | `sync_core.py` | 差异、镜像、上传状态、拉取状态、分支同步范围与只读日文参考路径 | 冲突取舍和方向选择 |
 | `edit_safety.py` | 写目标与显式暂存范围的限制 | 决定修改语义是否正确 |
 | `path_safety.py` | ZIP 路径安全、解包残留识别及报告与受保护输入／输出路径的冲突检查 | 内容／语言规范 |

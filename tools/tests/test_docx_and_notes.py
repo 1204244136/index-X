@@ -58,6 +58,96 @@ class NoteOrderTests(unittest.TestCase):
             self.assertEqual(list(appearance), ["note1"])
             self.assertEqual(refs["note1"], [("S1_01-01_Chapter1.xhtml", 1)])
 
+    def test_gather_refs_prefers_opf_spine_order_for_named_chapters(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            oebps = Path(tmp) / "OEBPS"
+            text_dir = oebps / "Text"
+            text_dir.mkdir(parents=True)
+            (oebps / "content.opf").write_text(
+                '<?xml version="1.0" encoding="utf-8"?>'
+                '<package xmlns="http://www.idpf.org/2007/opf" version="3.0">'
+                '<manifest>'
+                '<item id="mark" href="Text/S1_25-Mark_Space.xhtml" media-type="application/xhtml+xml"/>'
+                '<item id="touma" href="Text/S1_25-Kamijou_Touma.xhtml" media-type="application/xhtml+xml"/>'
+                '<item id="note" href="Text/S1_25-Note.xhtml" media-type="application/xhtml+xml"/>'
+                '</manifest>'
+                '<spine>'
+                '<itemref idref="mark"/>'
+                '<itemref idref="touma"/>'
+                '<itemref idref="note"/>'
+                '</spine>'
+                '</package>',
+                encoding="utf-8",
+            )
+            (text_dir / "S1_25-Kamijou_Touma.xhtml").write_text(
+                '<p><a epub:type="noteref" href="S1_25-Note.xhtml#note3">注</a></p>',
+                encoding="utf-8",
+            )
+            (text_dir / "S1_25-Mark_Space.xhtml").write_text(
+                '<p><a epub:type="noteref" href="S1_25-Note.xhtml#note1">注</a>'
+                '<a epub:type="noteref" href="S1_25-Note.xhtml#note2">注</a></p>',
+                encoding="utf-8",
+            )
+            (text_dir / "S1_25-Note.xhtml").write_text(
+                '<li id="note1">1</li><li id="note2">2</li><li id="note3">3</li>',
+                encoding="utf-8",
+            )
+            appearance, _ = gather_refs(text_dir, "S1_25-Note.xhtml")
+            self.assertEqual(list(appearance), ["note1", "note2", "note3"])
+
+    def test_gather_refs_falls_back_to_header_order_without_opf_or_unlisted_chapter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # 无 content.opf：按表头数字内容序而非字母序
+            text_no_opf = Path(tmp) / "no_opf" / "OEBPS" / "Text"
+            text_no_opf.mkdir(parents=True)
+            (text_no_opf / "S1_01-01_B.xhtml").write_text(
+                '<a epub:type="noteref" href="S1_01-Note.xhtml#note1">1</a>',
+                encoding="utf-8",
+            )
+            (text_no_opf / "S1_01-02_A.xhtml").write_text(
+                '<a epub:type="noteref" href="S1_01-Note.xhtml#note2">2</a>',
+                encoding="utf-8",
+            )
+            (text_no_opf / "S1_01-Note.xhtml").write_text(
+                '<li id="note1">1</li><li id="note2">2</li>',
+                encoding="utf-8",
+            )
+            appearance, _ = gather_refs(text_no_opf, "S1_01-Note.xhtml")
+            self.assertEqual(list(appearance), ["note1", "note2"])
+
+            # 有 content.opf 但未列入 spine 的章节排在 spine 之后，仍按表头内容序
+            oebps = Path(tmp) / "partial" / "OEBPS"
+            text_partial = oebps / "Text"
+            text_partial.mkdir(parents=True)
+            (oebps / "content.opf").write_text(
+                '<?xml version="1.0" encoding="utf-8"?>'
+                '<package xmlns="http://www.idpf.org/2007/opf" version="3.0">'
+                '<manifest>'
+                '<item id="ch_listed" href="Text/S1_01-03_Listed.xhtml" media-type="application/xhtml+xml"/>'
+                '</manifest>'
+                '<spine><itemref idref="ch_listed"/></spine>'
+                '</package>',
+                encoding="utf-8",
+            )
+            (text_partial / "S1_01-03_Listed.xhtml").write_text(
+                '<a epub:type="noteref" href="S1_01-Note.xhtml#note1">1</a>',
+                encoding="utf-8",
+            )
+            (text_partial / "S1_01-01_UnlistedA.xhtml").write_text(
+                '<a epub:type="noteref" href="S1_01-Note.xhtml#note2">2</a>',
+                encoding="utf-8",
+            )
+            (text_partial / "S1_01-02_UnlistedB.xhtml").write_text(
+                '<a epub:type="noteref" href="S1_01-Note.xhtml#note3">3</a>',
+                encoding="utf-8",
+            )
+            (text_partial / "S1_01-Note.xhtml").write_text(
+                '<li id="note1">1</li><li id="note2">2</li><li id="note3">3</li>',
+                encoding="utf-8",
+            )
+            appearance, _ = gather_refs(text_partial, "S1_01-Note.xhtml")
+            self.assertEqual(list(appearance), ["note1", "note2", "note3"])
+
 
 class DocxPackagingRegressionTests(unittest.TestCase):
     def test_cover_no_head_br_and_opf_includes_file_as_and_image_mime(self):

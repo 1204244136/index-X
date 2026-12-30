@@ -5,11 +5,13 @@ from __future__ import annotations
 import os
 import posixpath
 import re
+import xml.etree.ElementTree as ET
 from collections import OrderedDict
 from pathlib import Path
 from urllib.parse import unquote
 
 from epub_ids import content_sequence
+from epub_structure import opf_relations
 
 
 NOTEFILE_RE = re.compile(r"^(.*)-Note\.xhtml$")
@@ -51,14 +53,49 @@ def book_order_key(filename: str, note_basename: str) -> tuple[int, int, str]:
     return (1, 0, filename)
 
 
+def _spine_order(text_dir: Path) -> dict[str, int]:
+    """Return reading-order indices for XHTML files in ``text_dir`` from ``content.opf`` spine."""
+    opf_path = text_dir.parent / "content.opf"
+    if not opf_path.is_file():
+        return {}
+    try:
+        opf_root = ET.fromstring(read_text(opf_path))
+    except (OSError, UnicodeError, ET.ParseError):
+        return {}
+    relations = opf_relations(opf_root, scope="direct", tag_case="exact")
+    resolved_text_dir = text_dir.resolve()
+    opf_dir = opf_path.parent
+    manifest_by_id: dict[str, str] = {}
+    for item in relations.items:
+        if not item.id or not item.href:
+            continue
+        raw_href = item.href.split("#", 1)[0].split("?", 1)[0]
+        if not raw_href:
+            continue
+        target = (opf_dir / unquote(raw_href)).resolve()
+        if target.parent == resolved_text_dir:
+            manifest_by_id.setdefault(item.id, target.name)
+    order: dict[str, int] = {}
+    for itemref in relations.itemrefs:
+        name = manifest_by_id.get(itemref.idref)
+        if name and name not in order:
+            order[name] = len(order)
+    return order
+
+
 def gather_refs(
     text_dir: str | os.PathLike[str], note_basename: str
 ) -> tuple[OrderedDict, OrderedDict]:
-    """Collect every note reference and the first occurrence in reading order."""
+    """Collect every note reference and first occurrence (OPF spine order, else ``book_order_key``)."""
     root = Path(text_dir)
+    spine_pos = _spine_order(root)
     files = sorted(
         (path for path in root.iterdir() if path.suffix.casefold() == ".xhtml"),
-        key=lambda path: book_order_key(path.name, note_basename),
+        key=lambda path: (
+            (0, spine_pos[path.name], 0, path.name)
+            if path.name in spine_pos
+            else (1, *book_order_key(path.name, note_basename))
+        ),
     )
     appearance: OrderedDict[str, tuple[str, int, int]] = OrderedDict()
     all_refs: OrderedDict[str, list[tuple[str, int]]] = OrderedDict()
