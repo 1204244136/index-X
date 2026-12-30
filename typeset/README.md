@@ -6,7 +6,7 @@
 1. **台词/译名同步修图**：当 `EPUB/` 正文修改命中彩图对应台词或译名时，定位源 PSD 中对应文本层并**原地只改字（可选自适应缩放矢量人物框）**，再导回 `EPUB/` 与更新映射表；
 2. **新卷无字底图自动嵌字**：接收无字底图、台词/译文与日文原图参考，通过 OCR 取证与**画布尺寸自适应缩放**合成可编辑分层 PSD 与成品 JPG。
 
-> **可选维护条件**：普通阅读、文本校对、EPUB 打包与 CI 检查均不依赖本模块运行；仅在需要重新渲染彩插图片时才需本机 Photoshop ExtendScript 宿主与外部源 PSD。
+> **可选维护条件**：普通阅读、文本校对、EPUB 打包与 CI 检查均不依赖本模块运行；重新渲染彩插图片时默认优先使用本机 **PhotoCraft**（`photocraft-cli.exe mcp --headless`，分工与注意事项见 [typeset-maintenance.md](../docs/agents/typeset-maintenance.md)），仅在需要执行 `.jsx` 引擎、`--fit-frame`、纵中横、`mojiZume`、傍点或精细字距兜底时回退至 Photoshop ExtendScript 宿主。
 
 ---
 
@@ -64,6 +64,8 @@ python typeset/scripts/workflow.py sync-diff --diff HEAD
 # 定位目标图片的可编辑文本图层（优先读源 PSD，无源 PSD 时自动回退 layouts/s*.json）
 python typeset/scripts/workflow.py locate --img S1_01-Illustrations1.jpg
 
+# 常规原地改字默认优先通过 PhotoCraft MCP headless 执行（动态查 layer id、type.edit 显式传 runs 与 rotateRoman、doc_save 设 maximizeCompatibility: true；详见 docs/agents/typeset-maintenance.md）。
+# 需 --fit-frame / 纵中横 / mojiZume / 傍点 / 系列批量重写或 PhotoCraft 渲染不达标时，回退至下方 PS 流程：
 # 预检替换规则并生成 .cache/typeset/active_patch.jsx（涉及框内人名增减字时可追加 --fit-frame；默认只保存分层 PSD 后由开源编码器直读复合图出 JPG，如需旧版 PS 直出可追加 --legacy-ps-jpg）
 python typeset/scripts/workflow.py patch --img S1_01-Illustrations1.jpg --replace "旧句" "新句"
 ```

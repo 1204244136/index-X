@@ -40,7 +40,7 @@ description: 无字底图自动嵌字工作流（无字底图 + EPUB/交稿文�
    ```powershell
    ./.venv-typeset/Scripts/python.exe typeset/scripts/workflow.py prepare typeset/plans/<STEM>.plan.json
    ```
-2. 在 Photoshop 执行共用合成引擎：
+2. 在 Photoshop 执行共用合成引擎（当前无字底图完整合成引擎 `compose_from_plan.jsx` 仍以 Photoshop 为执行宿主；成稿后的常规原地改字默认转由 PhotoCraft 执行，见 [typeset-maintenance.md](../../../docs/agents/typeset-maintenance.md)）：
    ```javascript
    $.evalFile(File("<INDEX_X_ROOT>/typeset/scripts/compose_from_plan.jsx"));
    return "DONE";

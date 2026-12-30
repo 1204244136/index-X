@@ -5,7 +5,7 @@ description: 台词或译名修改后的彩插原地同步工作流（EPUB 正�
 
 # 台词/译名同步修图流程（`typeset-text-sync`）
 
-文档职责与入口见 [文档索引](../../../docs/README.md)。本流程用于需求 1：**当主库正文台词或译名修订命中彩插时，只改文字、不动版式坐标，完成 Photoshop 重渲与入库闭环**；技术规范见 [typeset-typography-spec.md](../../../docs/typeset-typography-spec.md)，维护边界见 [typeset-maintenance.md](../../../docs/agents/typeset-maintenance.md)，运行环境与外部源配置见 [typeset/README.md](../../../typeset/README.md)。
+文档职责与入口见 [文档索引](../../../docs/README.md)。本流程用于需求 1：**当主库正文台词或译名修订命中彩插时，只改文字、不动版式坐标，默认优先由 PhotoCraft 执行原地改字与重渲闭环（需高级排版算子或渲染不达标时回退 Photoshop）**；技术规范见 [typeset-typography-spec.md](../../../docs/typeset-typography-spec.md)，维护边界与 PhotoCraft 注意事项见 [typeset-maintenance.md](../../../docs/agents/typeset-maintenance.md)，运行环境与外部源配置见 [typeset/README.md](../../../typeset/README.md)。
 
 ---
 
@@ -25,17 +25,22 @@ description: 台词或译名修改后的彩插原地同步工作流（EPUB 正�
 
 ## 第二步：预检与原地渲染（不动位置）
 
-1. 运行预检并生成 `.cache/typeset/active_patch.jsx`（若修改了框内人名导致长度变化较大，可追加 `--fit-frame` 自动按对称留白缩放背后矢量框）：
+1. **默认宿主：PhotoCraft（`photocraft-cli.exe mcp --headless`）**
+   - 常规横排/竖排纯改字直接通过 PhotoCraft MCP headless 打开只读源 PSD（`--automation-read-root` 指向源目录，`--automation-write-root` 指向 `.cache/typeset/batch_out/<Series>/` 或临时另存目录）。
+   - 执行前须通过 `document.inspect` **动态获取图层 `id`**（不得硬编码旧 ID），调用 `type.edit` 时**显式传入完整逐字符 `runs`**（并保留竖排西文词 `rotateRoman: true`），严禁省略 `runs` 以免旧字符偏移串字体。
+   - 保存 `.psd` 时显式传 `maximizeCompatibility: true`；首次启用某类竖排混排编辑后重新打开 `.psd` 回读 `type.info` 核验。竖排 `『ITEM』` 等括号与横转拉丁词间距比 PS 略松，正式终稿需像素级对齐时可微调 `tracking` 或转第 2 条回退 Photoshop。
+2. **回退宿主：Photoshop（`patch_text.jsx`）**
+   - 仅当涉及 `--fit-frame` 自适应缩框、竖排双标点纵中横（`VERT_TCY_SPECS`）、`mojiZume` 标点压缩、傍点矢量层、系列规则批量重写，或 PhotoCraft 渲染/字距不达标时回退执行：
    ```powershell
    python typeset/scripts/workflow.py patch --img <IMG_NAME> --replace "<旧文本>" "<新文本>"
    ```
    - 同一句出现在多个图层时，追加 `--layer "<图层名>"` 消除歧义。
-2. 在 Photoshop 执行宿主脚本：
+   - 在 Photoshop 执行宿主脚本：
    ```javascript
    $.evalFile(File("<INDEX_X_ROOT>/typeset/patch_text.jsx"));
    return "DONE";
    ```
-   分层 PSD 写入 `.cache/typeset/batch_out/<Series>/`（不改写源 PSD，无需在 Photoshop 额外导图）。
+   分层 PSD 写入 `.cache/typeset/batch_out/<Series>/`（不改写源 PSD，无需在宿主额外导图）。
 3. 使用开源编码器直读刚保存的分层 PSD 复合图一步直出最终 JPG（默认 `jpegli` 4:4:4 + `SSIMULACRA2` 控质；缺失依赖时明确报错，不静默降级）：
    ```powershell
    ./.venv-typeset/Scripts/python.exe typeset/scripts/workflow.py encode <IMG_NAME>
