@@ -65,7 +65,7 @@ def template_exempt(work_id_value: str | None) -> bool:
 # 这份名单是唯一事实来源，`check_epub_health.py` 从这里取。
 HEALTH_EXEMPT_WORK_IDS: dict[str, frozenset[str]] = {
     # 读前必看是阅读说明、非卷：目录首条目为「阅读器测试」。
-    # 依据见 docs/epub-artifact-spec.md 第三节的具名例外；其它成品构成项仍照常检查。
+    # 依据见 docs/epub-artifact-spec.md §4 的具名例外；其它成品构成项仍照常检查。
     "toc-entry": frozenset({"S0_00"}),
 }
 

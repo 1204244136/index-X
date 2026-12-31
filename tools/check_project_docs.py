@@ -16,6 +16,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 LINK = re.compile(r"\[[^\]\n]+\]\((<[^>]+>|[^)\n]+)\)")
 TOOL_FILE = re.compile(r"`([A-Za-z0-9_.-]+\.(?:py|ps1|json))`")
 TOOL_NAME = re.compile(r"([A-Za-z0-9_.-]+\.(?:py|ps1|json))")
+TEST_FILE = re.compile(r"\b(test_[A-Za-z0-9_]+\.py)\b")
+CLUSTER_ID = re.compile(r"\b(C\d+)\b")
 BACKTICK_SPAN = re.compile(r"`([^`]+)`")
 # 活跃文档开头允许回指文档索引的最大行范围（现有文档均在 10 行以内）
 BACK_POINTER_HEAD_LINES = 20
@@ -70,6 +72,56 @@ def anchors(text: str, *, _prose_text: str | None = None) -> set[str]:
     return result
 
 
+def _active_markdown_files(root: Path) -> list[Path]:
+    """Return active repository Markdown docs (excluding frozen archives)."""
+    files = [root / "README.md", root / "AGENTS.md", root / "tools/README.md"]
+    docs_dir = root / "docs"
+    if docs_dir.is_dir():
+        files += [
+            p for p in sorted(docs_dir.rglob("*.md"))
+            if "archive" not in p.relative_to(docs_dir).parts
+        ]
+    agents_dir = root / ".agents"
+    if agents_dir.is_dir():
+        files += sorted(agents_dir.rglob("*.md"))
+    typeset_dir = root / "typeset"
+    if typeset_dir.is_dir():
+        files += sorted(typeset_dir.rglob("*.md"))
+    return files
+
+
+def _has_main_guard(source_path: Path) -> bool:
+    """Detect a real `if __name__ == "__main__":` guard via AST."""
+    if not source_path.is_file():
+        return False
+    raw = source_path.read_text(encoding="utf-8-sig", errors="replace")
+    try:
+        tree = ast.parse(raw)
+    except SyntaxError:
+        return "__main__" in raw
+    for node in tree.body:
+        if not isinstance(node, ast.If):
+            continue
+        test = node.test
+        if isinstance(test, ast.Compare) and len(test.comparators) == 1:
+            left, right = test.left, test.comparators[0]
+            if (
+                isinstance(left, ast.Name)
+                and left.id == "__name__"
+                and isinstance(right, ast.Constant)
+                and right.value == "__main__"
+            ):
+                return True
+            if (
+                isinstance(right, ast.Name)
+                and right.id == "__name__"
+                and isinstance(left, ast.Constant)
+                and left.value == "__main__"
+            ):
+                return True
+    return False
+
+
 def audit(root: Path) -> list[str]:
     issues = []
     text_cache: dict[Path, str] = {}
@@ -97,13 +149,17 @@ def audit(root: Path) -> list[str]:
             anchor_cache[path] = val
         return val
 
-    files = [root / "README.md", root / "AGENTS.md", root / "tools/README.md"]
-    files += [p for p in (root / "docs").rglob("*.md") if "archive" not in p.relative_to(root / "docs").parts]
-    files += list((root / ".agents").rglob("*.md"))
+    files = _active_markdown_files(root)
     for path in files:
         if not path.is_file():
             issues.append(f"缺少文档：{path.relative_to(root)}")
             continue
+        raw_bytes = path.read_bytes()
+        rel_posix = path.relative_to(root).as_posix()
+        if raw_bytes.startswith(b"\xef\xbb\xbf"):
+            issues.append(f"{rel_posix}: 活跃 Markdown 不得包含 UTF-8 BOM")
+        if b"\r\n" in raw_bytes:
+            issues.append(f"{rel_posix}: 活跃 Markdown 必须使用 LF 行尾（发现 CRLF）")
         text = prose_cached(path)
         for match in LINK.finditer(text):
             value = match.group(1).strip().strip("<>")
@@ -112,7 +168,7 @@ def audit(root: Path) -> list[str]:
                 continue
             target = path.parent / unquote(parsed.path) if parsed.path else path
             line = text[:match.start()].count("\n") + 1
-            location = f"{path.relative_to(root).as_posix()}:{line}"
+            location = f"{rel_posix}:{line}"
             if not target.exists():
                 issues.append(f"{location}: 本地链接不存在：{value}")
             elif parsed.fragment and target.suffix.lower() == ".md":
@@ -139,12 +195,9 @@ def audit(root: Path) -> list[str]:
             rel_doc = path.relative_to(root / "docs")
             if rel_doc.name != "README.md" and "archive" not in rel_doc.parts and rel_doc.as_posix() not in index_text:
                 issues.append(f"docs/README.md: 缺少文档登记：{rel_doc.as_posix()}")
-        # 活跃文档开头必须保留回指索引的入口；冻结归档不在此列
-        active = [root / "README.md", root / "AGENTS.md", root / "tools/README.md"]
-        active += [p for p in sorted((root / "docs").glob("*.md")) if p.name != "README.md"]
-        active += list((root / ".agents").rglob("*.md"))
-        for path in active:
-            if not path.is_file():
+        # 活跃文档（含 docs/agents/ 与 typeset/）开头必须保留回指索引的入口；冻结归档不在此列
+        for path in files:
+            if not path.is_file() or path.resolve() == index_resolved:
                 continue
             head = "\n".join(prose_cached(path).splitlines()[:BACK_POINTER_HEAD_LINES])
             linked = False
@@ -201,6 +254,8 @@ def tool_cluster_issues(root: Path, text: str) -> list[str]:
     lines = text.splitlines()
     members_by_cluster: dict[str, list[str]] = {}
     referenced_plans: set[str] = set()
+    referenced_tests: set[str] = set()
+    tests_dir = root / "tools" / "tests"
 
     for heading, start, end in level2_sections(text):
         match = CLUSTER_SECTION.match(heading)
@@ -231,6 +286,10 @@ def tool_cluster_issues(root: Path, text: str) -> list[str]:
                 if not marks:
                     issues.append(f"tools/README.md:{line_no}: 门禁与失败边界必须写【P<n>】或【无】（{found[0]}）")
                 referenced_plans.update(mark for mark in marks if mark != "无")
+                for test_name in TEST_FILE.findall(row[4]):
+                    referenced_tests.add(test_name)
+                    if tests_dir.is_dir() and not (tests_dir / test_name).is_file():
+                        issues.append(f"tools/README.md:{line_no}: 成员表引用的测试文件不存在：tools/tests/{test_name}")
             break
         if members is None:
             issues.append(f"tools/README.md: {cluster} 节缺少成员表（列：{'｜'.join(MEMBER_COLUMNS)}）")
@@ -240,6 +299,11 @@ def tool_cluster_issues(root: Path, text: str) -> list[str]:
     if not members_by_cluster:
         issues.append("tools/README.md: 缺少簇节与成员表（形如 `## C1 同步与发布`）")
         return issues
+
+    if tests_dir.is_dir():
+        for test_path in sorted(tests_dir.glob("test_*.py")):
+            if test_path.name not in referenced_tests and f"`{test_path.name}`" not in text:
+                issues.append(f"tools/README.md: 测试文件未在工具合同登记：tools/tests/{test_path.name}")
 
     counts: dict[str, int] = {}
     for members in members_by_cluster.values():
@@ -259,7 +323,7 @@ def tool_cluster_issues(root: Path, text: str) -> list[str]:
             if not tool.endswith(".py"):
                 continue
             source = root / "tools" / tool
-            has_main = source.is_file() and "__main__" in source.read_text(encoding="utf-8-sig", errors="replace")
+            has_main = _has_main_guard(source)
             if cluster == "C0" and has_main:
                 issues.append(f"tools/README.md: 有 __main__ 的工具不得登记在 C0：{tool}")
             elif cluster != "C0" and not has_main:
@@ -313,22 +377,31 @@ def cluster_index_issues(
 
 def router_issues(lines: list[str], text: str, members_by_cluster: dict[str, list[str]]) -> list[str]:
     issues: list[str] = []
-    referenced: set[str] = set()
+    owner = {tool: cluster for cluster, members in members_by_cluster.items() for tool in members}
     found = False
     for heading, start, end in level2_sections(text):
         if heading != ROUTER_SECTION:
             continue
         found = True
-        for _, _, rows in markdown_tables(lines[start:end]):
-            for row in rows:
+        for table_start, _, rows in markdown_tables(lines[start:end]):
+            for offset, row in enumerate(rows):
+                line_no = start + table_start + 3 + offset
+                declared_clusters = set(CLUSTER_ID.findall(row[1])) if len(row) >= 2 else set()
+                row_tools: set[str] = set()
                 for cell in row:
                     for span in BACKTICK_SPAN.findall(cell):
-                        referenced.update(TOOL_NAME.findall(span))
+                        row_tools.update(TOOL_NAME.findall(span))
+                for tool in sorted(row_tools):
+                    actual = owner.get(tool)
+                    if actual is None:
+                        issues.append(f"tools/README.md: 路由表引用的工具不在任何簇成员表：{tool}")
+                    elif declared_clusters and actual not in declared_clusters:
+                        issues.append(
+                            f"tools/README.md:{line_no}: 路由表簇列与实际归属不一致："
+                            f"{tool} 属 {actual}，路由列写 {row[1]}"
+                        )
     if not found:
         return [f"tools/README.md: 缺少「## {ROUTER_SECTION}」表"]
-    known = {tool for members in members_by_cluster.values() for tool in members}
-    for tool in sorted(referenced - known):
-        issues.append(f"tools/README.md: 路由表引用的工具不在任何簇成员表：{tool}")
     return issues
 
 
@@ -350,6 +423,8 @@ def plan_issues(lines: list[str], text: str, referenced: set[str]) -> list[str]:
         issues.append(f"tools/README.md: 「## {PLAN_SECTION}」表首列必须写 P1、P2… 形式的预案号")
     for plan in sorted(referenced - defined):
         issues.append(f"tools/README.md: 成员表引用的 {plan} 未在「{PLAN_SECTION}」定义")
+    for plan in sorted(defined - referenced):
+        issues.append(f"tools/README.md: 「{PLAN_SECTION}」定义的预案 {plan} 未被任何簇成员表引用")
     return issues
 
 
@@ -607,12 +682,7 @@ def single_source_issues(root: Path, *, _read_cached=None, _prose_cached=None) -
                     flagged_refs.add((rel, number, ref))
                     issues.append(f"{rel}:{number}: {label} §{ref} 不存在")
 
-    active_docs = [root / "README.md", root / "AGENTS.md", root / "tools/README.md"]
-    if (root / "docs").is_dir():
-        active_docs += [p for p in sorted((root / "docs").rglob("*.md"))
-                        if "archive" not in p.relative_to(root / "docs").parts]
-    if (root / ".agents").is_dir():
-        active_docs += sorted((root / ".agents").rglob("*.md"))
+    active_docs = _active_markdown_files(root)
     for path in active_docs:
         if not path.is_file():
             continue

@@ -369,11 +369,11 @@ class PreflightTests(unittest.TestCase):
 
         doc = repo / "docs" / "illustration-text-mapping.md"
         doc.parent.mkdir(parents=True, exist_ok=True)
-        (repo / "docs" / "README.md").write_text("# 文档索引\n[映射](illustration-text-mapping.md)\n", encoding="utf-8")
-        (repo / "README.md").write_text("# 项目\n[索引](docs/README.md)\n", encoding="utf-8")
-        (repo / "AGENTS.md").write_text("# 规约\n[索引](docs/README.md)\n", encoding="utf-8")
+        (repo / "docs" / "README.md").write_text("# 文档索引\n[映射](illustration-text-mapping.md)\n", encoding="utf-8", newline="\n")
+        (repo / "README.md").write_text("# 项目\n[索引](docs/README.md)\n", encoding="utf-8", newline="\n")
+        (repo / "AGENTS.md").write_text("# 规约\n[索引](docs/README.md)\n", encoding="utf-8", newline="\n")
         (repo / "tools").mkdir(exist_ok=True)
-        (repo / "tools" / "README.md").write_text("# 工具\n[索引](../docs/README.md)\n", encoding="utf-8")
+        (repo / "tools" / "README.md").write_text("# 工具\n[索引](../docs/README.md)\n", encoding="utf-8", newline="\n")
         header = (
             "| 卷号 | 日文图片 | 日文图片文字 | 日文正文文件 | 日文行号 | 日文正文原句 "
             "| 中文图片 | 中文图片文字 | 中文正文文件 | 中文行号 | 中文正文原句 | 嵌字状态 | 备注 |"
@@ -396,6 +396,7 @@ class PreflightTests(unittest.TestCase):
             f"# 映射\n[文档索引](README.md)\n\n{header}\n{sep}\n"
             f"| S1_01 | — | — | — | — | — | {img_name} | 「天气」 | {chap1.name} | {body_idx} | 今天天气真好啊，我们一起去买东西吧。 | 无需重嵌 | |\n",
             encoding="utf-8",
+            newline="\n",
         )
         subprocess.run(["git", "add", "."], cwd=repo, check=True)
         subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
@@ -415,6 +416,7 @@ class PreflightTests(unittest.TestCase):
             original_doc +
             "| S1_03 | — | — | — | — | — | S1_03-Illustrations1.jpg | 原句 | S1_03-01_Chapter.xhtml | 6 | 原句 | 无需重嵌 | |\n",
             encoding="utf-8",
+            newline="\n",
         )
         with (patch("publish_preflight.japanese_reference", return_value=shared_jp) as reference,
               patch("check_illustration_mapping.preview_book_ids", return_value={"S1_03"}),
@@ -423,7 +425,7 @@ class PreflightTests(unittest.TestCase):
             self.assertEqual(main(["--source", str(cn), "--from-git", "--require-jp"]), 0)
             reference.assert_called_once_with(repo.resolve())
             self.assertIn("预发布 S1_03 中文稿未覆盖", output.getvalue())
-        doc.write_text(original_doc, encoding="utf-8")
+        doc.write_text(original_doc, encoding="utf-8", newline="\n")
 
         # G1：只改第二卷 1 行普通字，单入口自动识别单本并过检
         chap2_target.write_text(
@@ -446,6 +448,7 @@ class PreflightTests(unittest.TestCase):
         doc.write_text(
             doc.read_text(encoding="utf-8").replace("今天天气真好啊", "今天天气真棒啊"),
             encoding="utf-8",
+            newline="\n",
         )
         out2, err2 = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out2), contextlib.redirect_stderr(err2):

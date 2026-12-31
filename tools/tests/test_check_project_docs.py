@@ -12,7 +12,7 @@ from check_project_docs import audit, single_source_issues, tool_cluster_issues
 MEMBER_HEAD = "| 工具 | 入口命令 | 读写范围 | 门禁与失败边界 | 测试 |\n| --- | --- | --- | --- | --- |\n"
 
 
-def member(name: str, command: str = "`python tools/a.py --check`", boundary: str = "【无】") -> str:
+def member(name: str, command: str = "`python tools/a.py --check`", boundary: str = "【P1】") -> str:
     return f"| `{name}` | {command} | 只读 | 边界{boundary} | `test_a.py` |\n"
 
 
@@ -82,6 +82,44 @@ class ClusterContractTests(unittest.TestCase):
         self.assertTrue(any("有 __main__ 的工具不得登记在 C0" in issue for issue in issues), issues)
         self.assertTrue(any("C0 的入口命令列必须写" in issue for issue in issues), issues)
 
+    def test_comment_only_main_is_not_cli(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        (root / "tools").mkdir()
+        (root / "tools" / "lib_x.py").write_text('# note: "__main__" is only in comment\nVALUE = 1\n', encoding="utf-8", newline="\n")
+        issues = tool_cluster_issues(root, readme(
+            index="| C1 同步与发布 | 定位 | 1 | 门禁 |\n",
+            router="| 调用 | C1 | `python tools/lib_x.py` |\n",
+            clusters=cluster("C1 同步与发布", member("lib_x.py")),
+        ))
+        self.assertTrue(any("无 __main__ 的模块必须登记在 C0" in issue for issue in issues), issues)
+
+    def test_router_cluster_mismatch_and_orphan_plan_reported(self):
+        issues = self.case(
+            tools=(("a.py", True),),
+            index="| C1 同步与发布 | 定位 | 1 | 门禁 |\n",
+            router="| 发布 | C2 | `python tools/a.py` |\n",
+            clusters=cluster("C1 同步与发布", member("a.py", boundary="【无】")),
+        )
+        self.assertTrue(any("路由表簇列与实际归属不一致" in issue for issue in issues), issues)
+        self.assertTrue(any("预案 P1 未被任何簇成员表引用" in issue for issue in issues), issues)
+
+    def test_test_file_existence_and_registration_checked(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        (root / "tools" / "tests").mkdir(parents=True)
+        write_tool(root, "a.py")
+        (root / "tools" / "tests" / "test_unlisted.py").write_text("pass\n", encoding="utf-8", newline="\n")
+        issues = tool_cluster_issues(root, readme(
+            index="| C1 同步与发布 | 定位 | 1 | 门禁 |\n",
+            router="| 发布 | C1 | `python tools/a.py` |\n",
+            clusters=cluster("C1 同步与发布", member("a.py")),
+        ))
+        self.assertTrue(any("引用的测试文件不存在：tools/tests/test_a.py" in issue for issue in issues), issues)
+        self.assertTrue(any("测试文件未在工具合同登记：tools/tests/test_unlisted.py" in issue for issue in issues), issues)
+
     def test_index_counts_and_coverage(self):
         issues = self.case(
             index="| C1 同步与发布 | 定位 | 3 | 门禁 |\n| C9 幽灵簇 | 定位 | 1 | 门禁 |\n",
@@ -136,22 +174,22 @@ class DocumentationTests(unittest.TestCase):
             root = Path(temporary)
             (root / "tools").mkdir()
             (root / "docs").mkdir()
-            (root / "README.md").write_text("# 项目\n[有效](docs/spec.md#内容)\n[失效](missing.md)\n[锚点](docs/spec.md#错误)\n", encoding="utf-8")
-            (root / "AGENTS.md").write_text("# 规约\n", encoding="utf-8")
-            (root / "docs/spec.md").write_text("# 内容\n", encoding="utf-8")
-            (root / "tools/check_example.py").write_text('if __name__ == "__main__":\n    pass\n', encoding="utf-8")
+            (root / "README.md").write_text("# 项目\n[有效](docs/spec.md#内容)\n[失效](missing.md)\n[锚点](docs/spec.md#错误)\n", encoding="utf-8", newline="\n")
+            (root / "AGENTS.md").write_text("# 规约\n", encoding="utf-8", newline="\n")
+            (root / "docs/spec.md").write_text("# 内容\n", encoding="utf-8", newline="\n")
+            (root / "tools/check_example.py").write_text('if __name__ == "__main__":\n    pass\n', encoding="utf-8", newline="\n")
             # 结构合规、且已登记 check_example.py：只剩链接与锚点两条问题
             (root / "tools/README.md").write_text(readme(
                 index="| C1 同步与发布 | 定位 | 1 | 门禁 |\n",
                 router="| 检查 | C1 | `python tools/check_example.py` |\n",
                 clusters=cluster("C1 同步与发布", member("check_example.py")),
-            ), encoding="utf-8")
+            ), encoding="utf-8", newline="\n")
             issues = audit(root)
             self.assertEqual(len(issues), 2, issues)
             self.assertTrue(any("missing.md" in issue for issue in issues))
             self.assertTrue(any("标题锚点" in issue for issue in issues))
             # 工具未登记 → 覆盖检查报出
-            (root / "tools/README.md").write_text("工具职责\n", encoding="utf-8")
+            (root / "tools/README.md").write_text("工具职责\n", encoding="utf-8", newline="\n")
             issues = audit(root)
             self.assertTrue(any("check_example.py" in issue for issue in issues), issues)
 
@@ -160,29 +198,29 @@ class DocumentationTests(unittest.TestCase):
             root = Path(temporary)
             (root / "tools").mkdir()
             for path in (root / "README.md", root / "AGENTS.md", root / "tools/README.md"):
-                path.write_text('```markdown\n[示例](missing.md)\n```\n[外部](https://example.com/a)\n', encoding="utf-8")
+                path.write_text('```markdown\n[示例](missing.md)\n```\n[外部](https://example.com/a)\n', encoding="utf-8", newline="\n")
             self.assertEqual(audit(root), [])
 
     def _active_tree(self, root: Path) -> None:
         """最小合规树：索引已登记 spec.md，各活跃文档开头均有回指。"""
         (root / "tools").mkdir()
         (root / "docs").mkdir()
-        (root / "README.md").write_text("# 项目\n[文档索引](docs/README.md)\n", encoding="utf-8")
-        (root / "AGENTS.md").write_text("# 规约\n[文档索引](docs/README.md)\n", encoding="utf-8")
-        (root / "tools/README.md").write_text("# 工具\n[文档索引](../docs/README.md)\n", encoding="utf-8")
-        (root / "docs/README.md").write_text("# 文档索引\n[规范](spec.md)\n", encoding="utf-8")
-        (root / "docs/spec.md").write_text("# 规范\n[文档索引](README.md)\n", encoding="utf-8")
+        (root / "README.md").write_text("# 项目\n[文档索引](docs/README.md)\n", encoding="utf-8", newline="\n")
+        (root / "AGENTS.md").write_text("# 规约\n[文档索引](docs/README.md)\n", encoding="utf-8", newline="\n")
+        (root / "tools/README.md").write_text("# 工具\n[文档索引](../docs/README.md)\n", encoding="utf-8", newline="\n")
+        (root / "docs/README.md").write_text("# 文档索引\n[规范](spec.md)\n", encoding="utf-8", newline="\n")
+        (root / "docs/spec.md").write_text("# 规范\n[文档索引](README.md)\n", encoding="utf-8", newline="\n")
 
     def test_top_level_docs_must_be_registered_in_index(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             self._active_tree(root)
             self.assertEqual(audit(root), [])
-            (root / "docs/new-spec.md").write_text("# 新规范\n[文档索引](README.md)\n", encoding="utf-8")
+            (root / "docs/new-spec.md").write_text("# 新规范\n[文档索引](README.md)\n", encoding="utf-8", newline="\n")
             issues = audit(root)
             self.assertEqual(len(issues), 1)
             self.assertIn("缺少文档登记：new-spec.md", issues[0])
-            (root / "docs/README.md").write_text("# 文档索引\n[规范](spec.md)\n[新规范](new-spec.md)\n", encoding="utf-8")
+            (root / "docs/README.md").write_text("# 文档索引\n[规范](spec.md)\n[新规范](new-spec.md)\n", encoding="utf-8", newline="\n")
             self.assertEqual(audit(root), [])
 
     def test_subdirectory_docs_must_be_registered_while_archive_ignored(self):
@@ -191,13 +229,27 @@ class DocumentationTests(unittest.TestCase):
             self._active_tree(root)
             (root / "docs/agents").mkdir()
             (root / "docs/archive").mkdir()
-            (root / "docs/archive/legacy.md").write_text("# 归档\n", encoding="utf-8")
-            (root / "docs/agents/guide.md").write_text("# 指南\n", encoding="utf-8")
+            (root / "docs/archive/legacy.md").write_text("# 归档\n", encoding="utf-8", newline="\n")
+            (root / "docs/agents/guide.md").write_text("# 指南\n", encoding="utf-8", newline="\n")
             issues = audit(root)
-            self.assertEqual(len(issues), 1)
-            self.assertIn("缺少文档登记：agents/guide.md", issues[0])
-            (root / "docs/README.md").write_text("# 文档索引\n[规范](spec.md)\n[指南](agents/guide.md)\n", encoding="utf-8")
+            self.assertTrue(any("缺少文档登记：agents/guide.md" in issue for issue in issues), issues)
+            self.assertTrue(any("docs/agents/guide.md: 开头缺少回指文档索引的入口" in issue for issue in issues), issues)
+            (root / "docs/README.md").write_text("# 文档索引\n[规范](spec.md)\n[指南](agents/guide.md)\n", encoding="utf-8", newline="\n")
+            (root / "docs/agents/guide.md").write_text("# 指南\n[文档索引](../README.md)\n", encoding="utf-8", newline="\n")
             self.assertEqual(audit(root), [])
+
+    def test_typeset_docs_and_encoding_line_endings_checked(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self._active_tree(root)
+            (root / "typeset").mkdir()
+            (root / "typeset/README.md").write_text("# 彩插\n[死链](missing.md)\n", encoding="utf-8", newline="\n")
+            (root / "README.md").write_bytes("\ufeff# 项目\r\n[文档索引](docs/README.md)\r\n".encode("utf-8"))
+            issues = audit(root)
+            self.assertTrue(any("typeset/README.md" in issue and "missing.md" in issue for issue in issues), issues)
+            self.assertTrue(any("typeset/README.md: 开头缺少回指文档索引的入口" in issue for issue in issues), issues)
+            self.assertTrue(any("README.md: 活跃 Markdown 不得包含 UTF-8 BOM" in issue for issue in issues), issues)
+            self.assertTrue(any("README.md: 活跃 Markdown 必须使用 LF 行尾" in issue for issue in issues), issues)
 
     def test_active_docs_must_link_back_to_index_near_the_top(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -206,16 +258,16 @@ class DocumentationTests(unittest.TestCase):
             # skill 的三级相对路径同样算有效回指
             skill = root / ".agents/skills/demo/SKILL.md"
             skill.parent.mkdir(parents=True)
-            skill.write_text("# 流程\n[文档索引](../../../docs/README.md)\n", encoding="utf-8")
+            skill.write_text("# 流程\n[文档索引](../../../docs/README.md)\n", encoding="utf-8", newline="\n")
             self.assertEqual(audit(root), [])
             # 回指缺失 → 报错
-            (root / "AGENTS.md").write_text("# 规约\n", encoding="utf-8")
+            (root / "AGENTS.md").write_text("# 规约\n", encoding="utf-8", newline="\n")
             issues = audit(root)
             self.assertEqual(len(issues), 1)
             self.assertIn("AGENTS.md", issues[0])
             self.assertIn("回指", issues[0])
             # 回指放在开头范围之外 → 仍报错
-            (root / "AGENTS.md").write_text("# 规约\n" + "\n" * 25 + "[文档索引](docs/README.md)\n", encoding="utf-8")
+            (root / "AGENTS.md").write_text("# 规约\n" + "\n" * 25 + "[文档索引](docs/README.md)\n", encoding="utf-8", newline="\n")
             self.assertEqual(len(audit(root)), 1)
 
 
