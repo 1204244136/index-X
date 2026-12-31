@@ -13,6 +13,9 @@ import unittest
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
 
+from check_echo import review_baseline
+from check_speech_habits import main as check_habits
+from proofread_review import enrich_rows
 from speech_occurrences import (
     COLUMNS, HABITS, LEDGER, Occurrence, locate, read_ledger, regression_hints, verified_positions,
 )
@@ -286,6 +289,175 @@ class IndexedVoiceTests(unittest.TestCase):
         group = positions("せんせいは少女のせんせいですし!!", "せんせい")
         self.assertFalse(regression_hints("他是少女的老师啊！！", "他是少女的老师啊！！。", group))
         self.assertEqual([o.ordinal for o in locate("他是少女的老师啊！！", group)], [2])
+
+
+class OccurrenceReviewTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.docs, self.jp = self.root / "docs", self.root / "jp"
+        self.docs.mkdir()
+        self.rulings = self.docs / "translation-name-rulings.md"
+        shutil.copyfile(TOOLS.parent / "docs" / self.rulings.name, self.rulings)
+        self.work = "S6_24.01.10"
+        self.seq = self.work + "-Main"
+        self.source = self.jp / f"【{self.work}】日文" / f"{self.seq}.xhtml"
+        self.source.parent.mkdir(parents=True)
+        self.source.write_text(
+            "<p>「能力と<ruby>格好<rt>かっこう</rt></ruby>力」</p>\n"
+            "<p>「やめてよね、努力だ」</p>\n"
+            "<p>「演技力を駆使して」</p>\n", encoding="utf-8", newline="\n")
+        self.path = self.docs / LEDGER
+        self.save(f"#已核\t力 超 結局 大体\t{self.work} S1_01\n力\t{self.seq}\t1#2\n")
+
+    def save(self, data):
+        self.path.write_text("\t".join(COLUMNS) + "\n" + data, encoding="utf-8", newline="\n")
+
+    def test_fremea_drawl_is_scoped_to_registered_review_and_baseline(self):
+        jp = "「だーいーたーいー」"
+        self.source.write_text(f"<p>{jp}</p>\n<p>大体三人。</p>\n", encoding="utf-8")
+        self.save(f"#已核\t大体\t{self.work}\n大体\t{self.seq}\t1\n")
+        drawl = "「说——起——来——」"
+        rows = [dict(work=self.work, file=self.source.name, line=str(n), old=a, new=b)
+                for n, a, b in [(1, "「说起来——」", drawl), (1, drawl, "「大概」"),
+                                (2, drawl, "大约三人。")]]
+        with redirect_stdout(io.StringIO()):
+            enrich_rows(rows, str(self.root), str(self.jp))
+        self.assertEqual(["speech_regress" in r["flags"] for r in rows], [False, True, False])
+        item = dict(work=self.work, seq=self.seq.upper(), line=1, jp=jp, cn=drawl)
+        self.assertNotIn("未识别到对应口癖", review_baseline([item], self.rulings, self.jp))
+        item["cn"] = "「基——本——上——」"
+        self.assertIn("未识别到对应口癖", review_baseline([item], self.rulings, self.jp))
+
+    def test_full_name_is_not_a_self_reference_in_a_memorial_address(self):
+        self.source.write_text("<p>この上条当麻さんに</p>\n<p>故人である上条当麻さんは</p>\n"
+                               "<p>プライドを傷つけられた</p>\n<p>プライドが高い</p>\n", encoding="utf-8")
+        self.save(f"#已核\t上条当麻さん プライド\t{self.work}\n"
+                  f"上条当麻さん\t{self.seq}\t1\nプライド\t{self.seq}\t3\n")
+        rows = [dict(work=self.work, file=self.source.name, line=str(n), old=old, new=new)
+                for n, (old, new) in enumerate([("上条当麻先生", "上条先生"), ("上条当麻先生", "上条当麻"),
+                                                ("伤了我的自尊", "伤了我的自尊心"), ("自尊很强", "自尊心很强")], 1)]
+        with redirect_stdout(io.StringIO()):
+            enrich_rows(rows, str(self.root), str(self.jp))
+        self.assertEqual([r["flags"] for r in rows], ["speech_regress", "", "speech_regress", ""])
+
+    def review(self, **kwargs):
+        rows = [dict(work=self.work, file=self.source.name, line=str(i), old=a, new=b)
+                for i, (a, b) in enumerate([("能力与模样力", "能力与模样"),
+                                            ("可别啦，努力", "别呀，用功"),
+                                            ("用演技力", "用演技")], 1)]
+        rows[0].update(_old_markup="<p>能力与<ruby>模样力<rt>旧</rt></ruby></p>",
+                       _new_markup="<p>能力与<ruby>模样<rt>力</rt></ruby></p>")
+        with redirect_stdout(io.StringIO()) as output:
+            enrich_rows(rows, str(self.root), str(self.jp), **kwargs)
+        return rows, output.getvalue()
+
+    def test_review_replaces_only_the_registered_rule_and_keeps_other_habits(self):
+        rows, output = self.review()
+        self.assertIn("改动触及登记 1 处", output)
+        self.assertEqual(rows[0]["flags"], "speech_regress")
+        self.assertIn("第 2 枚", json.loads(rows[0]["risk_hints"])[0]["desc"])
+        self.assertIn("格好力", rows[0]["risk_hints"])
+        self.assertEqual(rows[1]["flags"], "ruling_regress")
+        self.assertIn("やめてよね", rows[1]["risk_hints"])
+        self.assertNotIn("食蜂", rows[1]["risk_hints"])
+        self.assertFalse(rows[2]["flags"])
+        for option in ("enable_jp", "enable_audit"):
+            rows, _ = self.review(**{option: False})
+            self.assertNotIn("speech_regress", rows[0]["flags"])
+
+    def test_known_zero_is_different_from_unapproved_scope(self):
+        path = self.jp / "【S1_01】旧约" / "S1_01-01.xhtml"
+        path.parent.mkdir()
+        path.write_text("<p>「努力」</p>", encoding="utf-8")
+        notes = []
+        result = verified_positions(self.docs, self.jp, {"S1_01", "S1_02"}, notes)
+        self.assertEqual(result, {"S1_01": {k: {} for k in ("力", "超", "結局", "大体")}})
+        self.assertIn("S1_02", notes[0])
+        # 单有位置的日文卷可维护，但不替代未核卷的泛查。
+        self.save(f"#已核\t力\tS1_01\n力\t{self.seq}\t1#2\n")
+        self.assertFalse(verified_positions(self.docs, self.jp, {self.work}, []))
+        self.assertIn(self.work, verified_positions(self.docs, self.jp, set(), [], audit=True))
+
+    def test_audit_counts_unapproved_positions_without_enabling_them(self):
+        self.save(f"#已核\t超\t{self.work}\n力\t{self.seq}\t1#2\n")
+        index = read_ledger(self.docs)
+        notes = []
+        audit = verified_positions(self.docs, self.jp, {self.work}, notes, audit=True, index=index)
+        self.assertEqual(len(audit[self.work]["力"]), 1)
+        self.assertEqual(verified_positions(self.docs, self.jp, {self.work}, notes, index=index),
+                         {self.work: {"超": {}}})
+        self.assertFalse(notes)
+
+    def test_continuation_rows_and_duplicate_scope(self):
+        first = f"#已核\t力\t{self.work}\n力\t{self.seq}\t1#2\n力\t{self.seq}\t3\n"
+        self.save(first)
+        self.assertEqual(len(read_ledger(self.docs).locations[self.work]["力"]), 2)
+        for extra in (f"#已核\t力\t{self.work}", f"力\t{self.seq}\t1#2"):
+            self.save(first + extra)
+            with self.assertRaises(ValueError):
+                read_ledger(self.docs)
+
+    def test_invalid_or_stale_entries_retain_heuristic(self):
+        prefix = f"#已核\t力\t{self.work}\n力\t{self.seq}\t"
+        for invalid in ("", "1#2 1#2", "1 1#2", "1#0", "0", "1", "1#3", "123", "1#2\n仮\tS1_01-01\t6"):
+            with self.subTest(invalid=invalid):
+                self.save(prefix + invalid + "\n")
+                rows, output = self.review()
+                self.assertIn("未核验", output)
+                self.assertIn("ruling_regress", rows[0]["flags"])
+                self.assertNotIn("speech_regress", rows[0]["flags"])
+        self.path.unlink()
+        rows, output = self.review()
+        self.assertIn("未核验", output)
+        self.assertIn("ruling_regress", rows[0]["flags"])
+
+    def test_baseline_only_details_gaps(self):
+        row = dict(work=self.work, seq=self.seq.upper(), line=1, jp="「能力と格好力」", cn="能力与模样力")
+        text = review_baseline([row], self.rulings, self.jp)
+        self.assertIn("疑似缺口 0 枚", text)
+        self.assertNotIn("格好力", text)
+        self.assertNotIn("力 → 力", text)
+        for value in ("能力与模样", "能力与模样力量"):
+            text = review_baseline([dict(row, cn=value)], self.rulings, self.jp)
+            self.assertIn("第 2 枚", text)
+            self.assertIn("疑似缺口 1 枚", text)
+
+    def test_mixed_habits_verify_independently_within_a_book(self):
+        with self.source.open("a", encoding="utf-8", newline="\n") as f:
+            f.write("<p>「超誰？」「けっきょく誰？」「大体、誰？」</p>\n<p>結局、大体三人。</p>\n")
+        with self.path.open("a", encoding="utf-8", newline="\n") as f:
+            for anchor in ("超", "結局", "大体"):
+                f.write(f"{anchor}\t{self.seq}\t4\n")
+        with redirect_stdout(io.StringIO()) as preview:
+            self.assertEqual(check_habits(["--coverage", "--rulings", str(self.rulings),
+                                           "--jp-root", str(self.jp), "--book", self.work]), 0)
+        self.assertEqual(preview.getvalue().splitlines()[-1].split("\t")[-1], "4")
+        rows = [dict(work=self.work, file=self.source.name, line="4", old="超谁？说到底谁？说起来谁？",
+                     new="谁？结果谁？基本上是谁？"),
+                dict(work=self.work, file=self.source.name, line="5", old="最终三个人", new="结果大概三人")]
+        with redirect_stdout(io.StringIO()):
+            enrich_rows(rows, str(self.root), str(self.jp))
+        self.assertEqual([h["flag"] for h in json.loads(rows[0]["risk_hints"])], ["speech_regress"] * 3)
+        self.assertNotIn("risk_hints", rows[1])
+        self.source.write_text(self.source.read_text(encoding="utf-8").replace("大体、誰", "誰"),
+                               encoding="utf-8", newline="\n")
+        with redirect_stdout(io.StringIO()) as output:
+            enrich_rows(rows, str(self.root), str(self.jp))
+        self.assertIn("「大体」日文定位失效", output.getvalue())
+        self.assertEqual(rows[0]["flags"].count("speech_regress"), 1)
+        self.assertEqual(sum(h["flag"] == "speech_regress" for h in json.loads(rows[0]["risk_hints"])), 2)
+        self.assertIn("ruling_regress", rows[1]["flags"])
+        self.assertNotIn("芙兰达", rows[1]["risk_hints"])
+
+    def test_baseline_groups_unpaired_positions(self):
+        self.save(f"#已核\t力\t{self.work}\n力\t{self.seq}\t1#2 3\n")
+        row = dict(work=self.work, seq=self.seq.upper(), line=2, jp="「努力だ」", cn="「努力」")
+        text = review_baseline([row], self.rulings, self.jp)
+        self.assertEqual(text.count("当前译文未核验"), 1)
+        self.assertIn("共 2 枚未配对", text)
+        self.assertIn("疑似缺口 0 枚", text)
 
 
 if __name__ == "__main__":

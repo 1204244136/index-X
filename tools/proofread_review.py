@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import os
 import re
 import subprocess
@@ -46,9 +47,12 @@ if __package__:
     from .cli_output import configure_output
 else:
     from cli_output import configure_output
-from xhtml_text import text_of
-from epub_ids import work_id
+from xhtml_text import strip_rt_and_tags
+from proofread_packets import REVIEW_HINT_FLAGS, minimal_diff, to_text
+from epub_ids import header_of, is_packaging_header, work_id
 from japanese_lookup import JapaneseSourceLookup, DEFAULT_JP_BASE, strip_ruby_markup
+from speech_occurrences import compact, regression_hints, review_docs, verified_positions, without_registered_rule
+from sync_core import japanese_reference
 from audit_risk import (
     LARGE_CHANGE_CHARS,
     audit_risk_flags,
@@ -145,24 +149,8 @@ def parse_diff_file(line: str) -> str:
 # 片段化
 # --------------------------------------------------------------------------
 
-def to_text(fragment: str) -> str:
-    """XHTML 片段 -> 纯文本。复用 xhtml_text.text_of，保持与既有工具同一口径。"""
-    return text_of(fragment.encode("utf-8"))
-
-
 def core_of(text: str) -> str:
     return PUNCT_RE.sub("", text)
-
-
-def minimal_diff(old: str, new: str) -> tuple[str, str]:
-    """剥掉公共前后缀，返回 (旧差异, 新差异)。"""
-    i = 0
-    while i < min(len(old), len(new)) and old[i] == new[i]:
-        i += 1
-    j = 0
-    while j < min(len(old), len(new)) - i and old[len(old) - 1 - j] == new[len(new) - 1 - j]:
-        j += 1
-    return old[i:len(old) - j], new[i:len(new) - j]
 
 
 def clip(text: str, frag: str, width: int = CLIP_WIDTH) -> str:
@@ -181,7 +169,7 @@ def clip(text: str, frag: str, width: int = CLIP_WIDTH) -> str:
     return ("…" if s > 0 else "") + text[s:e] + ("…" if e < len(text) else "")
 
 
-def parse_diff_rows(text: str, label: str) -> list[dict]:
+def parse_diff_rows(text: str, label: str, *, only_paths: set[str] | None = None) -> list[dict]:
     """解析 `git diff -U0`（普通 unified diff）为行级改动记录。
 
     行号：unified diff 的 `-` 行严格对应旧文件的一行、`+` 行严格对应新文件的一行，
@@ -205,14 +193,14 @@ def parse_diff_rows(text: str, label: str) -> list[dict]:
     行号。数量不同说明有整段增删，整段合并为一条，避免错位配对。
     """
     rows: list[dict] = []
-    cur_file = "?"
+    cur_file, work = "?", "-"
     old_no, new_no = 0, 0
     in_hunk = False
     olds: list[tuple[str, int]] = []
     news: list[tuple[str, int]] = []
 
     def flush() -> None:
-        if not olds and not news:
+        if not cur_file or (not olds and not news):
             return
         o_list = [to_text(x) for x, _ in olds]
         n_list = [to_text(x) for x, _ in news]
@@ -231,8 +219,9 @@ def parse_diff_rows(text: str, label: str) -> list[dict]:
         for old, new, ln, old_markup, new_markup in pairs:
             if not old and not new:
                 continue
-            rows.append({"commit": label, "file": cur_file, "line": str(ln),
+            rows.append({"commit": label, "file": cur_file, "work": work, "line": str(ln),
                          "old": old, "new": new,
+                         "_aligned": len(olds) == len(news) and olds[0][1] == news[0][1],
                          "_old_markup": old_markup, "_new_markup": new_markup,
                          "diff_lines": measured if in_hunk else ""})
 
@@ -241,7 +230,9 @@ def parse_diff_rows(text: str, label: str) -> list[dict]:
             flush()
             olds, news = [], []
             in_hunk = False
-            cur_file = os.path.basename(parse_diff_file(line))
+            path = parse_diff_file(line)
+            cur_file = os.path.basename(path) if only_paths is None or path in only_paths else ""
+            work = work_id(cur_file) or "-"
         elif line.startswith("@@"):
             flush()
             olds, news = [], []
@@ -267,19 +258,20 @@ def parse_diff_rows(text: str, label: str) -> list[dict]:
     return rows
 
 
-def collect(repo: str, commits: list[str], path: str, worktree: bool) -> list[dict]:
+def collect(repo: str, commits: list[str], path: str, worktree: bool, *,
+            ref: str = "HEAD", only_paths: set[str] | None = None) -> list[dict]:
     rows: list[dict] = []
     targets = ["worktree"] if worktree else commits
     for c in targets:
         if worktree:
-            args = ["diff", "-U0", "--no-color", "HEAD"]
+            args = ["diff", "-U0", "--no-color", ref]
             label = "worktree"
         else:
             args = ["diff", "-U0", "--no-color", "%s~1" % c, c]
             label = c[:8]
         if path:
             args += ["--", path]
-        rows.extend(parse_diff_rows(git(repo, *args), label))
+        rows.extend(parse_diff_rows(git(repo, *args), label, only_paths=only_paths))
     return rows
 
 
@@ -387,15 +379,38 @@ def enrich_rows(
     enable_jp: bool = True,
     enable_audit: bool = True,
     illustration_doc: str | None = None,
+    *,
+    cn_root: Path | None = None,
+    check_illustrations: bool = True,
+    cross_book: bool = True,
 ) -> None:
     """自动关联日文原文对应行，执行启发式语义与规范风险诊断。"""
-    cn_anchors = _load_illustration_index(repo_root, illustration_doc) if enable_audit else {}
+    cn_anchors = (_load_illustration_index(repo_root, illustration_doc)
+                  if enable_audit and check_illustrations else {})
     lookup = JapaneseSourceLookup(repo_root, jp_base_dir) if enable_jp else None
     # 裁定表登记的「成品旧译」纳入受控术语标记，全表锚点纳入回退检测，
     # 防止已裁定写法在外部校对中被静默改回却无风险标签。
-    rulings_path = os.path.join(repo_root, "docs", "translation-name-rulings.md")
+    docs = Path(repo_root) / "docs"
+    if enable_audit:
+        try:
+            docs = review_docs(Path(repo_root))
+        except (ValueError, OSError) as exc:
+            print(f"[口癖位置未核验] 共享资料定位失败，沿用本树资料：{exc}")
+    rulings_path = str(docs / "translation-name-rulings.md")
     ruling_terms = load_ruling_terms(rulings_path) if enable_audit else []
     ruling_anchors = load_ruling_anchor_rules(rulings_path) if enable_audit else []
+    notes = []
+    works = {r["work"] for r in rows if r.get("work") not in (None, "", "-")
+             and r.get("file") and not is_packaging_header(header_of(r["file"]))}
+    positions = (verified_positions(docs, Path(jp_base_dir), works, notes)
+                 if enable_audit and lookup else {})
+    scoped_rules = {w: without_registered_rule(ruling_anchors, scopes) for w, scopes in positions.items()}
+    registered = defaultdict(list)
+    for work, scopes in positions.items():
+        for groups in scopes.values():
+            for (seq, line), group in groups.items():
+                registered[work, seq, line].append(group)
+    checked = 0
     for r in rows:
         # 1. 日文原文提取（保留汉化组标准 |基文[注音] 记号，兼顾基文与义训注音）
         jp_text = ""
@@ -410,34 +425,142 @@ def enrich_rows(
 
         # 2. 启发式风险标记
         flags = []
+        details = []
+        r.pop("risk_hints", None)
         r.pop("_illustration_matches", None)
         if enable_audit:
+            aligned = r.get("_aligned", True)
+            jp = strip_ruby_markup(jp_text) if aligned else ""
+            work = r.get("work")
+            seq = header_of(r["file"]) if jp and work in positions else None
+            rules = ruling_anchors
+            if seq and not is_packaging_header(seq):
+                rules = scoped_rules[work]
+                if groups := registered.get((work, seq, int(r["line"]))):
+                    source = compact(jp)
+                    old = strip_rt_and_tags(r.get("_old_markup", r.get("old", "")))
+                    new = strip_rt_and_tags(r.get("_new_markup", r.get("new", "")))
+                    for group in groups:
+                        if group[0].jp != source:
+                            anchor = group[0].anchor
+                            notes.append(f"{seq}:{r['line']}「{anchor}」日文定位失效，沿用原规则")
+                            rules = [*rules, *(rule for rule in ruling_anchors
+                                               if rule["anchor"] == anchor and rule not in rules)]
+                            continue
+                        checked += len(group)
+                        details.extend(regression_hints(old, new, group))
             flags = audit_risk_flags(
                 r.get("old", ""),
                 r.get("new", ""),
-                strip_ruby_markup(jp_text),
+                jp,
                 old_markup=r.get("_old_markup"),
                 new_markup=r.get("_new_markup"),
                 extra_terms=ruling_terms,
-                ruling_anchors=ruling_anchors,
+                ruling_anchors=rules,
+                details_out=details,
             )
+            if any(d["flag"] == "speech_regress" for d in details):
+                flags.append("speech_regress")
+            hints = [d for d in details if d["flag"] in REVIEW_HINT_FLAGS]
+            if hints:
+                r["risk_hints"] = json.dumps(hints, ensure_ascii=False)
         if cn_anchors and (key := _illustration_key(r)) in cn_anchors:
             flags.append("illustration_text")
             r["_illustration_matches"] = cn_anchors[key]
         r["flags"] = ",".join(flags)
+    if positions:
+        print(f"[口癖位置] 使用索引 {len(positions)} 本，改动触及登记 {checked} 处。")
+    for note in dict.fromkeys(notes):
+        print(f"[口癖位置未核验] {note}")
+    if cn_root is not None and enable_audit and enable_jp:
+        if not ruling_anchors:
+            print("[裁定回退未核验] 未加载到裁定锚点。")
+        _compare_echoes(rows, cn_root, Path(jp_base_dir), Path(rulings_path), cross_book=cross_book)
+
+
+def _compare_echoes(rows: list[dict], cn: Path, jp: Path, rulings: Path, *, cross_book: bool) -> None:
+    """按净差异或各次历史提交分别反查。跨卷位置只作为复核线索。"""
+    from proofread_echo import compare_changes
+
+    batches = defaultdict(list)
+    skipped = 0
+    for row in rows:
+        seq = header_of(row["file"])
+        if not seq or is_packaging_header(seq):
+            continue
+        if not row.get("_aligned") or not row.get("jp"):
+            skipped += 1
+            continue
+        batches[row["commit"]].append(row)
+    if skipped:
+        print(f"[裁定与呼应未核验] {skipped} 处缺日文、增删行或行位已移动，须按上下文定位。")
+    for label, batch in batches.items():
+        try:
+            hits, notes = compare_changes(batch, cn, jp, rulings, cross_book=cross_book)
+        except (OSError, ValueError) as exc:
+            print(f"[呼应变化未核验] {label}：{exc}")
+            continue
+        print(f"[呼应变化] {label} {notes[0]}")
+        for note in dict.fromkeys(notes[1:]):
+            print(f"  [未覆盖] {note}")
+        for row in batch:
+            descriptions = hits.get((header_of(row["file"]), int(row["line"])))
+            if descriptions:
+                hints = json.loads(row.get("risk_hints", "[]"))
+                hints.extend({"flag": "echo_change", "desc": desc} for desc in descriptions)
+                row["risk_hints"] = json.dumps(hints, ensure_ascii=False)
+                row["flags"] = (row["flags"] + ",echo_change").lstrip(",")
+
+
+def print_change_hints(rows: list[dict]) -> None:
+    """输出落在本批改动上的依据；同一行命中多个信号只展示一次原文和差异。"""
+    for row in rows:
+        if not row.get("risk_hints"):
+            continue
+        print(f"[改动复核] {row['file']}:{row['line']}（{row['commit']}）")
+        if row["jp"]:
+            print(f"  原文  {row['jp']}")
+        old, new = row["old"], row["new"]
+        a, b = minimal_diff(old, new)
+        print(f"  译文  {clip(old, a)} → {clip(new, b)}")
+        for hint in json.loads(row["risk_hints"]):
+            print(f"  [{hint['flag']}] {hint['desc']}")
+
+
+def review_git_changes(repo: Path, cn: Path, jp: Path | None, ref: str,
+                       files: tuple[str, ...], *, cross_book: bool = False) -> None:
+    """只读复核预检选中的 XHTML 净改动。默认核查卷内与登记呼应，不改变发布判定。"""
+    paths = {p for p in files if p.lower().endswith(".xhtml") and header_of(Path(p).name)}
+    if not paths:
+        return
+    if jp is None:
+        print("[裁定与呼应未核验] 单侧预检，未提供日文参考。")
+        return
+    relative = cn.resolve().relative_to(repo.resolve()).as_posix()
+    rows = collect(str(repo), [], relative, True, ref=ref, only_paths=paths)
+    missing = {Path(p).name for p in paths} - {r["file"] for r in rows}
+    if missing:
+        print(f"[裁定与呼应未核验] {len(missing)} 个文件无可比文本差异（含未跟踪文件）。")
+    if not rows:
+        return
+    enrich_rows(rows, str(repo), str(jp), cn_root=cn, check_illustrations=False,
+                cross_book=cross_book)
+    print(f"[改动复核] 裁定或呼应提示 {sum(bool(r.get('risk_hints')) for r in rows)} 处，仅供人工判断。")
+    print_change_hints(rows)
 
 
 def write_tsv(path: str, rows: list[dict]) -> None:
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, COLUMNS, delimiter="\t", lineterminator="\n",
+        columns = COLUMNS + (["risk_hints"] if any(r.get("risk_hints") for r in rows) else [])
+        writer = csv.DictWriter(f, columns, delimiter="\t", lineterminator="\n",
                                 extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
 
 
-_SPEC_HIGH_RISK_FLAGS = frozenset({
-    "ruling_regress", "controlled_term", "bold_punct", "quote_nest",
+_SPEC_HIGH_RISK_FLAGS = REVIEW_HINT_FLAGS | frozenset({
+    "bold_punct", "quote_nest",
     "illustration_text", "kanji", "negation", "number", "question",
 })
 
@@ -475,6 +598,7 @@ def summarize(
     if not enable_audit:
         print("  --no-audit：已禁用启发式风险诊断，风险项未诊断。")
     print("  分级和原文提取不代表语义复核通过。")
+    print_change_hints(rows)
 
     # 高危风险标签统计
     all_flags = [f for r in rows for f in r.get("flags", "").split(",") if f]
@@ -530,7 +654,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", default=DEFAULT_OUT_DIR, help="产物输出目录")
     p.add_argument("--no-jp", action="store_true", help="禁用日文原文自动提取")
     p.add_argument("--no-audit", action="store_true", help="禁用启发式风险诊断")
-    p.add_argument("--jp-base", default=DEFAULT_JP_BASE, help="日文解包缓存基础路径")
+    p.add_argument("--jp-base", help="日文解包缓存基础路径，默认按 --repo 定位")
     args = p.parse_args(argv)
 
     if not args.worktree and not args.commits:
@@ -538,19 +662,16 @@ def main(argv: list[str] | None = None) -> int:
 
     rows = collect(args.repo, args.commits, args.path, args.worktree)
     for r in rows:
-        # 注意：`file` 是 **basename**（见 parse_diff_rows），作品号来自正文文件名的表头
-        # （`S1_01-07_Chapter3.xhtml` → `S1_01`）；元数据文件（`content.opf`／`toc.ncx`／
-        # `nav.xhtml`）没有表头，因此 `work` 为 `-` 是预期行为，与作品号定界符无关。
-        r["work"] = work_id(r["file"]) or "-"
         r["grade"], r["kind"] = grade(r)
 
     # 模块化增强：关联日文并打上风险标记
     enrich_rows(
         rows,
         repo_root=args.repo,
-        jp_base_dir=args.jp_base,
+        jp_base_dir=args.jp_base or str(japanese_reference(Path(args.repo))),
         enable_jp=not args.no_jp,
         enable_audit=not args.no_audit,
+        cn_root=Path(args.repo) / "EPUB",
     )
     missing_jp = sum(1 for row in rows if not row.get("jp"))
     if not args.no_jp and missing_jp:

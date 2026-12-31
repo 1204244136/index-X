@@ -527,13 +527,17 @@ def main(argv: list[str] | None = None) -> int:
                         help="显式指定插图文字映射文档路径（发布实库时默认自动核对）")
     parser.add_argument("--from-git", action="store_true",
                         help="自动识别 Git 改动范围与风险档位（G0–G3），并执行单入口门禁")
+    parser.add_argument("--cross-book", action="store_true",
+                        help="配合 --from-git，在 G1 也自动寻找未登记的跨卷同句")
     parser.add_argument("--diff", nargs="?", const="HEAD", default=None,
-                        help="联动扫描相对 Git 基线（默认 HEAD）的插图改动影响")
+                        help="联动扫描相对 Git 基线（默认 HEAD）的插图改动影响；--from-git 同时据此复核裁定与呼应")
     parser.add_argument("--cn-only", action="store_true",
                         help="在 --from-git 模式下强制仅单侧检查（跳过自动挂载默认日文参考）")
     parser.add_argument("--require-jp", action="store_true",
                         help="要求日文参考必须就位且完整覆盖（否则非零失败）")
     args = parser.parse_args(argv)
+    if args.cross_book and not args.from_git:
+        parser.error("--cross-book 仅用于 --from-git")
     if args.cn_only and args.jp_root is not None:
         print("错误：--cn-only 与 --jp-root 不能同时使用", file=sys.stderr)
         return 2
@@ -595,6 +599,13 @@ def main(argv: list[str] | None = None) -> int:
             return 2
 
         target_keys = keys if keys is not None else list(assessment.epub_books)
+        # 独立于硬门禁。包括诊断自身失败在内，均不得改写原有预检结论。
+        try:
+            from proofread_review import review_git_changes
+            review_git_changes(repo_root, args.source, eff_jp_root, diff_ref, assessment.epub_files,
+                               cross_book=args.cross_book or assessment.tier != "G1")
+        except Exception as exc:
+            print(f"[裁定与呼应未核验] 改动复核未完成：{exc}", file=sys.stderr)
         eff_doc = _resolve_illustration_doc(repo_root, args.source, args.illustration_doc)
         ok = validate_publication(
             args.source,

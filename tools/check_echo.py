@@ -15,7 +15,7 @@
 | --- | --- | --- |
 | 片段多译 | 同一日文片段（引号内或整行）在作品内出现多次，中文译法不一致 | 同一句话被译成多种说法 |
 | 同源复现 | 日文两行高度相似（n-gram 倒排 + 序列相似度） | 原句与其引述/复现形态 |
-| 引述回指 | 日语侧出现 `『…』` 嵌套引述或近距局部反问引述（`だって／だと／って` 等收尾及短反问句），回前文找出处；引述整体改写但保留 ≥12 字逐字片段时按片段报 | 引述处与被引处须对应 |
+| 引述回指 | 日文引号内的引文、以 `、と。` 收尾的独立回引或近距反问，回前文找出处；引述整体改写但保留 ≥12 字逐字片段时按片段报 | 引述处与被引处须对应 |
 | 短平行句 | 相邻两行日文只换一个名词、中文量词/结构不一致 | 同一模板的平行句被改断 |
 | 术语多译 | 同一日文术语（片假名/汉字连写）在作品内多次出现，中文用了不同写法 | 同一术语被译成几种（术语嵌在各不相同的长句中，类 1 的片段索引收不到） |
 | 模式复述 | 共享日文段落在**中间**（类 4 只比前后缀的盲区），或**短句谓述出现在长行**（类 2 的 20 字门槛与类 4 的 24 字上限造成的长度断档） | 同一句话被复述/接话两次，中文该处译法不一致 |
@@ -246,12 +246,39 @@ def load_pairs(work: str, cn_root: Path, jp_root: Path, *,
     return rows, notes
 
 
-def fragment_key(text: str) -> str:
+_REPORTED_END = "、と。"
+
+
+def _reported_sentence(text: str) -> str:
+    """只认独立长句末尾的「、と。」。已有闭引号的引语仍按引号内外分别取证。"""
+    text = text.rstrip()
+    if not text.endswith(_REPORTED_END):
+        return ""
+    body = text.removesuffix(_REPORTED_END).strip()
+    if body.endswith(("」", "』")):
+        return ""
+    key = norm_jp(body)
+    if (len(key) < 12 or not _has_predicate(key) or LONG_VOWEL.search(key)
+            or _is_onomatopoeia(key) or re.fullmatch(r"(.{2,4})\1{2,}", key)):
+        return ""
+    return body
+
+
+def _final_sentence(text: str) -> str:
+    """仅取多句原话中带明确句界的末句，避免把前面的叙述也当成引文。"""
+    body = text.strip().strip("「」『』").rstrip("。！？!?")
+    parts = re.split(r"[。！？!?]+", body)
+    return parts[-1].strip() if len(parts) > 1 else ""
+
+
+def fragment_key(text: str, *, quoted: bool = False) -> str:
     """片段归一：只留假名/汉字/字母数字，且剥去行首行尾的引号与句读。
 
     同一句话的原句形态「…」与引述形态『…』必须归到同一键，
-    行首省略号（`……、じゃあ`）也不得造成分叉。
+    只在整行仍有原标点时识别引述尾缀，不能把引号内截出的片段当作独立回引。
     """
+    if not quoted:
+        text = _reported_sentence(text) or text
     return norm_jp(text.strip().strip("「」『』。、！？…‥—─ー～・")).lower()
 
 
@@ -303,16 +330,20 @@ def classify_cn_differences(rows: list[dict]) -> str:
     return "并列"
 
 
+def _fragments(jp: str):
+    """片段多译和其他类别的去重共用同一组原文片段及比较键。"""
+    for match in QUOTE_PAIR.finditer(jp):
+        yield match[1], fragment_key(match[1], quoted=True)
+    body = _reported_sentence(jp) or jp
+    if 12 <= len(norm_jp(body)) <= 200:
+        yield jp.strip("「」『』"), fragment_key(body, quoted=True)
+
+
 def frag_groups(rows: list[dict], min_len: int) -> list[tuple[str, list[dict], str]]:
     """类 1：同一日文片段（引号内优先，兼取整行）在多行出现且中文不一致。"""
     index: dict[str, list[tuple[dict, str]]] = defaultdict(list)
     for row in rows:
-        frags = [m.group(1) for m in QUOTE_PAIR.finditer(row["jp"])]
-        stripped = row["jp"].strip("「」『』")
-        if 12 <= len(norm_jp(stripped)) <= 200:
-            frags.append(stripped)
-        for frag in frags:
-            key = fragment_key(frag)
+        for frag, key in _fragments(row["jp"]):
             if len(key) >= min_len:
                 index[key].append((row, frag))
     out: list[tuple[str, list[dict], str]] = []
@@ -638,11 +669,7 @@ def _single_content_swap(cn_a: str, cn_b: str, i_a: int, i_b: int, span: int,
 
 def _quote_fragment_keys(jp: str, min_len: int) -> set[str]:
     """类 1 会收的片段键（引号内或整行），用于避免类 6 与类 1 重复报同一对。"""
-    keys = {fragment_key(match.group(1)) for match in QUOTE_PAIR.finditer(jp)}
-    stripped = jp.strip("「」『』")
-    if 12 <= len(norm_jp(stripped)) <= 200:
-        keys.add(fragment_key(stripped))
-    return {key for key in keys if len(key) >= min_len}
+    return {key for _, key in _fragments(jp) if len(key) >= min_len}
 
 
 def _covered_by_class1(jp_a: str, jp_b: str, min_len: int) -> bool:
@@ -1447,7 +1474,7 @@ def _extract_near_echo_probes(row: dict) -> list[tuple[str, str, int, bool]]:
 def quote_lookups(rows: list[dict], min_len: int, cover: float,
                   include_marker: bool = False, frag_min: int = 12,
                   prior_rows: list[dict] | None = None) -> list[dict]:
-    """类 3：日语侧 `『…』` 引文及近距局部反问引述 -> 出处候选。
+    """类 3：日文引语、带引述尾缀的回放及近距局部反问 -> 出处候选。
 
     每条候选带三项判定辅助：
     - `relation`：日语侧 exact／within／wraps／fuzzy（`wraps` 即「引述升级」，
@@ -1473,6 +1500,7 @@ def quote_lookups(rows: list[dict], min_len: int, cover: float,
         cand_inverted: dict[str, set[int]],
         min_cover: float,
         cross_book: bool,
+        reported: bool = False,
     ) -> list[dict]:
         score: dict[int, int] = defaultdict(int)
         for k in qgrams:
@@ -1499,7 +1527,22 @@ def quote_lookups(rows: list[dict], min_len: int, cover: float,
             # 「被引述的说法」；实测 S3_03 的 11 条「升级」全属此类误判。
             if len(norm_jp(candidate["jp"])) < min_len:
                 continue
-            relation = quote_relation(quote, candidate["jp"])
+            if reported:
+                # 卷内整行由类 1 归组。引述尾缀只扩展到前文完整末句与前序卷原句。
+                if norm_jp(candidate["jp"]) == key:
+                    if not cross_book:
+                        continue
+                    relation, source_cn = "exact", candidate["cn"]
+                elif norm_jp(_final_sentence(candidate["jp"])) == key:
+                    relation, source_cn = "within", _final_sentence(candidate["cn"])
+                    if not source_cn:
+                        continue
+                else:
+                    continue
+                quote_cn = row["cn"]
+            else:
+                relation = quote_relation(quote, candidate["jp"])
+                quote_cn, source_cn = inner_cn(row["cn"]), inner_cn(candidate["cn"])
             fragment = ""
             # 仅 n-gram 相似而互不包含（fuzzy）的配对误配率高，要求更高覆盖率。
             # 但「引述整体改写、其中一段照抄原文」是回忆／转述的常态。
@@ -1522,12 +1565,9 @@ def quote_lookups(rows: list[dict], min_len: int, cover: float,
                 row.get("work", ""), row["file"], int(row["line"]),
                 candidate.get("work", ""), candidate["file"], int(candidate["line"]),
             ))
-            cn_class = classify_cn_differences([
-                {"cn": inner_cn(row["cn"])},
-                {"cn": inner_cn(candidate["cn"])},
-            ])
+            cn_class = classify_cn_differences([{"cn": quote_cn}, {"cn": source_cn}])
             # 跨卷仅报告中文存在差异的候选；卷内短引文 + 同形一致多为术语名复现。
-            if cross_book and cn_class == "并列":
+            if (cross_book or reported) and cn_class == "并列":
                 continue
             if not cross_book and relation == "exact" and len(key) < 12 and cn_class == "并列":
                 continue
@@ -1547,10 +1587,11 @@ def quote_lookups(rows: list[dict], min_len: int, cover: float,
         return found
 
     for row in bodies:
-        # 两类全文引文来源：显式 `『…』`，以及引述助词标记（って／とか／だって／と+引用动词）
         pending: list[tuple[str, str]] = [
             (m.group(1), "引用符") for m in re.finditer(r"『([^『』]{6,80})』", row["jp"])
         ]
+        if body := _reported_sentence(row["jp"]):
+            pending.append((body, "引述尾缀"))
         if include_marker:
             pending += [(frag, "引述助词") for frag in marker_quotes(row["jp"], max(4, min_len - 4))]
         for quote, kind in pending:
@@ -1558,12 +1599,15 @@ def quote_lookups(rows: list[dict], min_len: int, cover: float,
             if len(key) < min_len:
                 continue
             qgrams = grams(key, 4)
-            matches = _collect_matches(row, quote, key, qgrams, bodies, inverted, cover, cross_book=False)
-            if prior_bodies and kind == "引用符" and _is_top_level_quote(row["jp"]) and len(key) >= max(min_len, 10):
+            reported = kind == "引述尾缀"
+            matches = _collect_matches(row, quote, key, qgrams, bodies, inverted, cover,
+                                       cross_book=False, reported=reported)
+            cross_quote = kind == "引用符" and _is_top_level_quote(row["jp"]) and len(key) >= max(min_len, 10)
+            if prior_bodies and (reported or cross_quote):
                 matches.extend(
                     _collect_matches(
                         row, quote, key, qgrams, prior_bodies, prior_inverted,
-                        max(cover, 0.65), cross_book=True,
+                        max(cover, 0.65), cross_book=True, reported=reported,
                     )
                 )
             if not matches:
@@ -1653,6 +1697,221 @@ def quote_lookups(rows: list[dict], min_len: int, cover: float,
     return out
 
 
+def echo_keys(row: dict) -> set[str]:
+    """供改动复核和跨卷反查共用的日文整行、引文键。长台词允许全假名。"""
+    jp = row["jp"]
+    keys = {fragment_key(jp)}
+    keys.update(fragment_key(m[1], quoted=True) for m in QUOTE_PAIR.finditer(jp) if m.span() != (0, len(jp)))
+    return {k for k in keys
+            if len(k) >= 4 and _has_predicate(k)
+            and (len(k) >= 10 or (len(k) >= 8 and _span_has_content(k))
+                 or len(HAN_TEXT.findall(k)) + len(KATAKANA.findall(k)) >= 2)
+            and not LONG_VOWEL.search(k)}
+
+
+def _echo_cn(row: dict, key: str, cn: str) -> str:
+    """仅比较对应引语，避免将引号外的说话人或叙述改动算作回改。"""
+    if key == fragment_key(row["jp"]):
+        return norm_cn(cn)
+    quotes = QUOTE_PAIR.findall(row["jp"])
+    translations = CN_QUOTE_PAIR.findall(cn)
+    if len(quotes) == len(translations):
+        for jp_part, cn_part in zip(quotes, translations):
+            if key == fragment_key(jp_part, quoted=True):
+                return norm_cn(cn_part)
+    return norm_cn(inner_cn(cn)) if len(quotes) == 1 else ""
+
+
+def _echo_change_text(old: str, new: str) -> str:
+    """长台词只展示改动附近的片段。"""
+    prefix, _ = _common_affix(old, new)
+    start = max(0, prefix - 8) if max(len(old), len(new)) > 32 else 0
+
+    def clip(text: str) -> str:
+        return ("…" if start else "") + text[start:start + 32] + ("…" if len(text) > start + 32 else "")
+
+    return f"「{clip(old)}」→「{clip(new)}」"
+
+
+def changed_echoes(
+    rows: list[dict], before: dict[tuple[str, int], str],
+) -> dict[tuple[str, int], list[str]]:
+    """按可靠改动行反查旧译的一致关系。只返回涉事改动行，不判定哪种译法正确。
+
+    rows 可含经日文键筛选的外卷行。精确复现双向匹配，局部引述按卷独立查找。
+    """
+    if not before:
+        return {}
+    current = {(r["seq"], r["line"]): r for r in rows}
+    changed = {pos: echo_keys(current[pos]) for pos, old in before.items()
+               if pos in current and norm_cn(old) != norm_cn(current[pos]["cn"])}
+    if not changed:
+        return {}
+    wanted = {k for keys in changed.values() for k in keys if not _is_onomatopoeia(k)}
+    index = defaultdict(list)
+    books = defaultdict(list)
+    for pos, row in current.items():
+        books[pos[0].split("-", 1)[0]].append(row)
+        keys = changed[pos] if pos in changed else echo_keys(row)
+        for key in keys & wanted:
+            index[key].append(pos)
+    result = defaultdict(list)
+    reported = set()
+
+    def note(pos, peers, reason, old, new, count):
+        # 每个改动行只展开少量对照位置，避免高频复现组生成所有两两组合。
+        refs = [p for p in peers if p != pos][:3]
+        if all((pos, p) in reported for p in refs):
+            return
+        reported.update((pos, p) for p in refs)
+        locations = "、".join(f"{seq}:{line}" for seq, line in refs)
+        if count > len(refs):
+            locations += f"等 {count} 处"
+        result[pos].append(f"{reason}，关联 {locations}，{_echo_change_text(old, new)}")
+
+    for key in sorted(index):
+        members = index[key]
+        if len(members) < 2 or (len(key) < 8 and len(members) > 6):
+            continue
+        # 原有异译互不作证。只比较此前确实共用某个译法的各处。
+        groups = defaultdict(dict)
+        for pos in members:
+            row = current[pos]
+            old = _echo_cn(row, key, before.get(pos, row["cn"]))
+            if len(old) >= 3 and sum(c not in CN_FUNCTION_CHARS for c in old) >= 2:
+                groups[old][pos] = _echo_cn(row, key, row["cn"]) if pos in before else old
+        for old, group in groups.items():
+            if len(group) < 2:
+                continue
+            # 分歧时优先展示不同译法，避免列出的几处恰好都已改成同一版。
+            variants, volumes = {}, {}
+            for pos, new in group.items():
+                variants.setdefault(new, pos)
+                volumes.setdefault(pos[0].split("-", 1)[0], pos)
+            examples = list(dict.fromkeys([*variants.values(), *volumes.values(), *group]))[:4]
+            for pos, new in group.items():
+                if pos in changed and new != old:
+                    reason = "同句原先同译，本次出现分歧" if len(variants) > 1 else "同句旧译在多处一起改写"
+                    note(pos, examples, reason, old, new, len(group) - 1)
+
+    # 引文可能只摘取原句的一部分。每卷只建一次引述索引，反查任一端的改动。
+    for work in sorted({seq.split("-", 1)[0] for seq, _ in changed}):
+        for quote in quote_lookups(books[work], min_len=8, cover=0.5):
+            src = quote["src"]
+            left = (src["seq"], src["line"])
+            for hit in quote["hits"]:
+                other = hit["row"]
+                right = (other["seq"], other["line"])
+                if left not in changed and right not in changed:
+                    continue
+                # 尾缀引述只比较回放和原话的最后一句，前句可能另有书名或内层引号。
+                def wording(pos: tuple[str, int], cn: str) -> str:
+                    if quote["kind"] == "引述尾缀":
+                        return norm_cn(_final_sentence(cn) if pos == right else cn)
+                    return norm_cn(inner_cn(cn))
+
+                a, b = (wording(p, before.get(p, current[p]["cn"])) for p in (left, right))
+                size, start, _ = _longest_common_span(a, b)
+                if size < 5 or size * 2 < min(len(a), len(b)):
+                    continue
+                anchor = a[start:start + size]
+                for pos, peer, old in ((left, right, a), (right, left, b)):
+                    if pos in changed:
+                        new = wording(pos, current[pos]["cn"])
+                        if anchor not in new:
+                            note(pos, [peer], "引述原有共同措辞消失", old, new, 1)
+    return dict(result)
+
+
+def registered_echoes(rulings: Path, notes: list[str]) -> list[tuple[dict, str]]:
+    """按裁定表的人工登记反查短问答等非同句关系。不推断行号偏移。"""
+    if not rulings.is_file():
+        notes.append("未加载裁定表，登记呼应未核验")
+        return []
+    groups = []
+    active = False
+    for number, line in enumerate(rulings.read_text(encoding="utf-8-sig").splitlines(), 1):
+        if line.startswith("#"):
+            active = line.startswith("### 7.1 ")
+        if not active or not line.startswith("|"):
+            continue
+        cells = [s.strip() for s in line.strip("|").split("|")]
+        if cells[0] == "关联位置与日文定位词" or cells[0].startswith("---"):
+            continue
+        ends = {}
+        for token in cells[0].split("、"):
+            m = re.fullmatch(r"`([^: ]+):([1-9]\d*) ([^`]+)`", token.strip())
+            if m:
+                ends[(m[1], int(m[2]))] = WS_COMPACT_RE.sub("", m[3])
+        if len(ends) < 2 or len(ends) != len(cells[0].split("、")) or len(cells) != 2 or not cells[1]:
+            notes.append(f"裁定表 L{number} 呼应登记无法解析，未核验")
+            continue
+        groups.append((ends, f"裁定表 §7.1 L{number}　{cells[1]}"))
+    return groups
+
+
+def review_baseline(rows: list[dict], rulings: Path, jp_root: Path | None = None) -> str:
+    """按本卷实际用例提示校对前需要留意的裁定和同译复现，不计入 E 候选。"""
+    from audit_risk import load_ruling_anchor_rules, matching_rulings
+    from speech_occurrences import compact, locate, verified_positions, without_registered_rule
+
+    rules = load_ruling_anchor_rules(str(rulings))
+    lines = ["## 校对前对照", "", "以下为旧译用例，角色、义项及呼应关系须结合原文确认。", ""]
+    if not rules:
+        lines.append("裁定表未加载，裁定用例未核验。")
+    works = {r["work"] for r in rows}
+    notes = []
+    positions = verified_positions(rulings.parent, jp_root, works, notes) if jp_root else {}
+    scoped_rules = {w: without_registered_rule(rules, scopes) for w, scopes in positions.items()}
+    if notes or positions:
+        lines.extend(["", "### 逐词口癖位置", ""])
+        lines.extend(f"- 未核验　{note}" for note in notes)
+        by_pos = {(r["seq"], r["line"]): r for r in rows}
+        unpaired = Counter()
+        checked = gaps = 0
+        for scopes in positions.values():
+            entries = (item for groups in scopes.values() for item in groups.items())
+            for (seq, n), group in sorted(entries, key=lambda item: item[0]):
+                row = by_pos.get((seq, n))
+                if not row or compact(row["jp"]) != group[0].jp:
+                    unpaired[seq, group[0].anchor] += len(group)
+                    continue
+                checked += len(group)
+                matched = locate(row["cn"], group)
+                for o in group:
+                    if o not in matched:
+                        gaps += 1
+                        lines.append(f"- {seq}:{n}　{o.label()}　现译未识别到对应口癖，请复核。")
+        for (seq, anchor), count in sorted(unpaired.items()):
+            lines.append(f"- {seq}「{anchor}」共 {count} 枚未配对，当前译文未核验。")
+        lines.extend([f"已配对 {checked} 枚，疑似缺口 {gaps} 枚，未核验 {sum(unpaired.values())} 枚。", ""])
+    for ends, description in registered_echoes(rulings, lines):
+        if any(seq.split("-", 1)[0] in works for seq, _ in ends):
+            lines.append("- " + "、".join(f"{s}:{n}" for s, n in ends) + "　" + description)
+    anchors, groups = defaultdict(list), defaultdict(list)
+    for row in rows:
+        pos = f"{row['seq']}:{row['line']}"
+        cn = WS_COMPACT_RE.sub("", row["cn"])
+        jp = WS_COMPACT_RE.sub("", row["jp"])
+        active = scoped_rules.get(row["work"], rules)
+        for rule, _, before, _ in matching_rulings(jp, cn, cn, active):
+            if before:
+                name = "、".join(rule["sources"])
+                anchors[(name, rule["display_anchor"], "／".join(rule["accepted"]))].append(pos)
+        for key in sorted(echo_keys(row)):
+            wording = _echo_cn(row, key, row["cn"])
+            if len(wording) >= 3 and not _is_onomatopoeia(key):
+                groups[key, wording].append(pos)
+    lines.extend(["### 与裁定同形的用例", "", "角色名来自裁定表，不代表该角色出场或说话。", ""])
+    for (name, anchor, form), positions in anchors.items():
+        lines.append(f"- {name}　{anchor} → {form}（{len(positions)} 处，例见 {'、'.join(positions[:3])}）")
+    lines.extend(["", "### 本卷同句同译", ""])
+    for (key, wording), positions in groups.items():
+        if len(positions) > 1 and (len(key) >= 8 or len(positions) <= 6):
+            lines.append(f"- {wording[:80]}（{'、'.join(positions)}）")
+    return "\n".join(lines) + "\n"
+
+
 def render(work: str, rows: list[dict], report: dict) -> tuple[str, str]:
     """返回 (候选明细 markdown, 统计摘要行)。"""
     lines = [f"# {work} 呼应候选清单（只读检测产物，判定须逐条回原文）", ""]
@@ -1701,14 +1960,16 @@ def render(work: str, rows: list[dict], report: dict) -> tuple[str, str]:
     n_quote = sum(1 for c in quotes if c.get("kind", "引用符") == "引用符")
     n_near = sum(1 for c in quotes if c.get("kind") == "近距引述")
     n_marker = sum(1 for c in quotes if c.get("kind") == "引述助词")
+    n_reported = sum(1 for c in quotes if c.get("kind") == "引述尾缀")
     n_frag = sum(1 for c in quotes if any(m.get("fragment") for m in c["hits"]))
     lines.append(
         f"## 类 3 引述回指出处候选（{len(quotes)} 条：引用符 {n_quote}／"
-        f"近距引述 {n_near}／引述助词 {n_marker}；其中引述升级 {n_upgrade} 条、"
+        f"近距引述 {n_near}／引述助词 {n_marker}／引述尾缀 {n_reported}；其中引述升级 {n_upgrade} 条、"
         f"逐字同形 {n_exact} 条、片段复现 {n_frag} 条）"
     )
     lines.append("")
-    lines.append("核对被引处措辞是否与引文对应。「近距引述」类默认开启，扫描邻近前文中的局部"
+    lines.append("核对被引处措辞是否与引文对应。「引述尾缀」只核对「、と。」前复现的原句或末句。"
+                 "「近距引述」类默认开启，扫描邻近前文中的局部"
                  "反问／接话引述（`だって／だと／とは／ですって／って` 收尾或短问句，仅保留"
                  "中文尚未形成对应者）；「引述助词」类是全卷 `って／とか／だって／と+引用动词` "
                  "形态的回指（不一定带引号），需显式开启 `--include-marker-quotes`。")
@@ -2031,6 +2292,8 @@ def main(argv: list[str] | None = None) -> int:
     configure_output()
     parser = argparse.ArgumentParser(description="呼应一致性检查（只读，输出候选供回原文判定）")
     parser.add_argument("--book", action="append", default=[], help="作品号，如 S1_01；可重复")
+    parser.add_argument("--review-baseline", action="store_true",
+                        help="在每卷候选报告附校对前对照，列与裁定同形的用例及同译复现")
     parser.add_argument("--root", type=Path, default=REPO_ROOT / "EPUB", help="中文成品根目录（默认 EPUB/）")
     parser.add_argument("--jp-root", type=Path, default=japanese_reference(REPO_ROOT),
                         help="日文参考根目录")
@@ -2092,7 +2355,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="额外扫描 `って／とか` 引述助词形态的回指（实验性：候选量大、"
                              "需人工筛，默认关闭）")
     parser.add_argument("--cross-book", action="store_true",
-                        help="类 3 额外在同系列/主线前序卷中检索整行『…』引文的跨卷出处（只报中文存在差异的候选）")
+                        help="类 3 额外在同系列/主线前序卷中检索整行『…』和「、と。」回引的出处（只报中文存在差异的候选）")
     parser.add_argument("--cross-books", default="",
                         help="指定类 3 跨卷出处检索的前序作品号，逗号分隔（如 S2_18,S2_20；隐含开启 --cross-book）")
     parser.add_argument("--convention", action="append", default=[], metavar="REGEX",
@@ -2116,6 +2379,8 @@ def main(argv: list[str] | None = None) -> int:
 
 def run_reports(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     """Write candidate reports with their actual reference coverage."""
+    if args.review_baseline and args.convention:
+        raise ValueError("--review-baseline 适用于 --book，不可与 --convention 合用")
     source_files = None
     if args.candidates is not None:
         from proofread_echo import candidate_rows, write_candidates
@@ -2233,6 +2498,10 @@ def run_reports(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
                 excluded_pairs=excluded,
             )
         text, summary = render(work, rows, report)
+        if args.review_baseline:
+            from speech_occurrences import review_docs
+            text += "\n" + review_baseline(rows, review_docs(REPO_ROOT) / "translation-name-rulings.md",
+                                           args.jp_root)
         if source_files is not None:
             candidates.extend(candidate_rows(rows, report))
         target = args.out / f"{work}-呼应候选.md"

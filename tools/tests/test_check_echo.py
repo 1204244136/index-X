@@ -12,12 +12,15 @@ sys.path.insert(0, str(TOOLS))
 
 from check_echo import (  # noqa: E402
     _longest_common_span,
+    changed_echoes,
     clause_echo_pairs,
     cn_quotes_back,
     convention_stats,
     default_prior_works,
+    echo_keys,
     find_book_dir,
     frag_groups,
+    fragment_key,
     grams,
     iter_works,
     load_pairs,
@@ -263,6 +266,86 @@ class FragGroupTests(unittest.TestCase):
             book.write_text(uniform, encoding="utf-8")
             rows, _ = load_pairs("S1_01", cn_root, jp_root)
             self.assertEqual(frag_groups(rows, min_len=12), [])
+
+
+class ReportedSentenceTests(unittest.TestCase):
+    JP = "明日の夜、この橋の下で必ず会おう"
+    OLD = "明晚一定要在这座桥下碰头。"
+    NEW = "明天晚上务必在这座桥下见面。"
+
+    @staticmethod
+    def row(n, jp, cn, work="S1_02"):
+        return dict(work=work, seq=f"{work}-01", file=f"{work}-01.xhtml", line=n, jp=jp, cn=cn)
+
+    def test_whole_sentence_groups_three_endpoints_but_keeps_source_text(self):
+        rows = [self.row(1, self.JP + "。", self.OLD), self.row(2, self.JP + "。", self.OLD),
+                self.row(3, self.JP + "、と。", self.NEW)]
+        _, members, _ = frag_groups(rows, 12)[0]
+        self.assertEqual(members, rows)
+        self.assertTrue(members[-1]["jp"].endswith("、と。"))
+        self.assertEqual(quote_lookups(rows, 8, .5), [])
+        self.assertEqual(len(norm_jp(rows[-1]["jp"])), len(norm_jp(self.JP)) + 1)
+        self.assertEqual(frag_groups(rows, len(norm_jp(self.JP)) + 1), [])
+        rows[-1]["cn"] = self.OLD
+        self.assertFalse(frag_groups(rows, 12))
+
+    def test_no_generic_particle_stripping_or_short_name_matching(self):
+        for jp in ("まだチャンスはある", "フレメア＝セイヴェルン", "第一学区中央第二総合研究所",
+                   "ばしゃばしゃばしゃばしゃばしゃばしゃ"):
+            with self.subTest(jp=jp):
+                self.assertNotEqual(fragment_key(jp + "、と。"), fragment_key(jp))
+        for tail in ("と。", "、と彼は言った。", "、と。誰かが続けた。", "、って。", "、と？"):
+            with self.subTest(tail=tail):
+                self.assertNotEqual(fragment_key(self.JP + tail), fragment_key(self.JP))
+        rows = [self.row(1, self.JP + "。", self.OLD),
+                self.row(2, f"彼は『{self.JP}、と。』と続けた。", self.NEW)]
+        self.assertFalse(frag_groups(rows, 12))
+        self.assertFalse(echo_keys(rows[0]) & echo_keys(rows[1]))
+
+    def test_fragment_length_limit_excludes_the_reporting_particle(self):
+        text = ("あの時交わした約束を今も憶えている" * 12)[:200]
+        self.assertEqual(len(norm_jp(text)), 200)
+        rows = [self.row(1, text + "。", self.OLD), self.row(2, text + "、と。", self.NEW)]
+        self.assertEqual(len(frag_groups(rows, 12)), 1)
+
+    def test_only_changed_end_warns_and_quoted_frame_is_not_the_speech(self):
+        for changed in (0, 1):
+            rows = [self.row(1, self.JP + "。", self.OLD), self.row(2, self.JP + "、と。", self.OLD)]
+            rows[changed]["cn"] = self.NEW
+            pos = ("S1_02-01", changed + 1)
+            self.assertEqual(list(changed_echoes(rows, {pos: self.OLD})), [pos])
+            self.assertEqual(changed_echoes(rows, {pos: "第三种旧译。"}), {})
+        rows = [self.row(1, self.JP + "。", self.OLD),
+                self.row(2, f"『{self.JP}』、と。", f"她说『{self.OLD}』")]
+        self.assertFalse(changed_echoes(rows, {("S1_02-01", 2): f"他说『{self.OLD}』"}))
+        rows[-1]["cn"] = f"她说『{self.NEW}』"
+        self.assertTrue(changed_echoes(rows, {("S1_02-01", 2): f"她说『{self.OLD}』"}))
+
+    def test_last_sentence_only_and_both_change_directions(self):
+        jp = f"「もう時間だ。{self.JP}」"
+        prefix = "「看看『时钟』。"
+        for changed in (0, 1):
+            rows = [self.row(1, jp, prefix + self.OLD + "」"), self.row(2, self.JP + "、と。", self.OLD)]
+            self.assertFalse(quote_lookups(rows, 8, .5))
+            pos = ("S1_02-01", changed + 1)
+            old = rows[changed]["cn"]
+            rows[changed]["cn"] = old.replace(self.OLD, self.NEW)
+            found, = quote_lookups(rows, 8, .5)
+            self.assertEqual((found["kind"], found["hits"][0]["relation"]), ("引述尾缀", "within"))
+            self.assertEqual(list(changed_echoes(rows, {pos: old})), [pos])
+        self.assertFalse(changed_echoes(rows, {("S1_02-01", 1): "别的前句。" + self.OLD}))
+        for other in (f"まさか{self.JP}。", f"{self.JP}のだ。", f"{self.JP}。今回は違う。"):
+            self.assertFalse(quote_lookups([self.row(1, other, self.OLD), rows[1]], 8, .5))
+        self.assertFalse(quote_lookups([rows[1], self.row(3, jp, prefix + self.OLD)], 8, .5))
+
+    def test_prior_book_only_exact_sentence_with_different_translation(self):
+        row = self.row(1, self.JP + "、と。", self.NEW)
+        prior = [self.row(1, self.JP + "。", self.OLD, "S1_01"),
+                 self.row(2, self.JP + "。", self.NEW, "S1_01"),
+                 self.row(3, self.JP.replace("明日", "昨日") + "。", self.OLD, "S1_01")]
+        match, = quote_lookups([row], 8, .5, prior_rows=prior)
+        hit, = match["hits"]
+        self.assertEqual((hit["row"], hit["relation"], hit["cross_book"]), (prior[0], "exact", True))
 
 
 class SimPairTests(unittest.TestCase):
@@ -772,6 +855,106 @@ class TermGroupTests(unittest.TestCase):
         self.assertIn("术语多译 1 组", summary)
 
 
+class ChangedEchoTests(unittest.TestCase):
+    JP = "「明日の夜、この橋の下で必ず会おう」"
+    OLD = "「明晚一定要在这座桥下碰头。」"
+    NEW = "「明天晚上务必在这座桥下见面。」"
+
+    def row(self, line, jp, cn, seq="S1_01-01"):
+        return {"seq": seq, "file": seq + ".xhtml", "line": line, "jp": jp, "cn": cn}
+
+    def test_short_distant_repeat_exposes_only_changed_position(self):
+        rows = [self.row(10, "「約束だよ」", "「说好了哦。」"),
+                self.row(650, "「約束だよ」", "「一言为定。」")]
+        pos = ("S1_01-01", 650)
+        found = changed_echoes(rows, {pos: "「说好了哦。」"})
+        self.assertEqual(list(found), [pos])
+        self.assertIn("分歧", found[pos][0])
+        self.assertIn("S1_01-01:10", found[pos][0])
+        self.assertIn("「说好了哦」→「一言为定」", found[pos][0])
+
+    def test_earlier_source_and_later_quote_are_symmetric_even_across_books(self):
+        for changed in (0, 1):
+            with self.subTest(changed=changed):
+                rows = [self.row(10, self.JP, self.OLD, "S5_01_03-01"),
+                        self.row(10, "彼は『明日の夜、この橋の下で必ず会おう』と言った。",
+                                 "他说『明晚一定要在这座桥下碰头。』", "S6_24.06.07-01")]
+                self.assertEqual(len(echo_keys(rows[0]) & echo_keys(rows[1])), 1)
+                row = rows[changed]
+                pos = (row["seq"], row["line"])
+                before = {pos: row["cn"]}
+                row["cn"] = row["cn"].replace("碰头", "见面")
+                found = changed_echoes(rows, before)
+                self.assertEqual(list(found), [pos])
+                self.assertIn(rows[1 - changed]["seq"] + ":10", found[pos][0])
+
+    def test_coordinated_rewrite_of_all_occurrences_is_not_silently_lost(self):
+        rows = [self.row(10, self.JP, self.NEW), self.row(650, self.JP, self.NEW)]
+        before = {("S1_01-01", n): self.OLD for n in (10, 650)}
+        found = changed_echoes(rows, before)
+        self.assertEqual(set(found), set(before))
+        for messages in found.values():
+            self.assertEqual(len(messages), 1)
+            self.assertIn("一起改写", messages[0])
+
+    def test_three_books_rewrite_same_kana_dialogue_and_catchphrase(self):
+        books = ["S1_01-04", "S2_03-02", "S3_12-05"]
+        for jp, old, new in [("「とうま、これからどうするの？」", "「当麻，接下来怎么办啊？」", "「当麻，之后怎么办？」"),
+                             ("「この私に、命令形はない」", "「我没有命令式。」", "「我没有命令形。」")]:
+            with self.subTest(jp=jp):
+                rows = [self.row(15, jp, new, seq) for seq in books]
+                before = {(seq, 15): old for seq in books}
+                found = changed_echoes(rows, before)
+                self.assertEqual(set(found), set(before))
+                for (seq, _), messages in found.items():
+                    self.assertEqual(len(messages), 1)
+                    for other in books:
+                        if other != seq:
+                            self.assertIn(other + ":15", messages[0])
+
+    def test_does_not_count_speaker_frame_or_punctuation_or_preexisting_differences(self):
+        rows = [self.row(10, self.JP, self.OLD),
+                self.row(42, "彼は『明日の夜、この橋の下で必ず会おう』と言った。",
+                         "他又说『明晚一定要在这座桥下碰头。』"),
+                self.row(650, self.JP, self.NEW)]
+        before = {("S1_01-01", 10): self.OLD.replace("。", "！"),
+                  ("S1_01-01", 42): "他说『明晚一定要在这座桥下碰头。』",
+                  ("S1_01-01", 650): "「明天务必在这里见面。」"}
+        self.assertEqual(changed_echoes(rows, before), {})
+
+    def test_partial_quote_only_warns_when_shared_words_are_touched(self):
+        rows = [self.row(4, "「明日の夜、この橋の下で必ず会おう。二人で図書館へ行こう」",
+                         "「明晚在这座桥下碰头，再一起去图书馆。」"),
+                self.row(80, "彼は『この橋の下で必ず会おう』と書いた。", "他写道『在这座桥下碰头。』")]
+        pos = ("S1_01-01", 4)
+        before = {pos: rows[0]["cn"]}
+        rows[0]["cn"] = rows[0]["cn"].replace("明晚", "明天晚上")
+        self.assertEqual(changed_echoes(rows, before), {})
+        rows[0]["cn"] = rows[0]["cn"].replace("碰头", "见面")
+        found = changed_echoes(rows, before)
+        self.assertIn("引述", found[pos][0])
+        self.assertIn("S1_01-01:80", found[pos][0])
+        rows[1] = self.row(80, rows[1]["jp"], rows[1]["cn"], "S1_02-01")
+        self.assertEqual(changed_echoes(rows, before), {})
+
+    def test_large_group_shows_a_different_variant_and_total(self):
+        rows = [self.row(n, self.JP, self.NEW) for n in range(1, 10)]
+        rows.append(self.row(10, self.JP, self.OLD))
+        found = changed_echoes(rows, {("S1_01-01", n): self.OLD for n in range(1, 10)})
+        self.assertEqual(len(found), 9)
+        for messages in found.values():
+            self.assertIn("S1_01-01:10", messages[0])
+            self.assertIn("等 9 处", messages[0])
+
+    def test_filters_common_short_replies_names_and_unmatched_positions(self):
+        self.assertFalse(echo_keys({"jp": "「そうだよ」"}))
+        self.assertFalse(echo_keys({"jp": "「学園都市」"}))
+        rows = [self.row(n, "「大丈夫です」", "「没问题。」") for n in range(1, 12)]
+        rows[0]["cn"] = "「不要紧。」"
+        self.assertEqual(changed_echoes(rows, {("S1_01-01", 1): "「没问题。」",
+                                                ("S1_01-09", 5): self.OLD}), {})
+
+
 class QuoteLookupTests(unittest.TestCase):
     def test_finds_source_of_quotation(self):
         rows = [
@@ -1061,14 +1244,14 @@ class QuoteLookupTests(unittest.TestCase):
         self.assertEqual(marker_quotes("「学園都市にとって？」", min_len=4), [])
         self.assertTrue(cn_quotes_back("「もう二度と、だって？」", "「你刚刚说……再也不会了？」"))
 
-        # render 正确拆分引用符／近距引述／引述助词三类计数
+        # 分项计数不把近距反问混入引述尾缀。
         rows = [
             {"file": "a.xhtml", "line": 1, "jp": "「私はもう二度と預けない」", "cn": "「我绝对不会再次交出。」"},
             {"file": "a.xhtml", "line": 2, "jp": "「もう二度と、だって？」", "cn": "「你刚刚说……再也不会了？」"},
         ]
         report = {"frag": [], "pairs": [], "short": [], "quotes": quote_lookups(rows, 8, 0.5)}
         text, summary = render("S1_13", rows, report)
-        self.assertIn("引用符 0／近距引述 1／引述助词 0", text)
+        self.assertIn("引用符 0／近距引述 1／引述助词 0／引述尾缀 0", text)
         self.assertIn("〔近距引述〕 a.xhtml:2 引述「もう二度と」", text)
         self.assertIn("引述回指 1 条", summary)
 

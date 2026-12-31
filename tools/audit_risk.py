@@ -17,19 +17,21 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
+from functools import lru_cache
 import json
 import re
 import sys
 
 if __package__:
     from .check_term_anchors import ANCHOR_CONTEXT_EXCEPTIONS, CJK_FORM, form_list
-    from .check_translation_table import fold_ascii, load_rulings
+    from .check_translation_table import fold_ascii, load_rulings, to_ruby_text
     from .cli_output import configure_output
     from .text_norm import BOLD_RULE_ID, split_bold_punct
     from .xhtml_text import strip_rt_and_tags as strip_html
 else:
     from check_term_anchors import ANCHOR_CONTEXT_EXCEPTIONS, CJK_FORM, form_list
-    from check_translation_table import fold_ascii, load_rulings
+    from check_translation_table import fold_ascii, load_rulings, to_ruby_text
     from cli_output import configure_output
     from text_norm import BOLD_RULE_ID, split_bold_punct
     from xhtml_text import strip_rt_and_tags as strip_html
@@ -59,13 +61,37 @@ _RULING_ALT_FORM_RE = re.compile(r"[\u4e00-\u9fffA-Za-z0-9\-]+")
 _GENERIC_SINGLE_CHARS = frozenset("我你他她它们的了是在有不侧")
 _DIALOGUE_QUOTE_RE = re.compile(r"[「『]")
 _ANCHOR_CONTENT_RE = re.compile(r"[\u3040-\u30ff\u3400-\u9fffA-Za-z0-9]")
+_PHRASE_MARK = re.compile(r"[\s「」『』“”‘’、,，。.!?！？…⋯：:；;—―]")
+_SLOT_WORD = r"[\u3040-\u30ff\u3400-\u9fff々A-Za-z0-9]{1,12}?"
+
+
+def _phrase_key(text: str) -> str:
+    """固定台词比对关键措辞，保留星号、口癖符号等有意书写特征。"""
+    return _PHRASE_MARK.sub("", fold_ascii(text))
+
+
+def _phrase_pattern(text: str, *, end: bool = False) -> re.Pattern:
+    key = _phrase_key(text)
+    body = (_PHRASE_MARK.pattern + "*").join(map(re.escape, key))
+    return re.compile(body + (fr"(?=$|{_PHRASE_MARK.pattern})" if end else ""))
+
+
+def _template_pattern(text: str) -> re.Pattern:
+    left, right = text.split("××")
+    return re.compile(re.escape(left) + r"[\s、,]*" + _SLOT_WORD + r"[\s、,]*" + re.escape(right))
+
+
+def _ruling_source(row: dict) -> str:
+    section = f" §{row['section']}" if row.get("section") else ""
+    role = f" {row['role']}" if row.get("role") else ""
+    return f"裁定表{section} L{row['line']}{role}"
 
 
 def load_ruling_anchor_rules(path: str) -> list[dict]:
     """从《译名裁定总表》生成用于改动回退检测的锚点规则。
 
-    覆盖 §5／§6 全表（不限于 `机检=是` 或标注「成品旧译」的条目），仅在改动前后的
-    对比中检出「裁定写法消失」或「新译引入长度≥2的否决写法」；按日文锚点长度降序排序。
+    从裁定表提取可定位的短词、§6 角色模板与符号、§7 固定台词，按日文锚点长度降序。
+    仅提示改动风险，角色归属、普通词义与有意变体留给复核者判断。
     """
     from pathlib import Path
 
@@ -77,40 +103,76 @@ def load_ruling_anchor_rules(path: str) -> list[dict]:
         rows = slot.get("rows") or []
         if not rows:
             continue
+        fixed = any(row["section"] == 7 for row in rows)
+        speech = any(row["section"] == 6 for row in rows)
+        sources = list(dict.fromkeys(_ruling_source(row) for row in rows))
+        roles = list(dict.fromkeys(row["role"] for row in rows))
         accepted: list[str] = []
         rejected: list[str] = []
         for row in rows:
             for form in row.get("forms") or []:
-                if (1 <= len(form) <= 12 and CJK_FORM.match(form)
-                        and form not in _GENERIC_SINGLE_CHARS and form not in accepted):
+                short = (1 <= len(form) <= 12 and CJK_FORM.match(form)
+                         and form not in _GENERIC_SINGLE_CHARS)
+                if (short or (row["section"] == 7 and _phrase_key(form))
+                        or (row["section"] == 6 and form.count("××") == 1)) and form not in accepted:
                     accepted.append(form)
             for form in form_list(row.get("alt_raw") or ""):
                 if form not in rejected:
                     rejected.append(form)
         rejected = [f for f in rejected if f not in accepted]
-        if not accepted and not rejected:
-            continue
         slot_human_only = all(bool(row.get("human_only")) for row in rows)
         for anc in dict.fromkeys(slot.get("ori_raw") or []):
             anc_plain = fold_ascii(strip_html(anc).strip())
-            if (not anc_plain or anc_plain.startswith("—")
-                    or "××" in anc_plain or "〜" in anc_plain
-                    or not _ANCHOR_CONTENT_RE.search(anc_plain)):
+            if not anc_plain or anc_plain.startswith("—") or "〜" in anc_plain:
+                continue
+            mapped = list(accepted)
+            extra = {}
+            if "××" in anc_plain:
+                # 只展开两侧都有明确上下文的单槽模板，不把备注或通用语气当固定译法。
+                if not (speech and anc_plain.count("××") == 1 and all(anc_plain.split("××"))):
+                    continue
+                mapped = [f for f in mapped if f.count("××") == 1 and all(f.split("××"))]
+                if not mapped:
+                    continue
+                extra["jp_pattern"] = _template_pattern(anc_plain)
+                extra["cn_patterns"] = [_template_pattern(_phrase_key(f)) for f in mapped]
+            elif not _ANCHOR_CONTENT_RE.search(anc_plain):
+                # 多枚同形符号共用一条裁定，每枚分别核查，不能相互充当替代形。
+                if not (speech and len(anc_plain) == 1 and anc_plain in slot["forms"]):
+                    continue
+                mapped = [anc_plain]
+                extra["symbol"] = True
+            elif fixed:
+                # 允许引述换引号、调标点。保留原始匹配区间供短锚点避让。
+                key = _phrase_key(anc_plain)
+                if not key:
+                    continue
+                extra["jp_pattern"] = _phrase_pattern(anc_plain)
+                extra["cn_ends"] = [_phrase_pattern(f, end=True) for f in mapped]
+                extra["fixed"] = True
+            if not mapped and not rejected:
                 continue
             entry = merged.get(anc_plain)
             if entry is None:
                 merged[anc_plain] = {
                     "anchor": anc_plain,
-                    "accepted": list(accepted),
+                    "display_anchor": strip_html(anc).strip(),
+                    "accepted": mapped,
+                    "decision": "／".join(slot["forms"]),
                     "rejected": list(rejected),
                     "human_only": slot_human_only,
                     "single_char": len(anc_plain) == 1,
                     "exception": ANCHOR_CONTEXT_EXCEPTIONS.get(anc_plain),
+                    "sources": list(sources),
+                    "roles": roles.copy(),
+                    **extra,
                 }
             else:
-                for form in accepted:
+                for form in mapped:
                     if form not in entry["accepted"]:
                         entry["accepted"].append(form)
+                entry["sources"] = list(dict.fromkeys(entry["sources"] + sources))
+                entry["roles"] = list(dict.fromkeys(entry["roles"] + roles))
                 for form in rejected:
                     if form not in entry["rejected"]:
                         entry["rejected"].append(form)
@@ -188,15 +250,100 @@ def large_change_delta(old: str, new: str) -> int:
     return delta if abs(delta) >= LARGE_CHANGE_CHARS else 0
 
 
+def _accepted_counts(rule: dict, old: str, new: str) -> tuple[int, int]:
+    """长短候选重叠时同一位置只计一次，模板还须保留旧译的实际槽值。"""
+    if patterns := rule.get("cn_patterns"):
+        before = Counter(m[0] for pat in patterns for m in pat.finditer(_phrase_key(old)))
+        after = Counter(m[0] for pat in patterns for m in pat.finditer(_phrase_key(new)))
+        return sum(before.values()), sum((before & after).values())
+    accepted = rule["accepted"]
+    if rule.get("fixed"):
+        if _phrase_key(old) in {_phrase_key(f) for f in accepted}:
+            return 1, int(_phrase_key(new) == _phrase_key(old))
+        # 原句收束在标点或行尾时，句末添字也算改动。「怎么办啊」不能按包含「怎么办」放行。
+        ends = rule["cn_ends"]
+        before = sum(len(p.findall(fold_ascii(old))) for p in ends)
+        if before:
+            return before, sum(len(p.findall(fold_ascii(new))) for p in ends)
+        old, new = _phrase_key(old), _phrase_key(new)
+        accepted = [_phrase_key(f) for f in accepted]
+    if not accepted:
+        return 0, 0
+    if len(accepted) == 1:
+        return old.count(accepted[0]), new.count(accepted[0])
+    choices = re.compile("|".join(map(re.escape, sorted(accepted, key=len, reverse=True))))
+    return len(choices.findall(old)), len(choices.findall(new))
+
+
+# 外部传入的锚点也可能是全角。只缓存短锚点，不保留待校正文。
+_fold_anchor = lru_cache(maxsize=1024)(fold_ascii)
+
+
+def matching_rulings(jp: str, old: str, new: str, rules: list[dict]):
+    """共用校对前定位与改后诊断的日文匹配、上下文豁免和旧译计数。"""
+    folded = remaining = fold_ascii(jp)
+    for rule in rules:
+        if pattern := rule.get("jp_pattern"):
+            masked, count = pattern.subn(lambda match: "\u3000" * len(match[0]), remaining)
+        else:
+            literal = _fold_anchor(rule["anchor"])
+            if literal not in remaining:
+                continue
+            count = remaining.count(literal)
+            masked = remaining.replace(literal, "\u3000" * len(literal))
+        if not count:
+            continue
+        if rule["exception"] is not None and rule["exception"].search(folded):
+            remaining = masked
+            continue
+        if rule["single_char"] and not _DIALOGUE_QUOTE_RE.search(jp):
+            continue
+        before, after = _accepted_counts(rule, old, new)
+        # 原本未采用整句定形时，句内短口癖仍须独立核对。
+        if not rule.get("fixed") or before:
+            remaining = masked
+        yield rule, count, before, after
+
+
+def _ruling_regressions(old: str, new: str, jp: str, rules: list[dict],
+                        raw_old: str, raw_new: str) -> list[dict]:
+    risks = []
+    for rule, count, before, after in matching_rulings(jp, old, new, rules):
+        anchor = rule["anchor"]
+        reason = ""
+        # 受日文锚点数量限制，不把同行顺带出现的同形普通词全部算进口癖。
+        if min(before, count) > after:
+            reason = f"裁定写法由 {before} 处减至 {after} 处" if after else "旧译含裁定写法但在新译中消失"
+        elif rule.get("symbol") and before:
+            symbol = re.escape(anchor) + r"（[^（）]+）"
+            if Counter(re.findall(symbol, to_ruby_text(raw_old))) - Counter(re.findall(symbol, to_ruby_text(raw_new))):
+                reason = "角色专属符号的注音减少或改变"
+        elif not rule["human_only"] and not after:
+            introduced = [f for f in rule["rejected"] if len(f) >= 2 and f in new and f not in old]
+            if introduced:
+                reason = f"新译引入否决写法「{'／'.join(introduced)}」"
+        if reason:
+            source = "、".join(rule.get("sources", ()))
+            expected = "／".join(rule["accepted"]) or rule.get("decision", "")
+            desc = f"日文含锚点「{rule.get('display_anchor', anchor)}」，{reason}"
+            if expected:
+                desc += f"（裁定：{expected}）"
+            if source:
+                desc += f"；请核对{source}"
+            risks.append({"flag": "ruling_regress", "desc": desc})
+    return risks
+
+
 def audit_risk_flags(old: str, new: str, jp: str = "", *,
                      old_markup: str | None = None,
                      new_markup: str | None = None,
                      extra_terms: list[tuple[str, str, str]] | None = None,
-                     ruling_anchors: list[dict] | None = None) -> list[str]:
+                     ruling_anchors: list[dict] | None = None,
+                     details_out: list[dict] | None = None) -> list[str]:
     """返回改动命中风险标记的保序去重短标签列表（如 ['negation', 'number']）。
 
     `extra_terms` 与 `ruling_anchors` 同 `audit_risk_details`，供复核入口把裁定表
-    登记的旧译与全表锚点回退一并纳入风险标记。
+    登记的旧译与全表锚点回退一并纳入风险标记。传入 details_out 可同时保留本次判定依据。
     """
     details = audit_risk_details(
         old, new, jp,
@@ -205,6 +352,8 @@ def audit_risk_flags(old: str, new: str, jp: str = "", *,
         extra_terms=extra_terms,
         ruling_anchors=ruling_anchors,
     )
+    if details_out is not None:
+        details_out.extend(details)
     return list(dict.fromkeys(d["flag"] for d in details))
 
 
@@ -288,41 +437,10 @@ def audit_risk_details(old: str, new: str, jp: str = "",
                 "desc": f"命中受控词规则 [{pat}]，规范应为 [{standard}] ({note})"
             })
 
-    # 7.5 裁定锚点回退（覆盖全表：旧译裁定写法消失，或新译引入长度≥2的否决写法）
+    # 7.5 裁定锚点回退（短词、可定位的角色口癖与固定台词）
     if jp_p and ruling_anchors:
-        jp_folded = fold_ascii(jp_p)
-        remaining = jp_folded
-        for rule in ruling_anchors:
-            anchor = rule["anchor"]
-            match_anchor = fold_ascii(anchor)
-            if match_anchor not in remaining:
-                continue
-            remaining = remaining.replace(match_anchor, "\u3000" * len(match_anchor))
-            if rule["exception"] is not None and rule["exception"].search(jp_folded):
-                continue
-            if rule["single_char"] and not _DIALOGUE_QUOTE_RE.search(jp_p):
-                continue
-            accepted = rule["accepted"]
-            old_has_acc = any(f in old_base for f in accepted)
-            new_has_acc = any(f in new_base for f in accepted)
-            if old_has_acc and not new_has_acc:
-                risks.append({
-                    "flag": "ruling_regress",
-                    "desc": f"日文含锚点「{anchor}」，旧译含裁定写法但在新译中消失（应作：{'／'.join(accepted)}）"
-                })
-            elif not rule["human_only"] and not new_has_acc:
-                introduced = [
-                    f for f in rule["rejected"]
-                    if len(f) >= 2 and f in new_base and f not in old_base
-                ]
-                if introduced:
-                    risks.append({
-                        "flag": "ruling_regress",
-                        "desc": (
-                            f"日文含锚点「{anchor}」，新译引入否决写法「{'／'.join(introduced)}」"
-                            f"（应作：{'／'.join(accepted)}）"
-                        )
-                    })
+        risks.extend(_ruling_regressions(old_base, new_base, jp_p, ruling_anchors,
+                                         old_markup or old, new_markup or new))
 
     # 8. 明显实义删减与增补（排除规范标签）
     d_len = large_change_delta(old_p, new_p)

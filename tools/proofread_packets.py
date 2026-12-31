@@ -36,10 +36,13 @@ def minimal_diff(old: str, new: str) -> tuple[str, str]:
     while j < min(len(old), len(new)) - i and old[len(old) - 1 - j] == new[len(new) - 1 - j]:
         j += 1
     return old[i:len(old) - j], new[i:len(new) - j]
+
+
 REPORT_BASE = REPO_ROOT / ".cache" / "epub-work" / "proofread-review"
 MANIFEST_COLUMNS = ("item_id", "commit", "work", "file", "line", "old", "new",
                     "source_grade", "effective_grade", "parent_id")
 GRADES = frozenset({"spec", "tiny", "local", "rewrite"})
+REVIEW_HINT_FLAGS = frozenset({"ruling_regress", "controlled_term", "speech_regress", "echo_change"})
 READING_PAGE_SIZE = 30
 SLICE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,159}\Z")
 
@@ -365,6 +368,22 @@ class ReviewItems:
     echo_coverage: dict | None = None
 
 
+def _parse_risk_hints(raw: str, flags: list[str], item_id: str) -> list[dict]:
+    """Keep review prompts separate from the evidence and context windows."""
+    try:
+        details = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{item_id} risk_hints 不是有效的 JSON") from exc
+    allowed = REVIEW_HINT_FLAGS.intersection(flags)
+    if not isinstance(details, list) or any(
+            not isinstance(d, dict) or set(d) != {"flag", "desc"}
+            or not isinstance(d["flag"], str) or d["flag"] not in allowed
+            or not isinstance(d["desc"], str) or not d["desc"].strip() for d in details):
+        raise ValueError(f"{item_id} risk_hints 格式无效或与 flags 不符")
+    unique = dict.fromkeys((d["flag"], d["desc"]) for d in details)
+    return [{"flag": flag, "desc": desc} for flag, desc in unique]
+
+
 def _change_item(row: dict, change: dict, sources: EvidenceSources, context: int) -> dict:
     item_id = row["item_id"]
     header = header_of(row["file"])
@@ -391,10 +410,13 @@ def _change_item(row: dict, change: dict, sources: EvidenceSources, context: int
         for n in range(max(1, line - context), min(len(jp), line + span - 1 + context) + 1):
             if not line <= n < line + span:
                 neighbors.append(dict(sources.evidence(header, n), cn=strip_rt_and_tags(cn[n - 1])))
-    return {"item_id": item_id, "file": row["file"], "work": row["work"],
+    item = {"item_id": item_id, "file": row["file"], "work": row["work"],
             "seq": header, "line": line, "grade": row["effective_grade"],
             "flags": [x for x in change.get("flags", "").split(",") if x],
             "old": row["old"], "new": row["new"], "evidence": evidence, "context": neighbors}
+    if change.get("risk_hints"):
+        item["risk_hints"] = _parse_risk_hints(change["risk_hints"], item["flags"], item_id)
+    return item
 
 
 def build_review_items(report_root: Path | str, *, jp_base: Path | str, cn_base: Path | str,
@@ -824,43 +846,34 @@ def scaffold_decisions(report_root: Path | str, slice_id: str, *,
     return {"output": str(target), "applied": bool(apply), "items": len(template["items"])}
 
 
-_DETAIL_HINT_FLAGS = frozenset({"ruling_regress", "controlled_term"})
-
-
 @functools.lru_cache(maxsize=2)
 def _default_ruling_rules(rulings_path: str) -> tuple[list[tuple[str, str, str]], list[dict]]:
     from audit_risk import load_ruling_anchor_rules, load_ruling_terms
     return load_ruling_terms(rulings_path), load_ruling_anchor_rules(rulings_path)
 
 
-def _render_risk_hints(item: dict) -> list[str]:
-    if item.get("grade") == "echo":
-        return []
-    flags = set(item.get("flags") or ())
-    if not (flags & _DETAIL_HINT_FLAGS):
-        return []
+def _legacy_risk_hints(item: dict) -> list[dict]:
+    """Reconstruct the two rule-based prompts for packets predating frozen hints."""
     from audit_risk import audit_risk_details
     jp_plain = " ".join(ev.get("plain", "") for ev in item.get("evidence") or () if ev.get("plain"))
     ruling_terms, ruling_anchors = _default_ruling_rules(
         str(REPO_ROOT / "docs" / "translation-name-rulings.md")
     )
-    details = audit_risk_details(
+    return audit_risk_details(
         item.get("old", ""),
         item.get("new", ""),
         jp_plain,
         extra_terms=ruling_terms,
         ruling_anchors=ruling_anchors,
     )
-    out: list[str] = []
-    seen: set[str] = set()
-    for detail in details:
-        if detail["flag"] not in _DETAIL_HINT_FLAGS:
-            continue
-        line = f"风险提示: [{detail['flag']}] {detail['desc']}"
-        if line not in seen:
-            seen.add(line)
-            out.append(line)
-    return out
+
+
+def _render_risk_hints(item: dict) -> list[str]:
+    if item.get("grade") == "echo" or not REVIEW_HINT_FLAGS.intersection(item.get("flags") or ()):
+        return []
+    details = item["risk_hints"] if "risk_hints" in item else _legacy_risk_hints(item)
+    return list(dict.fromkeys(f"风险提示: [{d['flag']}] {d['desc']}" for d in details
+                              if d["flag"] in REVIEW_HINT_FLAGS))
 
 
 def render_packet(data: dict) -> str:

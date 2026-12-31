@@ -8,13 +8,14 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
 sys.path.insert(0, str(TOOLS / "tests"))
 
-from check_echo import main as echo_main
-from proofread_echo import KINDS, candidate_rows, initialize_echo_manifest
+from check_echo import echo_keys, main as echo_main
+from proofread_echo import KINDS, _possible_echo, candidate_rows, compare_changes, initialize_echo_manifest
 from proofread_packets import (
     load_manifest, load_session, prepare_session, read_packet, render_packet, source_context,
 )
@@ -23,6 +24,40 @@ from test_check_echo import build_fixture
 
 
 class EchoReviewTests(unittest.TestCase):
+    def test_registered_short_reply_is_bidirectional_and_stale_clues_are_visible(self):
+        self.first_cn.write_text("<p>「住口！我不会再……」</p>\n<p>「你说……再也不会？」</p>\n",
+                                 encoding="utf-8")
+        self.first_jp.write_text("<p>「私はもう二度と」</p>\n<p>「もう二度と、だって？」</p>\n",
+                                 encoding="utf-8")
+        doc = self.base / "rulings.md"
+        doc.write_text("### 7.1 按位置复核的呼应\n"
+                       "| `S1_01-01:1 もう二度と`、`S1_01-01:2 もう二度と` | 核实反问 |\n",
+                       encoding="utf-8")
+        rows = [dict(file=self.first_cn.name, work="S1_01", line=str(i),
+                     _old_markup="「再也不会」", _new_markup=line)
+                for i, line in enumerate(self.first_cn.read_text(encoding="utf-8").splitlines(), 1)]
+        for i in (1, 2):
+            hits, notes = compare_changes([rows[i - 1]], self.cn, self.jp, doc)
+            self.assertEqual(len(notes), 1)
+            hint = hits["S1_01-01", i][-1]
+            self.assertIn("核实反问", hint)
+            self.assertIn(f"S1_01-01:{3 - i}", hint)
+        doc.write_text(doc.read_text(encoding="utf-8").replace(":2 もう二度と", ":2 ずれ"),
+                       encoding="utf-8")
+        hits, notes = compare_changes(rows[:1], self.cn, self.jp, doc)
+        self.assertIn("位置待核", hits["S1_01-01", 1][-1])
+        self.assertIn("登记位置未核实 S1_01-01:2", notes[-1])
+
+    def test_review_baseline_keeps_matching_lines_out_of_e_candidates(self):
+        self.first_cn.write_text("<p>「当麻，接下来怎么办？」</p>\n" * 2, encoding="utf-8")
+        self.first_jp.write_text("<p>「とうま、これからどうするの？」</p>\n" * 2, encoding="utf-8")
+        result = self.detect("--review-baseline")
+        self.assertFalse(result["candidates"])
+        report = (self.out / "S1_01-呼应候选.md").read_text(encoding="utf-8")
+        self.assertIn("茵蒂克丝", report)
+        self.assertIn("当麻，接下来怎么办？", report)
+        self.assertIn("S1_01-01:1、S1_01-01:2", report.split("### 本卷同句同译")[1])
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -108,7 +143,7 @@ class EchoReviewTests(unittest.TestCase):
         first["jp_quote"] = first["jp_quote"].splitlines()[0]
         self.assertTrue(any("全部端点" in x["message"] for x in validate_data(self.root, result)))
 
-    def cross_book(self):
+    def cross_book_files(self):
         build_fixture(self.base, "S1_02")
         cn = next(self.cn.rglob("S1_02-*.xhtml"))
         jp = next(self.jp.rglob("S1_02-*.xhtml"))
@@ -117,7 +152,37 @@ class EchoReviewTests(unittest.TestCase):
         self.first_cn.write_text("<p>前行</p>\n<p>「在报上魔法名之前，我想保护她。」</p>\n", encoding="utf-8")
         self.first_jp.write_text("<p>前行</p>\n<p>「魔法名を名乗る前に彼女を保護したいのですが」</p>\n",
                                  encoding="utf-8")
+        return jp, cn
+
+    def cross_book(self):
+        self.cross_book_files()
         return self.detect("--cross-books", "S1_01,S1_99", work="S1_02")
+
+    def test_reported_sentence_survives_cross_book_prefilter_and_evidence_export(self):
+        jp, cn = self.cross_book_files()
+        original = "魔法名を名乗る前に彼女を保護したいのですが"
+        reported = original + "、と。"
+        jp.write_text(f"<p>{reported}</p>\n", encoding="utf-8")
+        cn.write_text("<p>报名之前我先救她。</p>\n", encoding="utf-8")
+        keys = echo_keys({"jp": original + "。"})
+        self.assertTrue(_possible_echo(jp.parent, keys))
+        self.assertTrue(_possible_echo(jp.parent, keys | {f"別の発言{i}" for i in range(33)}))
+        data = self.detect("--cross-books", "S1_01", work="S1_02")
+        item, = data["candidates"]
+        self.assertIn("引述尾缀", item["basis"])
+        self.assertEqual(item["endpoints"][0]["jp"], reported)
+        self.freeze()
+        group, = read_packet(self.root, "echo-01")["items"]
+        self.assertEqual(group["evidence"][0]["plain"], reported)
+        self.assertEqual(group["evidence"][1]["line"], 2)
+
+    def test_review_baseline_groups_the_reported_sentence_with_the_original(self):
+        from check_echo import review_baseline
+        rows = [dict(work="S1_01", seq="S1_01-01", file=self.first_cn.name, line=n,
+                     jp="明日の夜、この橋の下で必ず会おう" + end, cn="明晚一定要在桥下碰头。")
+                for n, end in ((3, "。"), (42, "、と。"))]
+        report = review_baseline(rows, TOOLS.parent / "docs" / "translation-name-rulings.md")
+        self.assertIn("S1_01-01:3、S1_01-01:42", report)
 
     def test_cross_book_keeps_both_sources_and_context(self):
         data = self.cross_book()
@@ -138,6 +203,47 @@ class EchoReviewTests(unittest.TestCase):
         self.first_cn.write_text("<p>来源变化。</p>\n", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "源文件已变化"):
             read_packet(self.root, "echo-01")
+
+    def test_local_review_keeps_registered_cross_book_endpoints_only(self):
+        self.cross_book()
+        build_fixture(self.base, "S1_03")
+        doc = self.base / "rulings.md"
+        doc.write_text("### 7.1 按位置复核的呼应\n"
+                       "| `S1_01-01:2 魔法名`、`S1_02-01:1 彼女を保護` | 核实引述 |\n",
+                       encoding="utf-8")
+        change = dict(file=self.first_cn.name, work="S1_01", line="2",
+                      _old_markup="『报上魔法名之前我想先救下她。』",
+                      _new_markup="「在报上魔法名之前，我想保护她。」")
+        with patch("proofread_echo._possible_echo") as prefilter:
+            hits, notes = compare_changes([change], self.cn, self.jp, doc, cross_book=False)
+            prefilter.assert_not_called()
+        self.assertEqual(len(notes), 1)
+        self.assertIn("未做跨卷自动预筛", notes[0])
+        hints = hits["S1_01-01", 2]
+        self.assertEqual(len(hints), 1)
+        self.assertIn("登记呼应，关联 S1_02-01:1", hints[0])
+        doc.write_text(doc.read_text(encoding="utf-8").replace("彼女を保護", "別の台詞"),
+                       encoding="utf-8")
+        hits, notes = compare_changes([change], self.cn, self.jp, doc, cross_book=False)
+        self.assertIn("位置待核", hits["S1_01-01", 2][0])
+        self.assertIn("登记位置未核实 S1_02-01:1", notes[-1])
+
+    def test_local_review_keeps_changed_books_separate(self):
+        self.cross_book()
+        doc = self.base / "rulings.md"
+        doc.touch()
+        rows = [dict(file=path.name, work=work, line=str(number),
+                     _old_markup="「先说出魔法名，再保护她。」",
+                     _new_markup=path.read_text(encoding="utf-8").splitlines()[number - 1])
+                for work, path, number in (("S1_01", self.first_cn, 2),
+                                           ("S1_02", next(self.cn.rglob("S1_02-*.xhtml")), 1))]
+        with patch("proofread_echo._reference_books") as references:
+            hits, notes = compare_changes(rows, self.cn, self.jp, doc, cross_book=False)
+            references.assert_not_called()
+        self.assertFalse(hits)
+        self.assertIn("可靠配对 2/2", notes[0])
+        hits, _ = compare_changes(rows, self.cn, self.jp, doc)
+        self.assertEqual(set(hits), {("S1_01-01", 2), ("S1_02-01", 1)})
 
     def unresolved_quote(self):
         self.first_cn.write_text(

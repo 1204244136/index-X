@@ -1,4 +1,4 @@
-"""Convert the seven echo detector outputs to independent E review items."""
+"""Compare changed lines with their echoes and freeze candidates for independent E review."""
 from __future__ import annotations
 
 import hashlib
@@ -19,6 +19,118 @@ from xhtml_text import strip_rt_and_tags, text_of_without_ruby
 
 
 KINDS = ("frag", "pairs", "quotes", "short", "term", "pattern", "clause")
+
+
+def _reference_books(cn: Path, jp: Path, notes: list[str]) -> dict[str, Path]:
+    """按作品号取跨卷参考。独立输入不向实际归档扩展，预发布工作树只补新增卷。"""
+    from check_echo import iter_works
+    from prerelease import MASTER_REF, PRERELEASE_REF_PREFIX, _worktree_map
+
+    branches = {}
+    if cn.name == "EPUB" and (cn.parent / ".git").exists():
+        try:
+            branches = _worktree_map(cn.parent)
+        except (OSError, ValueError) as exc:
+            notes.append(f"其他工作树未核验：{exc}")
+    root = branches[MASTER_REF] / "EPUB" if MASTER_REF in branches else cn
+    books = dict.fromkeys(iter_works(root, jp), root)
+    for branch, path in branches.items():
+        if branch.startswith(PRERELEASE_REF_PREFIX):
+            work = branch.removeprefix(PRERELEASE_REF_PREFIX)
+            books.setdefault(work, path / "EPUB")
+    return books
+
+
+def _possible_echo(book: Path, keys: set[str]) -> bool:
+    """只预筛日文。命中后仍由 load_pairs 核对表头、结构和行位。"""
+    from check_echo import QUOTE_PAIR, fragment_key, norm_jp
+
+    for path in book.rglob("*.xhtml"):
+        text = strip_rt_and_tags(path.read_text(encoding="utf-8-sig"))
+        if len(keys) <= 32:
+            plain = norm_jp(text).lower()
+            if any(key in plain for key in keys):
+                return True
+        else:
+            for line in text.splitlines():
+                if (fragment_key(line) in keys
+                        or any(fragment_key(q, quoted=True) in keys for q in QUOTE_PAIR.findall(line))):
+                    return True
+    return False
+
+
+def compare_changes(changes: list[dict], cn: Path, jp: Path, rulings: Path, *,
+                    cross_book: bool = True) -> tuple[dict, list[str]]:
+    """检查同一 Git 基线的可靠配对改动。关闭跨卷自动检索时仍核验登记的各端。"""
+    from check_echo import (
+        WS_COMPACT_RE, changed_echoes, echo_keys, find_book_dir, load_pairs, norm_cn, registered_echoes,
+    )
+
+    notes = []
+    targets = {(header_of(r["file"]), int(r["line"])): r for r in changes}
+    works = sorted({r["work"] for r in changes})
+    before, keys, rows, hits = {}, set(), [], {}
+    for work in works:
+        paired, skipped = load_pairs(work, cn, jp)
+        rows.extend(paired)
+        notes.extend(skipped)
+        work_before = {}
+        for row in paired:
+            pos = row["seq"], row["line"]
+            change = targets.get(pos)
+            if not change or row["file"] != change["file"] or not row["jp"]:
+                continue
+            old, new = (text_of_without_ruby(change[k].encode("utf-8"))
+                        for k in ("_old_markup", "_new_markup"))
+            if new != row["cn"]:
+                continue
+            work_before[pos] = old
+            if cross_book and norm_cn(old) != norm_cn(new):
+                keys.update(echo_keys(row))
+        before.update(work_before)
+        if not cross_book:
+            # 同批改了多卷时也只在各自卷内自动找同句，登记关系另核。
+            hits.update(changed_echoes(paired, work_before))
+    if len(before) != len(changes):
+        notes.append(f"无可靠同行或当前成品与改动新文不同，未核验 {len(changes) - len(before)} 处")
+    groups = [(ends, note) for ends, note in registered_echoes(rulings, notes) if ends.keys() & before.keys()]
+    locations = {pos for ends, _ in groups for pos in ends}
+    related = {seq.split("-", 1)[0] for seq, _ in locations} - set(works)
+    searched = 0
+    if keys or related:
+        for work, root in sorted(_reference_books(cn, jp, notes).items()):
+            if work in works or work in NON_PAIR_WORK_IDS or (not keys and work not in related):
+                continue
+            try:
+                book = find_book_dir(jp, work)
+                if not book or not (root.is_dir() and find_book_dir(root, work)):
+                    notes.append(f"{work} 跨卷参考缺失")
+                    continue
+                if work not in related:
+                    searched += 1
+                    if not _possible_echo(book, keys):
+                        continue
+                paired, skipped = load_pairs(work, root, jp)
+                notes.extend(skipped)
+                rows.extend(row for row in paired
+                            if (row["seq"], row["line"]) in locations or (keys and echo_keys(row) & keys))
+            except (OSError, ValueError) as exc:
+                notes.append(f"{work} 跨卷未核验：{exc}")
+    if cross_book:
+        hits = changed_echoes(rows, before)
+    if groups:
+        source = {(r["seq"], r["line"]): WS_COMPACT_RE.sub("", r["jp"]) for r in rows}
+        for ends, description in groups:
+            missing = [f"{s}:{n}" for (s, n), clue in ends.items() if clue not in source.get((s, n), "")]
+            if missing:
+                notes.append(f"登记位置未核实 {'、'.join(missing)}，请重新定位。{description}")
+            for pos in ends.keys() & before.keys():
+                peers = "、".join(f"{s}:{n}" for s, n in ends if (s, n) != pos)
+                state = "位置待核" if missing else "登记呼应"
+                hits.setdefault(pos, []).append(f"{state}，关联 {peers}。{description}")
+    scope = f"跨卷日文预筛 {searched} 本" if cross_book else "未做跨卷自动预筛"
+    status = f"改动可靠配对 {len(before)}/{len(changes)} 处，卷内比对及登记呼应，{scope}"
+    return hits, [status, *notes]
 
 
 def candidate_rows(rows: list[dict], report: dict) -> list[dict]:

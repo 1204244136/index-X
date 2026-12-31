@@ -78,6 +78,10 @@ class PlanningTests(unittest.TestCase):
             self.assertEqual([p["diff_lines"] for p in plan["slices"]], [None, 250])
 
     def test_summary_counts_failed_slices_and_retains_only_valid_evidence(self):
+        self.f.rows[0]["flags"] = "ruling_regress,echo_change,speech_regress"
+        self.f.rows[1]["flags"] = "speech_regress"
+        self.f.rows[2]["flags"] = "echo_change,speech_regress"
+        self.f.write_changes()
         plan = suggest_plan(self.root, **self.bases, max_files=1, apply=True)
         packets.prepare_session(self.root, **self.bases, plan_path=plan["output"], apply=True)
         sid = plan["slices"][0]["slice_id"]
@@ -96,6 +100,11 @@ class PlanningTests(unittest.TestCase):
         self.assertEqual(report["counts"]["U"], 1)
         self.assertEqual(report["counts"]["R"], 2)
         self.assertIn("日文 &#124; 对照", document[0])
+        self.assertIn("[ruling_regress] 确认误改（1）　C000001", document[0])
+        self.assertIn("[echo_change] 确认误改（1）　C000001", document[0])
+        self.assertIn("[echo_change] 未覆盖（1）　C000003", document[0])
+        self.assertIn("[speech_regress] 确认误改（2）　C000001、C000002", document[0])
+        self.assertIn("[speech_regress] 未覆盖（1）　C000003", document[0])
         self.assertIn("C000003", document[0])
         self.assertIn("未完成", document[0])
         self.assertNotIn("已提交", document[0])

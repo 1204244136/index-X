@@ -3,6 +3,8 @@ from __future__ import annotations
 import sys
 import csv
 import io
+import json
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -24,6 +26,7 @@ from proofread_review import (  # noqa: E402
     minimal_diff,
     parse_diff_file,
     parse_diff_rows,
+    review_git_changes,
     spec_kind,
     to_text,
     unquote_git_path,
@@ -117,6 +120,7 @@ class ParseWordDiffTests(unittest.TestCase):
     def test_each_change_keeps_its_own_file(self):
         rows = parse_diff_rows(DIFF, "abcdef12")
         by_line = {r["line"]: r for r in rows}
+        self.assertEqual({r["work"] for r in rows}, {"S3_01"})
         self.assertEqual(by_line["16"]["file"], "S3_01-03_Chapter1.xhtml")
         self.assertEqual(by_line["101"]["file"], "S3_01-11_Epilogue.xhtml")
         self.assertEqual(by_line["222"]["file"], "S3_01-11_Epilogue.xhtml")
@@ -338,6 +342,82 @@ class MinimalDiffTests(unittest.TestCase):
 
 
 class EnrichRowsTests(unittest.TestCase):
+    def test_git_review_defaults_to_local_echoes_and_allows_explicit_cross_book(self):
+        with tempfile.TemporaryDirectory() as folder:
+            repo = Path(folder)
+            cn, jp = repo / "EPUB", repo / "jp"
+            old, new = "<p>我想先保护她。</p>", "<p>我想先救下她。</p>"
+            source = "<p>まずは彼女を保護したいのですが。</p>\n"
+            for work, lines in (("S1_01", [new, old]), ("S1_02", [old])):
+                for base, text in ((cn, "\n".join(lines) + "\n"), (jp, source * len(lines))):
+                    book = base / f"【{work}】Test"
+                    book.mkdir(parents=True)
+                    (book / f"{work}-01.xhtml").write_text(text, encoding="utf-8")
+            name = "S1_01-01.xhtml"
+            diff = f"diff --git a/{name} b/{name}\n@@ -1 +1 @@\n-{old}\n+{new}\n"
+            for options in ({}, {"cross_book": True}):
+                with (self.subTest(options=options), redirect_stdout(io.StringIO()) as output,
+                      patch("proofread_review.collect", return_value=parse_diff_rows(diff, "worktree"))):
+                    review_git_changes(repo, cn, jp, "HEAD", (name,), **options)
+                    report = output.getvalue()
+                    self.assertIn("S1_01-01:2", report)
+                    if options:
+                        self.assertIn("跨卷日文预筛 1 本", report)
+                        self.assertIn("S1_02-01:1", report)
+                    else:
+                        self.assertIn("未做跨卷自动预筛", report)
+                        self.assertNotIn("S1_02-01:1", report)
+
+    def test_changed_echoes_include_unchanged_other_books_and_freeze_hints(self):
+        with tempfile.TemporaryDirectory() as folder:
+            repo = Path(folder)
+            cn, jp = repo / "EPUB", repo / "jp"
+            (repo / "docs").mkdir()
+            shutil.copyfile(TOOLS.parent / "docs/translation-name-rulings.md",
+                            repo / "docs/translation-name-rulings.md")
+            old = "<p>「当麻，接下来怎么办？」</p>"
+            new = old.replace("办？", "办啊？")
+            source = "<p>「とうま、これからどうするの？」</p>"
+            for work, n in (("S5_01_03", 3), ("S3_01", 1), ("S6_24.06.07", 1)):
+                for base, line in ((cn, new if n == 3 else old), (jp, source)):
+                    book = base / f"【{work}】Test"
+                    book.mkdir(parents=True)
+                    (book / f"{work}-04.xhtml").write_text((line + "\n") * n, encoding="utf-8")
+            name = "S5_01_03-04.xhtml"
+            diff = (f"diff --git a/{name} b/{name}\n@@ -1,3 +1,3 @@\n"
+                    + f"-{old}\n" * 3 + f"+{new}\n" * 3)
+            rows = parse_diff_rows(diff, "worktree")
+            for row in rows:
+                row["work"] = "S5_01_03"
+                row["grade"], row["kind"] = grade(row)
+            with redirect_stdout(io.StringIO()) as output:
+                enrich_rows(rows, str(repo), str(jp), cn_root=cn)
+            self.assertIn("可靠配对 3/3", output.getvalue())
+            self.assertIn("跨卷日文预筛 2 本", output.getvalue())
+            write_tsv(str(repo / "changes.tsv"), rows)
+            with (repo / "changes.tsv").open(encoding="utf-8", newline="") as stream:
+                exported = list(csv.DictReader(stream, delimiter="\t"))
+            self.assertEqual(len(exported), 3)
+            for row in exported:
+                self.assertEqual(row["grade"], "tiny")
+                self.assertIn("echo_change", row["flags"])
+                hints = json.loads(row["risk_hints"])
+                self.assertEqual({h["flag"] for h in hints}, {"ruling_regress", "echo_change"})
+                self.assertIn("S3_01-04:1", row["risk_hints"])
+                self.assertIn("S6_24.06.07-04:1", row["risk_hints"])
+            with redirect_stdout(io.StringIO()) as output:
+                enrich_rows(rows, str(repo), str(jp), cn_root=cn, enable_audit=False)
+            self.assertFalse(any(r.get("risk_hints") or r["flags"] for r in rows))
+            self.assertEqual(output.getvalue(), "")
+
+    def test_unbalanced_moved_or_filtered_out_lines_cannot_be_echo_evidence(self):
+        diff = ("diff --git a/scope.xhtml b/scope.xhtml\n@@ -5,0 +6 @@\n+<p>新行</p>\n"
+                "@@ -7 +8 @@\n-<p>旧译</p>\n+<p>新译</p>\n"
+                "diff --git a/other.xhtml b/other.xhtml\n@@ -3 +3 @@\n-甲\n+乙\n")
+        rows = parse_diff_rows(diff, "test", only_paths={"scope.xhtml"})
+        self.assertEqual([r["line"] for r in rows], ["6", "8"])
+        self.assertFalse(any(r["_aligned"] for r in rows))
+
     def test_one_audit_per_row_and_separate_summary_denominators(self):
         rows = parse_diff_rows("diff --git a/x b/x\n@@ -1,2 +1,2 @@\n"
                                "-甲\n-乙\n+甲乙丙丁戊己\n+乙！！！！！", "test")

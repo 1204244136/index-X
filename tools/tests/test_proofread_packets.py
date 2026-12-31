@@ -711,6 +711,41 @@ class PacketTests(unittest.TestCase):
         self.assertIn("风险提示: [ruling_regress]", rendered)
         self.assertEqual(rendered.count("风险提示:"), 1)
 
+    def test_frozen_risk_hints_are_searchable_and_budgeted_without_granting_evidence(self):
+        hints = [{"flag": "speech_regress", "desc": "食蜂操祈的「質問力」从提问力变为提问"},
+                 {"flag": "echo_change", "desc": "关联 S5_01_03-04:97"},
+                 {"flag": "ruling_regress", "desc": "裁定表 §7 的固定台词"},
+                 {"flag": "controlled_term", "desc": "核对原有术语"}]
+        f = self.fixture([Fixture.row(flags="speech_regress,echo_change,ruling_regress,controlled_term",
+                                      risk_hints=json.dumps(hints + hints[:2], ensure_ascii=False)),
+                          Fixture.row(line="4", new="新乙", risk_hints="")])
+        with mock.patch.object(packets, "_default_ruling_rules", side_effect=AssertionError):
+            f.freeze()
+            data = packets.read_packet(f.root, "s01", flag="speech_regress")
+            self.assertEqual(data, packets.read_packet(f.root, "s01", flag="echo_change"))
+            self.assertEqual(data["total"], 1)
+            item = data["items"][0]
+            self.assertEqual(item["risk_hints"], hints)
+            self.assertEqual([(e["seq"], e["line"]) for e in item["evidence"]], [("S1_01-01", 3)])
+            self.assertEqual([e["line"] for e in item["context"]], [2, 4])
+            rendered = packets.render_packet(data)
+            for hint in hints:
+                self.assertEqual(rendered.count(f"风险提示: [{hint['flag']}] {hint['desc']}"), 1)
+            full = packets.read_packet(f.root, "s01")
+            self.assertNotIn("risk_hints", full["items"][1])
+            part = packets.load_session(f.root)["slices"][0]
+            self.assertEqual(part["input_chars"], len(packets.render_packet(full)))
+        f.rows[0]["risk_hints"] = "[]"
+        f.write_changes()
+        with self.assertRaisesRegex(ValueError, "changes.tsv 已变化"):
+            packets.read_packet(f.root, "s01")
+
+    def test_risk_hints_must_be_descriptions_for_the_items_own_flags(self):
+        for i, raw in enumerate(("not-json", '{}', '[{"flag":"ruling_regress","desc":"异项"}]',
+                                 '[{"flag":"echo_change","desc":"关联","ref":1}]')):
+            with self.subTest(raw=raw), self.assertRaisesRegex(ValueError, "C000001 risk_hints"):
+                self.fixture([Fixture.row(flags="echo_change", risk_hints=raw)], name=str(i)).freeze()
+
     def test_prepare_write_plan_includes_risk_column(self):
         f = self.fixture([Fixture.row(flags="ruling_regress,negation")], name="plan-risk-col")
         f.init()

@@ -8,7 +8,8 @@ from pathlib import Path
 
 from audit_risk import large_change_delta
 from proofread_packets import (
-    build_review_items, diff_budget, packet_chars, reading_chars, require_report_target, write_new_artifacts,
+    REVIEW_HINT_FLAGS, build_review_items, diff_budget, packet_chars, reading_chars,
+    require_report_target, write_new_artifacts,
 )
 from proofread_review import minimal_diff
 
@@ -202,12 +203,16 @@ def render_summary(review, summary, accepted):
     lines.extend(["", "## 2. 判定与依据", "",
                   _table_row("ID", "中文位置", "旧→新或候选", "日文位置及原句", "判定", "依据与建议", "最终处置"),
                   "|---|---|---|---|---|---|---|"])
+    decisions_by_hint = defaultdict(list)
     for part in summary["slices"]:
         sid = part["slice_id"]
         records = accepted.get(sid, {}).get("items", [])
         for i, item in enumerate(review.packet(sid)["items"]):
             r = records[i] if records else {"decision": "未覆盖", "reason": "；".join(
                 issue["message"] for issue in part["issues"])}
+            if not echo:
+                for flag in sorted(REVIEW_HINT_FLAGS.intersection(item["flags"])):
+                    decisions_by_hint[flag, r["decision"]].append(item["item_id"])
             if r["decision"] == "保留新译":
                 continue
             pos = f"{item['file']}:{item['line']}"
@@ -224,6 +229,10 @@ def render_summary(review, summary, accepted):
     lines.extend(["", "## 4. 术语与呼应专项", "", "主审补充专项范围、证据与未定位出处。"])
     if echo:
         lines.append("候选生成覆盖记录　" + _cell(json.dumps(session.get("echo_coverage", {}), ensure_ascii=False)))
+    else:
+        lines.append("改动复核按语义项交叉统计，主审补充规范级处置、判断依据与未核验范围。")
+        for (flag, decision), ids in sorted(decisions_by_hint.items()):
+            lines.append(f"- [{flag}] {decision}（{len(ids)}）　{'、'.join(ids)}")
     for sid, data in accepted.items():
         for d in data["discoveries"]:
             lines.append(f"- {sid}　" + _cell(" / ".join(d[k] for k in ("location", "issue", "needed_context"))))

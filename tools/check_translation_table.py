@@ -450,8 +450,12 @@ def load_rulings(path: Path) -> dict[str, dict[str, object]]:
         return {}
     out: dict[str, dict[str, object]] = {}
     header: list[str] | None = None
-    for raw in path.read_text(encoding="utf-8").splitlines():
+    section = None
+    for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         line = raw.strip()
+        if line.startswith("## "):
+            title = re.match(r"##\s+(\d+)\.", line)
+            section = int(title[1]) if title else None
         if line.startswith("#") or not line.startswith("|"):
             header = None
             continue
@@ -525,7 +529,9 @@ def load_rulings(path: Path) -> dict[str, dict[str, object]]:
             slot["labels"].append(label)
             slot["ori_raw"].append(anchor)
             slot["rows"].append({"forms": list(forms), "alt_raw": cells[ri + 1] if ri + 1 < len(cells) else "",
-                                 "machine": machine, "human_only": human})
+                                 "machine": machine, "human_only": human,
+                                 "section": section, "line": lineno,
+                                 "role": cells[0].replace("`", "").replace("**", "") if ai else ""})
             slot["human_only"] = bool(slot["human_only"]) or human
             slot["machine"] = bool(slot["machine"]) or machine
             slot["_axis_conflict"] = bool(slot["_axis_conflict"]) or axis_conflict

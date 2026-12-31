@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import contextlib
 import io
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -22,6 +24,86 @@ class PreflightTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
+
+    def test_git_review_uses_selected_baseline_and_never_blocks(self):
+        def git(*args):
+            subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)
+
+        cn, jp = self.root / "EPUB", self.root / "jp"
+        (self.root / "docs").mkdir()
+        shutil.copyfile(Path(__file__).resolve().parents[2] / "docs/translation-name-rulings.md",
+                        self.root / "docs/translation-name-rulings.md")
+        line = "<p>「当麻，接下来怎么办？」</p>"
+        source = "<p>「とうま、これからどうするの？」</p>"
+        chapter = make_book(cn / "【S1_01】中文", text=f"{line}\n{line}", layout=True)
+        make_book(jp / "【S1_01】日文", text=f"{source}\n{source}")
+        git("init", "-q")
+        git("add", ".")
+        git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "base")
+        chapter.write_text(chapter.read_text(encoding="utf-8").replace("办？", "办啊？", 1),
+                           encoding="utf-8", newline="\n")
+        args = ["--source", str(cn), "--jp-root", str(jp), "--from-git"]
+
+        def run(*extra):
+            output = io.StringIO()
+            with (patch("publish_preflight.DEFAULT_ILLUSTRATION_DOC", self.root / "missing.md"),
+                  contextlib.redirect_stdout(output), contextlib.redirect_stderr(output)):
+                status = main([*args, *extra])
+            self.assertEqual(status, 0, output.getvalue())
+            return output.getvalue()
+
+        output = run()
+        self.assertIn("G1", output)
+        self.assertIn("[ruling_regress]", output)
+        self.assertIn("[echo_change]", output)
+        self.assertIn("未做跨卷自动预筛", output)
+        self.assertIn("跨卷日文预筛", run("--cross-book"))
+        self.assertIn("S1_01-01:7", output)
+        self.assertIn("当麻，接下来怎么办啊？", output)
+        git("add", "EPUB")
+        git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "change")
+        self.assertNotIn("[改动复核]", run())
+        self.assertIn("[ruling_regress]", run("--diff", "HEAD~1"))
+        with patch("proofread_review.review_git_changes", side_effect=RuntimeError("诊断中断")):
+            self.assertIn("改动复核未完成", run("--diff", "HEAD~1"))
+
+    def test_registered_suffix_is_advisory_including_g1_and_source_drift(self):
+        from speech_occurrences import COLUMNS, LEDGER
+
+        def git(*args):
+            subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)
+
+        cn, jp, docs = self.root / "EPUB", self.root / "jp", self.root / "docs"
+        docs.mkdir()
+        shutil.copyfile(Path(__file__).resolve().parents[2] / "docs/translation-name-rulings.md",
+                        docs / "translation-name-rulings.md")
+        chapter = make_book(cn / "【S1_01】中文", text="<p>「这副模样力。」</p>", layout=True)
+        source = make_book(jp / "【S1_01】日文", text="<p>「この格好力。」</p>")
+        (docs / LEDGER).write_text("\t".join(COLUMNS) + "\n" +
+            "#已核\t力\tS1_01\n力\tS1_01-01\t6\n",
+            encoding="utf-8", newline="\n")
+        git("init", "-q")
+        git("add", "EPUB", "docs")
+        git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "base")
+        chapter.write_text(chapter.read_text(encoding="utf-8").replace("模样力", "模样"),
+                           encoding="utf-8", newline="\n")
+
+        def run():
+            with (patch("publish_preflight.DEFAULT_ILLUSTRATION_DOC", self.root / "absent.md"),
+                  contextlib.redirect_stdout(io.StringIO()) as output):
+                self.assertEqual(main(["--source", str(cn), "--jp-root", str(jp), "--from-git"]), 0)
+            return output.getvalue()
+
+        report = run()
+        self.assertIn("G1", report)
+        self.assertIn("[speech_regress]", report)
+        self.assertNotIn("[ruling_regress]", report)
+        source.write_text(source.read_text(encoding="utf-8").replace("この格好力", "能力と格好力"),
+                          encoding="utf-8", newline="\n")
+        report = run()
+        self.assertIn("定位失效", report)
+        self.assertIn("[ruling_regress]", report)
+        self.assertNotIn("[speech_regress]", report)
 
     def test_no_books_and_missing_input_fail(self):
         source = self.root / "empty"

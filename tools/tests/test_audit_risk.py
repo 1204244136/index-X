@@ -14,6 +14,7 @@ from audit_risk import (
     audit_risk_flags,
     large_change_delta,
     load_ruling_anchor_rules,
+    matching_rulings,
 )
 
 
@@ -236,6 +237,99 @@ class AuditRiskTests(unittest.TestCase):
             audit_risk_flags("顾及场合。", "顾及时间地点场合。", "ＴＰＯを弁える。",
                              ruling_anchors=rules),
         )
+
+
+class RulingRegressionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = load_ruling_anchor_rules(str(TOOLS.parent / "docs" / "translation-name-rulings.md"))
+
+    def regressions(self, jp, old, new):
+        details = audit_risk_details(old, new, jp, ruling_anchors=self.rules)
+        return [item["desc"] for item in details if item["flag"] == "ruling_regress"]
+
+    def test_literal_anchor_accepts_both_widths(self):
+        rule = dict(anchor="ＡＢ", accepted=["旧译"], single_char=False, exception=None)
+        for anchor in ("ＡＢ", "AB"):
+            with self.subTest(anchor=anchor):
+                hit, = matching_rulings("ＡＢ和AB", "旧译旧译", "旧译", [dict(rule, anchor=anchor)])
+                self.assertEqual(hit[1:], (2, 2, 1))
+
+    def test_character_template_matches_slot_and_optional_pause(self):
+        for jp, old, new in (
+            ("「この私に、命令形はない」", "「我没有命令式。」", "「我没有命令形。」"),
+            ("『この私に否定形はない』", "『我没有否定式。』", "『我没有命令式。』"),
+            ("この私に疑問形はない。", "我没有疑问式。", "我可不接受疑问句。"),
+        ):
+            with self.subTest(jp=jp):
+                hit, = self.regressions(jp, old, new)
+                self.assertIn("前方之风", hit)
+                self.assertIn("我没有××式", hit)
+                self.assertRegex(hit, r"§6 L\d+")
+        self.assertFalse(self.regressions("命令形はない", "我没有命令式。", "没有命令形。"))
+        self.assertFalse(self.regressions("この私に否定形はない", "我没有否定式。", "「我没有否定式！」"))
+
+    def test_fixed_line_suffix_is_not_a_punctuation_variant(self):
+        jp = "「とうま、これからどうするの？」"
+        old = "「当麻，接下来怎么办？」"
+        hit, = self.regressions(jp, old, "「当麻，接下来怎么办啊？」")
+        self.assertIn("茵蒂克丝", hit)
+        self.assertIn("当麻，接下来怎么办？", hit)
+        self.assertIn("§7", hit)
+        self.assertTrue(self.regressions(jp, old, "「喂，当麻，接下来怎么办？」"))
+        self.assertFalse(self.regressions(jp, old, "『当麻，接下来怎么办？？』"))
+        self.assertFalse(self.regressions(
+            "「まずは、その幻想をぶち殺す！」", "「那我就先杀了这个幻想！」", "「那我就先杀了这个幻想！！」"))
+        self.assertFalse(self.regressions(
+            "「オレンジには、お気をつけて」", "「要小心『橙子』」", "「要小心橙子。」"))
+
+    def test_fixed_long_line_and_nested_anchors(self):
+        jp = "『本当にすまねえ、急いでいたんだ。どこにも怪我とかないか。じゃあな！』"
+        old = "『真的很抱歉，我在赶时间。应该没有哪里受伤吧。那我走啦！』"
+        hit, = self.regressions(jp, old, old.replace("我在赶时间", "我现在有急事"))
+        self.assertIn("上条当麻", hit)
+        jp = "「己ハただ、周囲ヘ奉仕ヲするためニ☆」"
+        old = "「我只是，为了奉献给周围的人☆」"
+        hit, = self.regressions(jp, old, "「我只是，为了奉献于世间☆」")
+        self.assertIn("己ハただ", hit)
+        # 长句原本已有异译，内层已定措辞仍需保护。
+        hit, = self.regressions(jp, "为了奉献给周围的人。", "为了奉献给周遭的人。")
+        self.assertIn("周囲ヘ奉仕", hit)
+        self.assertNotIn("己ハただ", hit)
+
+    def test_one_of_two_catchphrases_dropped(self):
+        old = "「可别啦。可别啦」"
+        new = "「可别啦。别这么做」"
+        hit, = self.regressions("「やめてよね。やめてよね」", old, new)
+        self.assertIn("由 2 处减至 1 处", hit)
+        self.assertFalse(self.regressions("「やめてよね」", old, new))
+        self.assertFalse(self.regressions("「やめてよね。やめてよね」", new, old))
+
+    def test_speech_symbols_endings_and_personal_pronouns(self):
+        for jp, old, new, expected in (
+            ("「やってい〼」", "「我在<ruby>〼<rt>做</rt></ruby>」", "「我在做」", "〼"),
+            ("「やってい〼」", "「我在<ruby>〼<rt>做</rt></ruby>」", "「我在〼」", "注音"),
+            ("「◎と△」", "「◎和△」", "「◎和◎」", "△"),
+            ("「そうだにゃー」", "「没错喵」", "「没错呀」", "喵"),
+            ("「わらわである」", "「是我」", "「是妾身」", "裁定：我"),
+            ("「自分が」", "「在下」", "「我」", "在下"),
+        ):
+            with self.subTest(jp=jp):
+                hit, = self.regressions(jp, old, new)
+                self.assertIn(expected, hit)
+        self.assertFalse(self.regressions("面積は二×三", "面积是二×三", "面积是二乘三"))
+        self.assertFalse(self.regressions("「ですの」", "「是呀」", "「是啊」"))
+        self.assertFalse(self.regressions("「少女達」", "「我们」", "「咱们」"))
+        self.assertFalse(self.regressions("「上条さん」", "「上条同学」", "「上条同学我」"))
+
+    def test_flags_can_retain_the_same_diagnostic_details(self):
+        old, new, jp = "「可别啦，喵」", "「别呀，呀」", "「やめてよね、にゃー」"
+        prior = {"flag": "prior", "desc": "already present"}
+        details = [prior]
+        flags = audit_risk_flags(old, new, jp, ruling_anchors=self.rules, details_out=details)
+        self.assertEqual(flags.count("ruling_regress"), 1)
+        self.assertEqual(details, [prior, *audit_risk_details(old, new, jp, ruling_anchors=self.rules)])
+        self.assertEqual(sum(d["flag"] == "ruling_regress" for d in details), 2)
 
 
 if __name__ == "__main__":
