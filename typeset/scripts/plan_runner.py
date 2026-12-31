@@ -6,7 +6,6 @@ import json
 import re
 import sys
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
@@ -29,12 +28,10 @@ from config import (  # noqa: E402
     STAGING_LOSSLESS_DIR,
     TYPESET_ROOT,
 )
-from align_jp_ref import find_best_jp_for_clean, render_overlay  # noqa: E402
 from lib.es3_literal import to_es3_literal  # noqa: E402
 from lib.jpg_compress import find_stale_staging_png  # noqa: E402
 from lib.plan_scale import scale_plan_to_canvas  # noqa: E402
 from lib.rules import JPG_EXPORT_DEFAULTS, UTF8_BOM  # noqa: E402
-from make_compare_sheets import build_sheet  # noqa: E402
 
 
 def _configure_stdio() -> None:
@@ -91,6 +88,8 @@ def load_and_normalize_plan(plan_path: Path, *, auto_scale: bool = True, legacy_
 
     plan = dict(raw)
     if auto_scale and isinstance(plan.get("ref_canvas"), list) and len(plan["ref_canvas"]) == 2:
+        from PIL import Image
+
         with Image.open(base_p) as im:
             actual_w, actual_h = im.size
         plan = scale_plan_to_canvas(plan, actual_w, actual_h)
@@ -184,11 +183,15 @@ def _parse_render_bboxes(report_path: Path) -> list[tuple[str, list[int]]]:
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
+    from PIL import Image, ImageDraw, ImageFont
+    from align_jp_ref import find_best_jp_for_clean, render_overlay
+    from make_compare_sheets import build_sheet
+
     plan_p = Path(args.plan).resolve()
     plan = load_and_normalize_plan(plan_p)
     img_name = plan["img_name"]
     stem = Path(img_name).stem
-    vol = plan.get("vol") or re.sub(r"[-_].*$", "", stem)
+    vol = plan.get("vol") or stem.split("-", 1)[0]
 
     out_jpg = Path(plan["out_jpg"])
     base_img = Path(plan["base_image"])
@@ -226,23 +229,23 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
     bboxes = _parse_render_bboxes(Path(plan["render_report"]))
     if bboxes:
-        im_out = Image.open(out_jpg).convert("RGB")
-        W, H = im_out.size
-        strips = []
-        target_h = 560
-        try:
-            font = ImageFont.truetype(r"C:\Windows\Fonts\msyh.ttc", 18)
-        except Exception:
-            font = ImageFont.load_default()
-        for name, (l, t, r, b) in bboxes:
-            pad = 45
-            x0, y0 = max(0, l - pad), max(0, t - pad)
-            x1, y1 = min(W, r + pad), min(H, b + pad)
-            crop = im_out.crop((x0, y0, x1, y1))
-            sc = min(3.0, target_h / max(1, crop.height))
-            nw = max(40, int(round(crop.width * sc)))
-            nh = max(40, int(round(crop.height * sc)))
-            strips.append((name, crop.resize((nw, nh), Image.Resampling.LANCZOS)))
+        with Image.open(out_jpg) as im_out:
+            W, H = im_out.size
+            strips = []
+            target_h = 560
+            try:
+                font = ImageFont.truetype(r"C:\Windows\Fonts\msyh.ttc", 18)
+            except Exception:
+                font = ImageFont.load_default()
+            for name, (l, t, r, b) in bboxes:
+                pad = 45
+                x0, y0 = max(0, l - pad), max(0, t - pad)
+                x1, y1 = min(W, r + pad), min(H, b + pad)
+                crop = im_out.crop((x0, y0, x1, y1)).convert("RGB")
+                sc = min(3.0, target_h / max(1, crop.height))
+                nw = max(40, int(round(crop.width * sc)))
+                nh = max(40, int(round(crop.height * sc)))
+                strips.append((name, crop.resize((nw, nh), Image.Resampling.LANCZOS)))
         gap, hdr = 14, 34
         tw = sum(im.width for _, im in strips) + gap * (len(strips) + 1)
         th = max(im.height for _, im in strips) + hdr + 12

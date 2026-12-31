@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -69,8 +70,40 @@ def infer_series_from_vol(vol: str) -> str:
     return vol.split("_")[0]
 
 
-def find_rendered_jpg(img_name: str) -> Path | None:
+def _image_size(path: Path) -> tuple[int, int]:
+    """Read image dimensions while closing real Pillow handles and accepting simple test mocks."""
+    im = Image.open(path)
+    if hasattr(im, "__enter__"):
+        with im as opened:
+            return opened.size
+    return im.size
+
+
+def _index_out_root() -> tuple[dict[str, Path], dict[str, Path]]:
+    jpgs: dict[str, Path] = {}
+    psds: dict[str, Path] = {}
+    if not OUT_ROOT.is_dir():
+        return jpgs, psds
+    stack = [OUT_ROOT]
+    while stack:
+        cur = stack.pop()
+        with os.scandir(cur) as it:
+            for entry in it:
+                if entry.is_dir(follow_symlinks=False):
+                    stack.append(Path(entry.path))
+                elif entry.is_file():
+                    lower = entry.name.lower()
+                    if lower.endswith(".jpg"):
+                        jpgs.setdefault(entry.name, Path(entry.path))
+                    elif lower.endswith(".psd"):
+                        psds.setdefault(entry.name, Path(entry.path))
+    return jpgs, psds
+
+
+def find_rendered_jpg(img_name: str, *, index: dict[str, Path] | None = None) -> Path | None:
     """Locate rendered .jpg in local batch_out/ by series or recursive lookup."""
+    if index is not None:
+        return index.get(img_name)
     vol = infer_vol_from_name(img_name)
     series = infer_series_from_vol(vol)
     direct = OUT_ROOT / series / img_name
@@ -142,14 +175,20 @@ def _rank_jp_images(jp_imgs: list[Path], clean_img: Path | None) -> list[dict[st
     if clean_img is None or not clean_img.is_file():
         return [{"name": p.name, "path": str(p), "score": None} for p in jp_imgs]
 
-    ref = Image.open(clean_img).convert("RGB").resize((64, 64))
-    ref_px = list(ref.getdata())
+    from PIL import ImageChops
+
+    with Image.open(clean_img) as ref_im:
+        if ref_im.format == "JPEG":
+            ref_im.draft("RGB", (128, 128))
+        ref = ref_im.convert("RGB").resize((64, 64))
     scored: list[tuple[int, Path]] = []
     for p in jp_imgs:
         try:
-            cand = Image.open(p).convert("RGB").resize((64, 64))
-            c_px = list(cand.getdata())
-            diff = sum(abs(a[0] - b[0]) + abs(a[1] - b[1]) + abs(a[2] - b[2]) for a, b in zip(ref_px, c_px))
+            with Image.open(p) as cand_im:
+                if cand_im.format == "JPEG":
+                    cand_im.draft("RGB", (128, 128))
+                cand = cand_im.convert("RGB").resize((64, 64))
+            diff = sum(ImageChops.difference(ref, cand).tobytes())
             scored.append((diff, p))
         except Exception:
             scored.append((10**12, p))
@@ -252,6 +291,7 @@ def cmd_status(args: argparse.Namespace) -> int:
 
     vol_filter = args.vol
     filtered_ret = [r for r in retypeset_rows if not vol_filter or r["卷号"] == vol_filter]
+    jpg_index, _psd_index = _index_out_root()
     ready_count = 0
     print(f"# index-X 重嵌任务对接状态（映射库：{MAPPING_DOC}）")
     print(f"- 全库第 5 节待重嵌总计：{len(retypeset_rows)} 张 | 过滤范围（{vol_filter or 'ALL'}）：{len(filtered_ret)} 张")
@@ -260,7 +300,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     print("| --- | --- | --- | --- | --- | --- |")
     for r in filtered_ret:
         img = r["中文图片"]
-        rendered = find_rendered_jpg(img)
+        rendered = find_rendered_jpg(img, index=jpg_index)
         if rendered:
             ready_count += 1
             st_str = f"已就绪 (`{rendered.relative_to(OUT_ROOT.parent)}`)"
@@ -584,9 +624,9 @@ def cmd_deploy(args: argparse.Namespace) -> int:
             dst_dir = cim.image_dir(cn_vol) or (cn_vol / "OEBPS" / "Images")
 
         dst_jpg = dst_dir / img_name
-        src_sz = Image.open(src_jpg).size
+        src_sz = _image_size(src_jpg)
         if dst_jpg.exists():
-            old_sz = Image.open(dst_jpg).size
+            old_sz = _image_size(dst_jpg)
             desc = f"UPDATE JPG ({old_sz[0]}x{old_sz[1]} -> {src_sz[0]}x{src_sz[1]}, {src_jpg.stat().st_size // 1024} KB)"
         else:
             desc = f"NEW JPG ({src_sz[0]}x{src_sz[1]}, {src_jpg.stat().st_size // 1024} KB)"

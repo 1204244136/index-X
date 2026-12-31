@@ -5,6 +5,7 @@ Panel order is USER-LOCKED (2026-11-23): 原图 -> 改之后 -> 改之前.
 """
 import atexit
 import concurrent.futures
+import csv
 import json
 import os
 import re
@@ -15,9 +16,20 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont, ImageChops
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from config import AUDIT_DIR, CMP_DIR, EPUB_DIR as EPUB, INBOX_DIR, JP_CACHE_DIR as JP, LOCAL_PRINT_JP, MAPPING_DOC as DOC, OUT_ROOT, SOURCE_ONLY_JP_IMAGES, SOURCE_PREVIEW_DIR
+from config import (
+    AUDIT_DIR,
+    CMP_DIR,
+    EPUB_DIR as EPUB,
+    INBOX_DIR,
+    JP_CACHE_DIR as JP,
+    LOCAL_PRINT_JP,
+    MAPPING_DOC as DOC,
+    MAPPING_TSV,
+    OUT_ROOT,
+    SOURCE_ONLY_JP_IMAGES,
+    SOURCE_PREVIEW_DIR,
+)
 
-CMP_DIR.mkdir(parents=True, exist_ok=True)
 _JP_CACHE_PATH = AUDIT_DIR / "jp_match_cache.json"
 _JP_CACHE_LOCK = threading.Lock()
 _JP_CACHE: dict[str, str] | None = None
@@ -76,12 +88,20 @@ EXPLICIT_JP = {
 
 def load_doc_jp_map():
     mp = {}
-    for ln in DOC.read_text("utf-8").splitlines():
-        if not ln.startswith("|"):
-            continue
-        cols = [c.strip() for c in ln.split("|")]
-        if len(cols) > 8 and cols[7].endswith(".jpg") and cols[2].endswith(".jpg"):
-            mp[cols[7]] = cols[2]
+    if MAPPING_TSV.is_file():
+        with MAPPING_TSV.open("r", encoding="utf-8-sig", newline="") as f:
+            for row in csv.DictReader(f, delimiter="\t"):
+                cn_img = (row.get("中文图片") or "").strip()
+                jp_img = (row.get("日文图片") or "").strip()
+                if cn_img.endswith(".jpg") and jp_img.endswith(".jpg"):
+                    mp[cn_img] = jp_img
+    elif DOC.is_file():
+        for ln in DOC.read_text("utf-8").splitlines():
+            if not ln.startswith("|"):
+                continue
+            cols = [c.strip() for c in ln.split("|")]
+            if len(cols) > 8 and cols[7].endswith(".jpg") and cols[2].endswith(".jpg"):
+                mp[cols[7]] = cols[2]
     for img_name, jp_name in SOURCE_ONLY_JP_IMAGES.items():
         mp.setdefault(img_name, jp_name)
     mp.update(EXPLICIT_JP)
@@ -141,9 +161,10 @@ def find_best_jp_image(cn_path: Path, vol: str, jp_name_hint: str | None, use_ca
             return hits[0]
 
     with Image.open(cn_path) as cim:
-        cim_rgb = cim.convert("RGB")
-        ref_w, ref_h = cim_rgb.size
-        ref = cim_rgb.resize((64, 64))
+        ref_w, ref_h = cim.size
+        if cim.format == "JPEG":
+            cim.draft("RGB", (128, 128))
+        ref = cim.convert("RGB").resize((64, 64))
     ref_ar = ref_w / max(1, ref_h)
 
     cache_key = f"{cn_path.name}|{vol}"
@@ -189,6 +210,8 @@ def find_best_jp_image(cn_path: Path, vol: str, jp_name_hint: str | None, use_ca
                 j_ar = jw / max(1, jh)
                 if max(ref_ar / j_ar, j_ar / ref_ar) > 1.30:
                     continue
+                if jim.format == "JPEG":
+                    jim.draft("RGB", (128, 128))
                 im = jim.convert("RGB").resize((64, 64))
         except Exception:
             continue
@@ -221,10 +244,13 @@ def build_sheet(name: str, jp_p: Path | None, old_p: Path | None, new_p: Path, o
 
     panels = []
     if jp_p and jp_p.exists():
-        panels.append(("1. 原图 (参考)", Image.open(jp_p).convert("RGB")))
-    panels.append(("2. 改之后 (新字型+排版)", Image.open(new_p).convert("RGB")))
+        with Image.open(jp_p) as im_jp:
+            panels.append(("1. 原图 (参考)", im_jp.convert("RGB")))
+    with Image.open(new_p) as im_new:
+        panels.append(("2. 改之后 (新字型+排版)", im_new.convert("RGB")))
     if old_p and old_p.exists():
-        panels.append((old_label or "3. 改之前 (现行 EPUB)", Image.open(old_p).convert("RGB")))
+        with Image.open(old_p) as im_old:
+            panels.append((old_label or "3. 改之前 (现行 EPUB)", im_old.convert("RGB")))
 
     resized = []
     for title, im in panels:
@@ -241,6 +267,7 @@ def build_sheet(name: str, jp_p: Path | None, old_p: Path | None, new_p: Path, o
         draw.text((x, 10), f"{name} — {title}", fill=(20, 30, 50), font=font)
         canvas.paste(im, (x, hdr))
         x += im.width + gap
+    out_p.parent.mkdir(parents=True, exist_ok=True)
     canvas.save(out_p, quality=90)
 
 
@@ -261,40 +288,45 @@ def build_zoom_crops(name: str, jp_p: Path | None, old_p: Path, new_p: Path):
     }
     if name not in regions:
         return
-    im_old = Image.open(old_p).convert("RGB")
-    im_new = Image.open(new_p).convert("RGB")
-    im_jp = Image.open(jp_p).convert("RGB") if (jp_p and jp_p.exists()) else None
+    CMP_DIR.mkdir(parents=True, exist_ok=True)
     try:
         font = ImageFont.truetype(r"C:\Windows\Fonts\msyh.ttc", 20)
     except Exception:
         font = ImageFont.load_default()
 
-    for x0, y0, x1, y1, tag in regions[name]:
-        crops = []
-        # USER-LOCKED order (2026-11-23): 原图 -> 改之后 -> 改之前
-        for label, im in [("1.原图", im_jp), ("2.改之后", im_new), ("3.改之前", im_old)]:
-            if im is None:
-                continue
-            w, h = im.size
-            c = im.crop((int(x0 * w), int(y0 * h), int(x1 * w), int(y1 * h)))
-            crops.append((label, c))
-        th = 900
-        rs = [(lbl, c.resize((int(c.width * th / c.height), th), Image.Resampling.LANCZOS)) for lbl, c in crops]
-        gap = 12
-        hdr = 36
-        tw = sum(c.width for _, c in rs) + gap * (len(rs) + 1)
-        cv = Image.new("RGB", (tw, th + hdr + 12), (242, 244, 248))
-        dr = ImageDraw.Draw(cv)
-        x = gap
-        for lbl, c in rs:
-            dr.text((x, 8), f"{name} [{tag}] — {lbl}", fill=(20, 30, 50), font=font)
-            cv.paste(c, (x, hdr))
-            x += c.width + gap
-        out_z = CMP_DIR / f"crop_{name}_{tag}.jpg"
-        cv.save(out_z, quality=92)
+    has_jp = bool(jp_p and jp_p.exists())
+    from contextlib import ExitStack
+    with ExitStack() as stack:
+        im_jp = stack.enter_context(Image.open(jp_p)) if has_jp else None
+        im_new = stack.enter_context(Image.open(new_p))
+        im_old = stack.enter_context(Image.open(old_p))
+        for x0, y0, x1, y1, tag in regions[name]:
+            crops = []
+            # USER-LOCKED order (2026-11-23): 原图 -> 改之后 -> 改之前
+            for label, im in [("1.原图", im_jp), ("2.改之后", im_new), ("3.改之前", im_old)]:
+                if im is None:
+                    continue
+                w, h = im.size
+                c = im.crop((int(x0 * w), int(y0 * h), int(x1 * w), int(y1 * h))).convert("RGB")
+                crops.append((label, c))
+            th = 900
+            rs = [(lbl, c.resize((int(c.width * th / c.height), th), Image.Resampling.LANCZOS)) for lbl, c in crops]
+            gap = 12
+            hdr = 36
+            tw = sum(c.width for _, c in rs) + gap * (len(rs) + 1)
+            cv = Image.new("RGB", (tw, th + hdr + 12), (242, 244, 248))
+            dr = ImageDraw.Draw(cv)
+            x = gap
+            for lbl, c in rs:
+                dr.text((x, 8), f"{name} [{tag}] — {lbl}", fill=(20, 30, 50), font=font)
+                cv.paste(c, (x, hdr))
+                x += c.width + gap
+            out_z = CMP_DIR / f"crop_{name}_{tag}.jpg"
+            cv.save(out_z, quality=92)
 
 
 def main():
+    CMP_DIR.mkdir(parents=True, exist_ok=True)
     targets = {Path(a).name for a in sys.argv[1:]}
     jp_map = load_doc_jp_map()
     epub_index: dict[str, Path] = {}

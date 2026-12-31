@@ -124,22 +124,27 @@ def _staged_lossless_index() -> dict[str, Path]:
     return idx
 
 
-def _rendered_jpg_index() -> dict[str, Path]:
-    idx: dict[str, Path] = {}
+def _rendered_indexes() -> tuple[dict[str, Path], dict[str, Path]]:
+    jpgs: dict[str, Path] = {}
+    psds: dict[str, Path] = {}
     if OUT_ROOT.is_dir():
-        for p in sorted(OUT_ROOT.rglob("*.jpg")):
-            if "_stamps" not in p.parts:
-                idx.setdefault(p.name, p)
-    return idx
+        for p in sorted(OUT_ROOT.rglob("*")):
+            if "_stamps" in p.parts or not p.is_file():
+                continue
+            low = p.suffix.lower()
+            if low == ".jpg":
+                jpgs.setdefault(p.name, p)
+            elif low == ".psd":
+                psds.setdefault(f"{p.stem}.jpg", p)
+    return jpgs, psds
+
+
+def _rendered_jpg_index() -> dict[str, Path]:
+    return _rendered_indexes()[0]
 
 
 def _rendered_psd_index() -> dict[str, Path]:
-    idx: dict[str, Path] = {}
-    if OUT_ROOT.is_dir():
-        for p in sorted(OUT_ROOT.rglob("*.psd")):
-            if "_stamps" not in p.parts:
-                idx.setdefault(f"{p.stem}.jpg", p)
-    return idx
+    return _rendered_indexes()[1]
 
 
 def _resolve_encode_source(
@@ -405,6 +410,30 @@ def _git_blob_size(commit_ref: str, rel_path: str) -> int | None:
         return None
 
 
+def _git_blob_sizes(commit_ref: str, prefix: str = "EPUB") -> dict[str, int] | None:
+    try:
+        out = subprocess.check_output(
+            ["git", "ls-tree", "-r", "-l", "-z", commit_ref, "--", prefix],
+            cwd=str(INDEX_X_ROOT),
+            stderr=subprocess.DEVNULL,
+        )
+    except Exception:
+        return None
+    sizes: dict[str, int] = {}
+    for entry in out.split(b"\0"):
+        if not entry or b"\t" not in entry:
+            continue
+        meta, raw_path = entry.split(b"\t", 1)
+        parts = meta.split()
+        if len(parts) < 4 or parts[3] == b"-":
+            continue
+        try:
+            sizes[raw_path.decode("utf-8", "replace")] = int(parts[3])
+        except ValueError:
+            continue
+    return sizes
+
+
 def cmd_benchmark(args: argparse.Namespace) -> int:
     rc_venv = _maybe_reexec_venv(require_imagecodecs=False)
     if rc_venv is not None:
@@ -413,9 +442,9 @@ def cmd_benchmark(args: argparse.Namespace) -> int:
     from PIL import Image
 
     epub_idx = _epub_jpg_index()
-    rendered_idx = _rendered_jpg_index()
-    rendered_psds = _rendered_psd_index()
+    rendered_idx, rendered_psds = _rendered_indexes()
     staged_idx = _staged_lossless_index()
+    baseline_sizes = _git_blob_sizes(args.baseline_commit) if args.baseline_commit else None
 
     if args.from_commit:
         candidates = _images_from_commit(args.from_commit)
@@ -471,7 +500,12 @@ def cmd_benchmark(args: argparse.Namespace) -> int:
             new_mode = im_new.mode
             new_dim = im_new.size
         rel_epub = old_p.relative_to(INDEX_X_ROOT).as_posix()
-        base_bytes = _git_blob_size(args.baseline_commit, rel_epub) if args.baseline_commit else None
+        if not args.baseline_commit:
+            base_bytes = None
+        elif baseline_sizes is not None:
+            base_bytes = baseline_sizes.get(rel_epub)
+        else:
+            base_bytes = _git_blob_size(args.baseline_commit, rel_epub)
         er_item = encode_report_map.get(nm, {})
         ref_src = staged_idx.get(nm) or rendered_psds.get(nm)
         if ref_src is None and args.measure_old_ssim2:

@@ -311,6 +311,84 @@ class TypesetCoreTests(unittest.TestCase):
             self.assertIn("| S4_06 | 1 | 3 | 1 | 0 |", updated_md)
             self.assertIn("| S5_01_03 | 1 | 2 | 1 | 1 |", updated_md)
 
+    def test_plan_runner_import_and_normalize_without_cv_deps(self) -> None:
+        import plan_runner
+
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            base_png = td_p / "base.png"
+            base_png.write_bytes(b"png")
+            plan_json = td_p / "sample.plan.json"
+            plan_json.write_text(
+                json.dumps({"img_name": "S1_01-Cover.jpg", "series": "S1", "base_image": str(base_png)}),
+                encoding="utf-8",
+            )
+            plan = plan_runner.load_and_normalize_plan(plan_json, auto_scale=False)
+            self.assertEqual(plan["export_mode"], "psd_composite")
+
+    def test_make_compare_sheets_loads_tsv_without_creating_dir(self) -> None:
+        import make_compare_sheets as mcs
+
+        jp_map = mcs.load_doc_jp_map()
+        self.assertGreater(len(jp_map), 100)
+
+    def test_psd_binary_populates_eff_size_from_matrix(self) -> None:
+        import struct
+        from lib import psd_binary
+
+        txt_utf16 = "甲".encode("utf-16-be")
+        engine = (
+            b"/FontSet [ << /Name (TestFont) >> ] "
+            b"/EngineDict << /StyleRun << /RunLengthArray [ 1 ] "
+            b"/RunArray [ << /StyleSheet << /StyleSheetData << /Font 0 /FontSize 20.0 >> >> >> ] >> >>"
+        )
+        tysh_payload = (
+            struct.pack(">H6d", 1, 1.5, 0.0, 0.0, 1.5, 0.0, 0.0)
+            + b"Txt TEXT"
+            + struct.pack(">I", 1)
+            + txt_utf16
+            + engine
+        )
+        if len(tysh_payload) % 2:
+            tysh_payload += b"\x00"
+        name_b = b"L1"
+        name_padded = bytes([len(name_b)]) + name_b
+        while len(name_padded) % 4 != 0:
+            name_padded += b"\x00"
+        extra = (
+            struct.pack(">II", 0, 0)
+            + name_padded
+            + b"8BIMTySh"
+            + struct.pack(">I", len(tysh_payload))
+            + tysh_payload
+        )
+        layer_rec = (
+            struct.pack(">iiiiH", 0, 0, 10, 10, 0)
+            + b"8BIMnorm"
+            + bytes([255, 0, 0, 0])
+            + struct.pack(">I", len(extra))
+            + extra
+        )
+        lmi = struct.pack(">h", 1) + layer_rec
+        if len(lmi) % 2:
+            lmi += b"\x00"
+        layer_info = struct.pack(">I", len(lmi)) + lmi
+        lmi_section = struct.pack(">I", len(layer_info) + 4) + layer_info + struct.pack(">I", 0)
+        psd = (
+            struct.pack(">4sH6sHIIHH", b"8BPS", 1, b"\x00" * 6, 3, 10, 10, 8, 3)
+            + struct.pack(">II", 0, 0)
+            + lmi_section
+            + struct.pack(">H", 0)
+        )
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "demo.psd"
+            p.write_bytes(psd)
+            info = psd_binary.parse_psd_detailed(p, use_cache=False)
+        self.assertEqual(len(info["layers"]), 1)
+        rn = info["layers"][0]["runs"][0]
+        self.assertEqual(rn["font_size"], 20.0)
+        self.assertEqual(rn["eff_size"], 30.0)
+
 
 if __name__ == "__main__":
     unittest.main()

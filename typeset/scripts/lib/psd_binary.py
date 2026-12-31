@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import atexit
 import json
+import math
 import os
 import re
 import struct
@@ -132,8 +133,19 @@ def extract_fontset(payload: bytes) -> list[str]:
     return fontset
 
 
+_PROP_REGEX_CACHE: dict[bytes, re.Pattern[bytes]] = {}
+_FC_RE = re.compile(
+    rb"/FillColor\s*<<[^<>]*/Values\s*\[\s*([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s*\]",
+    re.S,
+)
+
+
 def _extract_run_prop(sd: bytes, key: bytes) -> bytes | None:
-    m = re.search(key + rb"\s+([^\s\]>]+)", sd)
+    rx = _PROP_REGEX_CACHE.get(key)
+    if rx is None:
+        rx = re.compile(key + rb"\s+([^\s\]>]+)")
+        _PROP_REGEX_CACHE[key] = rx
+    m = rx.search(sd)
     return m.group(1) if m else None
 
 
@@ -207,11 +219,7 @@ def parse_engine_runs(payload: bytes, fontset: list[str], txt_len: int) -> list[
         f_idx = _i(b"/Font", 0)
         f_name = fontset[f_idx] if (f_idx is not None and 0 <= f_idx < len(fontset)) else ""
         bdir = _i(b"/BaselineDirection", None)
-        fc_m = re.search(
-            rb"/FillColor\s*<<[^<>]*/Values\s*\[\s*([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s*\]",
-            sd,
-            re.S,
-        )
+        fc_m = _FC_RE.search(sd)
         run_rgb: list[int] | None = None
         if fc_m:
             run_rgb = [
@@ -929,7 +937,12 @@ def parse_psd_detailed(path: Path, use_cache: bool = True) -> dict[str, Any]:
                     fontset = extract_fontset(payload)
                     full_txt = "\r".join(tysh_texts)
                     runs = parse_engine_runs(payload, fontset, len(full_txt))
+                    mat_scale = math.hypot(matrix[0], matrix[1]) if (matrix and len(matrix) >= 2) else 1.0
+                    if mat_scale <= 0:
+                        mat_scale = 1.0
                     for rn in runs:
+                        if rn.get("font_size") is not None:
+                            rn["eff_size"] = round(rn["font_size"] * mat_scale, 2)
                         if rn["font"] and rn["font"] not in active_fonts:
                             active_fonts.append(rn["font"])
                     if not active_fonts and fontset:

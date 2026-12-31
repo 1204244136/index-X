@@ -1154,7 +1154,10 @@ def _extract_vertical_col_blobs(
     r0: int,
     b0: int,
     thr: int,
+    *,
+    y_offset: int | None = None,
 ) -> list[list[tuple[int, int, int]]]:
+    y_off = t0 if y_offset is None else y_offset
     sub = diff[t0:b0, l0:r0] > thr
     xs = np.where(sub.sum(axis=0) > 0)[0]
     if len(xs) == 0:
@@ -1169,7 +1172,7 @@ def _extract_vertical_col_blobs(
             out.append([])
             continue
         ysplits = np.where(np.diff(ys) > 1)[0] + 1
-        out.append([(int(b[0] + t0), int(b[-1] + t0), int(b[-1] - b[0] + 1)) for b in np.split(ys, ysplits)])
+        out.append([(int(b[0] + y_off), int(b[-1] + y_off), int(b[-1] - b[0] + 1)) for b in np.split(ys, ysplits)])
     return out
 
 
@@ -1252,7 +1255,12 @@ def check_vertical_low_punct_gaps(
     if r0 <= l0 or b0 <= t0:
         return False, {}
 
-    diff = np.max(np.abs(rendered_rgb.astype(np.int16) - bg_rgb.astype(np.int16)), axis=2)
+    roi_h, roi_w = b0 - t0, r0 - l0
+    r_roi = rendered_rgb[t0:b0, l0:r0]
+    b_roi = bg_rgb[t0:b0, l0:r0]
+    r_roi_i16 = r_roi.astype(np.int16)
+    b_roi_i16 = b_roi.astype(np.int16)
+    diff = np.max(np.abs(r_roi_i16 - b_roi_i16), axis=2)
     dark_diff: np.ndarray | None = None
     ink_dark_map: np.ndarray | None = None
 
@@ -1262,18 +1270,21 @@ def check_vertical_low_punct_gaps(
         for eb in exclude_boxes:
             if len(eb) != 4:
                 continue
-            ex0, ey0, ex1, ey1 = max(l0, int(eb[0]) - 2), max(t0, int(eb[1]) - 2), min(r0, int(eb[2]) + 2), min(b0, int(eb[3]) + 2)
+            ex0 = max(0, int(eb[0]) - 2 - l0)
+            ey0 = max(0, int(eb[1]) - 2 - t0)
+            ex1 = min(roi_w, int(eb[2]) + 2 - l0)
+            ey1 = min(roi_h, int(eb[3]) + 2 - t0)
             if ex1 > ex0 and ey1 > ey0:
                 arr[ey0:ey1, ex0:ex1] = 0
         return arr
 
     _mask_excluded(diff)
-    cols = _extract_vertical_col_blobs(diff, l0, t0, r0, b0, 65)
+    cols = _extract_vertical_col_blobs(diff, 0, 0, roi_w, roi_h, 65, y_offset=t0)
     cols_95: list[list[tuple[int, int, int]]] | None = None
     cols_dark: list[list[tuple[int, int, int]]] | None = None
     cols_ink_dark: list[list[tuple[int, int, int]]] | None = None
     if len(cols) != len(lines):
-        cols_95 = _extract_vertical_col_blobs(diff, l0, t0, r0, b0, 95)
+        cols_95 = _extract_vertical_col_blobs(diff, 0, 0, roi_w, roi_h, 95, y_offset=t0)
         cols = cols_95
     if len(cols) != len(lines):
         return False, {}
@@ -1281,8 +1292,8 @@ def check_vertical_low_punct_gaps(
     def dark_columns() -> list[list[tuple[int, int, int]]]:
         nonlocal dark_diff, cols_dark
         if cols_dark is None:
-            dark_diff = _mask_excluded(np.max(np.clip(bg_rgb.astype(np.int16) - rendered_rgb.astype(np.int16), 0, 255), axis=2))
-            cols_dark = _extract_vertical_col_blobs(dark_diff, l0, t0, r0, b0, 45)
+            dark_diff = _mask_excluded(np.max(np.clip(b_roi_i16 - r_roi_i16, 0, 255), axis=2))
+            cols_dark = _extract_vertical_col_blobs(dark_diff, 0, 0, roi_w, roi_h, 45, y_offset=t0)
         return cols_dark
 
     measured: list[dict[str, Any]] = []
@@ -1290,7 +1301,7 @@ def check_vertical_low_punct_gaps(
         gap = _measure_tail_mark_gap(cols[ci], em_px, has_cq)
         if gap is not None and gap <= max(4, round(0.12 * em_px)):
             if cols_95 is None:
-                cols_95 = _extract_vertical_col_blobs(diff, l0, t0, r0, b0, 95)
+                cols_95 = _extract_vertical_col_blobs(diff, 0, 0, roi_w, roi_h, 95, y_offset=t0)
             if len(cols_95) == len(lines):
                 gap_hi = _measure_tail_mark_gap(cols_95[ci], em_px, has_cq)
                 if gap_hi is not None and gap_hi > gap:
@@ -1306,9 +1317,9 @@ def check_vertical_low_punct_gaps(
         if gap is not None and gap <= max(4, round(0.12 * em_px)):
             if cols_ink_dark is None:
                 if dark_diff is None:
-                    dark_diff = _mask_excluded(np.max(np.clip(bg_rgb.astype(np.int16) - rendered_rgb.astype(np.int16), 0, 255), axis=2))
-                ink_dark_map = _mask_excluded(((np.max(rendered_rgb, axis=2) < 45) & (dark_diff >= 20)).astype(np.uint8) * 255)
-                cols_ink_dark = _extract_vertical_col_blobs(ink_dark_map, l0, t0, r0, b0, 128)
+                    dark_diff = _mask_excluded(np.max(np.clip(b_roi_i16 - r_roi_i16, 0, 255), axis=2))
+                ink_dark_map = _mask_excluded(((np.max(r_roi, axis=2) < 45) & (dark_diff >= 20)).astype(np.uint8) * 255)
+                cols_ink_dark = _extract_vertical_col_blobs(ink_dark_map, 0, 0, roi_w, roi_h, 128, y_offset=t0)
             if len(cols_ink_dark) == len(lines):
                 clean_ink_col = [b for b in cols_ink_dark[ci] if b[2] >= 3]
                 gap_id = _measure_tail_mark_gap(clean_ink_col, em_px, has_cq, min_mark_ratio=0.14)
@@ -1528,7 +1539,8 @@ def render_audit_annotation(
 ) -> tuple[Path, list[Path]]:
     """Save visual diagnostic overlay (top-padded header, color-coded boxes) + zoomed anomaly crops."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    im = Image.open(rendered_path).convert("RGB")
+    with Image.open(rendered_path) as _im:
+        im = _im.convert("RGB")
     W, H = im.size
 
     source = "EPUB baseline + PSD metadata" if baseline else "batch_out rendering"
