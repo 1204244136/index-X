@@ -33,7 +33,7 @@ else:
 from alignment_rules import (  # noqa: E402
     MANUAL_ALIGNMENT_HEADERS,
     NON_PAIR_WORK_IDS,
-    PAIR_RULES,
+    READ_ONLY_PAIR_HEADERS,
     TEXTUAL_IMAGE_HEADERS,
 )
 from check_translation_table import body_markup, fold_ascii, load_rulings, norm_anchor  # noqa: E402
@@ -209,6 +209,7 @@ class TermAnchorAudit:
 def audit_coverage(cn_root: Path, jp_root: Path, work_ids: set[str] | None = None,
                    *, anchors: tuple[str, ...] | None = None,
                    rulings_path: Path = DEFAULT_RULINGS,
+                   exclude_headers: frozenset[str] = frozenset(),
                    lines_cache: dict[Path, list[str]] | None = None,
                    pair_struct_cache: dict[tuple[Path, Path], list[str]] | None = None,
                    cn_books: dict[str, Path] | None = None,
@@ -219,6 +220,7 @@ def audit_coverage(cn_root: Path, jp_root: Path, work_ids: set[str] | None = Non
     Packaging is outside the line-pair scan. Reviewed structural exceptions are
     distinct from missing references, duplicate headers and unequal line counts.
     `anchors=None` 取裁定表「机检」列标记的锚点。
+    发布调用可通过 exclude_headers 保留原有核验范围。
     """
     if not cn_root.is_dir():
         raise FileNotFoundError(f"中文成品目录不存在：{cn_root}")
@@ -244,7 +246,7 @@ def audit_coverage(cn_root: Path, jp_root: Path, work_ids: set[str] | None = Non
         raise ValueError(f"中文作品不存在：{', '.join(sorted(unknown))}")
 
     result = TermAnchorAudit()
-    exceptions = MANUAL_ALIGNMENT_HEADERS | TEXTUAL_IMAGE_HEADERS | PAIR_RULES.keys()
+    exceptions = MANUAL_ALIGNMENT_HEADERS | TEXTUAL_IMAGE_HEADERS | exclude_headers
     for wid, cn_dir in sorted(cn_books.items()):
         if wid in NON_PAIR_WORK_IDS:
             result.exempt_books += 1
@@ -258,7 +260,8 @@ def audit_coverage(cn_root: Path, jp_root: Path, work_ids: set[str] | None = Non
         exempt_headers = cn_by.keys() & exceptions
         for header in sorted(exempt_headers):
             result.exempt_units += 1
-            result.notes.append(f"{wid}/{header}: 已登记结构例外，逐行术语核验不适用")
+            reason = "仅在普通报告中核验" if header in exclude_headers else "已登记结构例外，逐行术语核验不适用"
+            result.notes.append(f"{wid}/{header}: {reason}")
         cn_by = {header: path for header, path in cn_by.items() if header not in exceptions}
         if not cn_by:
             if not exempt_headers and header_index(cn_dir, include_packaging=True, headers_cache=headers_cache):
@@ -316,10 +319,10 @@ def audit_coverage(cn_root: Path, jp_root: Path, work_ids: set[str] | None = Non
                 pair_key = (jp_path, cn_path)
                 structure = pair_struct_cache.get(pair_key)
                 if structure is None:
-                    structure = pair_structure_problems(jp_lines, cn_lines)
+                    structure = pair_structure_problems(jp_lines, cn_lines, header=header)
                     pair_struct_cache[pair_key] = structure
             else:
-                structure = pair_structure_problems(jp_lines, cn_lines)
+                structure = pair_structure_problems(jp_lines, cn_lines, header=header)
             if structure:
                 result.miss(f"{wid}/{header}: {'；'.join(structure)}，未核对", 1)
                 continue
@@ -377,7 +380,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="锚点筛选，可重复；默认为裁定表 §5／§6「机检」列标记的锚点")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="TSV 报告路径")
     parser.add_argument("--top", type=int, default=20, help="终端最多列出的命中数")
-    parser.add_argument("--strict", action="store_true", help="误形命中或适用范围未完整核对时非零退出")
+    parser.add_argument("--strict", action="store_true",
+                        help="按发布范围检查，跳过仅供普通报告核验的表头。误形命中或覆盖不完整时非零退出")
     args = parser.parse_args(argv)
 
     work_ids = {book.upper() for book in args.book} if args.book else None
@@ -385,6 +389,7 @@ def main(argv: list[str] | None = None) -> int:
         anchors = tuple(args.anchor) if args.anchor else machine_anchors(args.rulings)
         result = audit_coverage(
             args.epub, args.jp_dir, work_ids, anchors=anchors, rulings_path=args.rulings,
+            exclude_headers=READ_ONLY_PAIR_HEADERS if args.strict else frozenset(),
         )
     except (OSError, UnicodeError, ValueError) as exc:
         print(f"[阻断] 术语锚点检查未完成：{exc}", file=sys.stderr)

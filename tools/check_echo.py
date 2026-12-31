@@ -75,7 +75,6 @@ from xhtml_text import physical_lines, text_of_without_ruby  # noqa: E402
 from alignment_rules import (  # noqa: E402
     MANUAL_ALIGNMENT_HEADERS,
     NON_PAIR_WORK_IDS,
-    PAIR_RULES,
     TEXTUAL_IMAGE_HEADERS,
 )
 from xhtml_structure import header_index, pair_structure_problems  # noqa: E402
@@ -212,9 +211,6 @@ def load_pairs(work: str, cn_root: Path, jp_root: Path, *,
         if seq in TEXTUAL_IMAGE_HEADERS:
             notes.append(f"{work}: {seq} 文本化图片例外，跳过按行配对")
             continue
-        if seq in PAIR_RULES:
-            notes.append(f"{work}: {seq} 配对例外 {PAIR_RULES[seq]}，跳过按行配对")
-            continue
         if seq not in cn_by:
             notes.append(f"{work}: 缺中文对照 {seq}（日文 {jp_by[seq].name}）")
             continue
@@ -227,7 +223,7 @@ def load_pairs(work: str, cn_root: Path, jp_root: Path, *,
         if len(cn_lines) != len(jp_lines):
             notes.append(f"{work}: {seq} 行数不等（cn={len(cn_lines)} jp={len(jp_lines)}），跳过配对")
             continue
-        problems = pair_structure_problems(jp_lines, cn_lines)
+        problems = pair_structure_problems(jp_lines, cn_lines, header=seq)
         if problems:
             notes.extend(f"{work}: {seq} {problem}，跳过配对" for problem in problems)
             continue

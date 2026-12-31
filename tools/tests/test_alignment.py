@@ -214,7 +214,6 @@ class AlignmentTests(unittest.TestCase):
         self.assertEqual(
             alignment_rules.PAIR_RULES,
             {
-                "S5_01_02-09": "section-order",
                 "S1_05-02": "right-wrapper",
                 "S1_05-03": "right-wrapper",
                 "S1_05-04": "right-wrapper",
@@ -222,8 +221,8 @@ class AlignmentTests(unittest.TestCase):
                 "S4_01-06": "right-wrapper",
                 "S5_04_01-09": "right-wrapper",
             })
-        for header, rule in alignment_rules.PAIR_RULES.items():
-            self.assertIn(rule, ("section-order", "right-wrapper"), header)
+        self.assertEqual(alignment_rules.READ_ONLY_PAIR_HEADERS,
+                         frozenset(alignment_rules.PAIR_RULES) | {"S5_01_02-09"})
 
     def test_fixed_layout_work_is_not_paired(self):
         """S5_02_03 的中日标题与留白位置不同，无法逐行对应。"""

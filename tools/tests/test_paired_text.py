@@ -84,14 +84,36 @@ class ScanPairTests(unittest.TestCase):
 
 
 class AuditCoverageTests(unittest.TestCase):
-    def _book(self, root: Path, cn_lines: list[str], jp_lines: list[str]) -> tuple[Path, Path]:
-        cn_dir = root / "EPUB" / "【S1_01】测试书" / "OEBPS" / "Text"
-        jp_dir = root / "jp" / "【S1_01】テスト" / "item" / "xhtml"
+    def _book(self, root: Path, cn_lines: list[str], jp_lines: list[str],
+              *, header: str = "S1_01-01") -> tuple[Path, Path]:
+        work = header.partition("-")[0]
+        cn_dir = root / "EPUB" / f"【{work}】测试书" / "OEBPS" / "Text"
+        jp_dir = root / "jp" / f"【{work}】テスト" / "item" / "xhtml"
         cn_dir.mkdir(parents=True)
         jp_dir.mkdir(parents=True)
-        (cn_dir / "S1_01-01_Chapter1.xhtml").write_text("\n".join(cn_lines) + "\n", encoding="utf-8")
-        (jp_dir / "S1_01-01.xhtml").write_text("\n".join(jp_lines) + "\n", encoding="utf-8")
+        (cn_dir / f"{header}_Chapter1.xhtml").write_text("\n".join(cn_lines) + "\n", encoding="utf-8")
+        (jp_dir / f"{header}.xhtml").write_text("\n".join(jp_lines) + "\n", encoding="utf-8")
         return root / "EPUB", root / "jp"
+
+    def test_verified_wrapper_restores_read_only_truncation_check(self):
+        cn = ["<html><body>", TRUNCATED_CN,
+              '<div class="right"><p class="in0">结束</p>', "</div></body></html>"]
+        jp = ["<html><body>", TRUNCATED_JP, '<p class="align-end">終了</p>', "</body></html>"]
+        with tempfile.TemporaryDirectory() as tmp:
+            cn_root, jp_root = self._book(Path(tmp), cn, jp, header="S1_05-03")
+            for cache in (None, {}):
+                result = audit_coverage(cn_root, jp_root, pair_struct_cache=cache)
+                self.assertEqual((result.checked, result.skipped), (1, 0))
+                self.assertEqual([r["line"] for r in result.rows], [2])
+            code = main(["--epub", str(cn_root), "--jp-dir", str(jp_root),
+                         "--out", str(Path(tmp) / "strict.tsv"), "--strict"])
+            self.assertEqual(code, 0)
+
+    def test_restored_header_does_not_allow_unrelated_mismatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            roots = self._book(Path(tmp), ["<h2>正文</h2>"], ["<p>本文</p>"], header="S1_05-03")
+            result = audit_coverage(*roots)
+        self.assertEqual((result.checked, result.skipped, result.exempt_units), (0, 1, 0))
 
     def test_low_ruby_coverage_listed_for_review(self):
         """术语型 ruby 达阈值、中文零注音时列入报告。"""

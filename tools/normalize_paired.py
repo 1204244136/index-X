@@ -26,7 +26,7 @@ else:
     from cli_output import configure_output
 from file_transaction import rollback_paths
 from alignment_rules import (JP_H1_BY_HEADER, MANUAL_ALIGNMENT_HEADERS,
-                             NON_PAIR_WORK_IDS, PAIR_RULES, TEXTUAL_IMAGE_HEADERS,
+                             NON_PAIR_WORK_IDS, READ_ONLY_PAIR_HEADERS, TEXTUAL_IMAGE_HEADERS,
                              pairing_header_of, template_exempt)
 from check_alignment import check_file
 from edit_safety import (EditSafetyError, add_content_roots, add_edit_mode,
@@ -161,7 +161,7 @@ def main() -> int:
             for header, cn_path in sorted(cn_by.items()):
                 if args.file and cn_path not in files_by_book[wid]:
                     continue
-                if header in MANUAL_ALIGNMENT_HEADERS or header in TEXTUAL_IMAGE_HEADERS or header in PAIR_RULES:
+                if header in MANUAL_ALIGNMENT_HEADERS or header in TEXTUAL_IMAGE_HEADERS or header in READ_ONLY_PAIR_HEADERS:
                     skipped.append(f"{header}: 已确认结构特例，保持原样")
                     continue
                 jp_path = jp_by.get(header)

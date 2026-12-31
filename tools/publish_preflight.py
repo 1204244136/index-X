@@ -17,6 +17,7 @@ if __package__:
     from .cli_output import configure_output
 else:
     from cli_output import configure_output
+from alignment_rules import READ_ONLY_PAIR_HEADERS
 from change_tier import (
     TierAssessment,
     assess_git_changes,
@@ -247,6 +248,7 @@ def validate_publication(cn_root: Path, jp_root: Path | None = None,
                         cn_root,
                         jp_root,
                         cn_ids,
+                        exclude_headers=READ_ONLY_PAIR_HEADERS,
                         lines_cache=lines_cache,
                         pair_struct_cache=pair_struct_cache,
                         cn_books={k: v for k, v in cn_books_map.items() if k in cn_ids},
@@ -270,6 +272,7 @@ def validate_publication(cn_root: Path, jp_root: Path | None = None,
                         cn_root,
                         jp_root,
                         cn_ids,
+                        exclude_headers=READ_ONLY_PAIR_HEADERS,
                         lines_cache=lines_cache,
                         pair_struct_cache=pair_struct_cache,
                         cn_books={k: v for k, v in cn_books_map.items() if k in cn_ids},

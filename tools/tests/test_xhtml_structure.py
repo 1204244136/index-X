@@ -20,6 +20,30 @@ def xhtml(*body):
 
 
 class SharedStructureTests(unittest.TestCase):
+    def test_registered_right_wrapper_is_limited_to_one_paragraph(self):
+        jp = xhtml('<p>本文</p>', '<p class="align-end">了</p>')
+        cn = xhtml('<p>正文</p>', '<div class="right"><p class="in0">（完）</p>')
+        cn[-1] = '</div></body></html>'
+        header = 'S5_04_01-09'
+        self.assertEqual(pair_structure_problems(jp, cn, header=header), [])
+        self.assertTrue(pair_structure_problems(jp, cn))
+        self.assertTrue(pair_structure_problems(jp, cn, header='S5_01_02-09'))
+        self.assertTrue(pair_structure_problems(jp, cn[:-1], header=header))
+        for n, bad in ((-3, '<h2>节</h2>'), (-3, '<p class="pb">正文</p>'),
+                       (-2, cn[-2].replace('in0', 'in4')), (-2, cn[-2] + '<p>多一段</p>'),
+                       (-1, '</body></html>'), (-1, '</div></div></body></html>')):
+            with self.subTest(bad=bad):
+                altered = cn.copy()
+                altered[n] = bad
+                self.assertTrue(pair_structure_problems(jp, altered, header=header))
+
+    def test_inline_signature_does_not_license_a_separate_closing_div(self):
+        jp = xhtml('<p class="align-end"><ruby>華野<rt>はなの</rt></ruby>』</p>', '<p>次</p>')
+        cn = xhtml('<div class="right"><p class="in0">——华野』</p></div>', '<p>下一段</p>')
+        self.assertFalse(pair_structure_problems(jp, cn, header='S4_01-06'))
+        cn[-1] = '</div></body></html>'
+        self.assertTrue(pair_structure_problems(jp, cn, header='S4_01-06'))
+
     def test_line_types_distinguish_structure_and_ignore_inline_gaiji(self):
         for line, kind in (('<br/>', 'br'), ('  <BR  />  ', 'br'), ('', 'blank'), ('  \t ', 'blank'),
                            ('<html><head/><body class="x"><img src="i.jpg"/>', 'head'),
@@ -87,13 +111,14 @@ class SharedStructureTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '重复表头'):
                 list(iter_content_pairs(cn, jp))
 
-    def test_known_pair_exception_is_preserved(self):
+    def test_read_only_coverage_does_not_expand_repair_scope(self):
         with tempfile.TemporaryDirectory() as tmp:
             cn, jp = Path(tmp) / 'cn', Path(tmp) / 'jp'
             for side in (cn, jp):
-                book = side / '【S5_01_02】书'
-                book.mkdir(parents=True)
-                (book / 'S5_01_02-09.xhtml').write_text('')
+                for work, seq in [('S5_01_02', '09'), ('S1_05', '03')]:
+                    book = side / f'【{work}】书'
+                    book.mkdir(parents=True)
+                    (book / f'{work}-{seq}.xhtml').write_text('')
             self.assertEqual(list(iter_content_pairs(cn, jp)), [])
 
     def test_required_reference_rejects_missing_books_and_headers(self):

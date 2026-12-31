@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 from alignment_rules import (
-    MANUAL_ALIGNMENT_HEADERS, NON_PAIR_WORK_IDS, PAIR_RULES, TEXTUAL_IMAGE_HEADERS,
+    MANUAL_ALIGNMENT_HEADERS, NON_PAIR_WORK_IDS, TEXTUAL_IMAGE_HEADERS,
 )
 from epub_ids import header_of, is_packaging_header, work_id
 from proofread_packets import (
@@ -76,7 +76,7 @@ def _header(endpoint: dict) -> str:
         raise ValueError("呼应端点须给完整中文 XHTML 文件名")
     seq = header_of(filename)
     if (not seq or is_packaging_header(seq) or work_id(filename) in NON_PAIR_WORK_IDS
-            or seq in MANUAL_ALIGNMENT_HEADERS or seq in TEXTUAL_IMAGE_HEADERS or seq in PAIR_RULES):
+            or seq in MANUAL_ALIGNMENT_HEADERS or seq in TEXTUAL_IMAGE_HEADERS):
         raise ValueError(f"呼应端点无可靠同行配对：{filename}")
     if type(endpoint.get("line")) is not int or endpoint["line"] < 1:
         raise ValueError(f"呼应端点行号无效：{filename}")
@@ -188,7 +188,7 @@ def build_echo_items(root: Path, *, jp_base: Path | str, cn_base: Path | str,
     sources = EvidenceSources(jp_base, cn_base, endpoints | headers)
     for seq in sorted(endpoints):
         jp, cn = sources.lines_for("jp", seq), sources.lines_for("cn", seq)
-        problems = pair_structure_problems(jp, cn)
+        problems = pair_structure_problems(jp, cn, header=seq)
         if problems:
             raise ValueError(f"呼应配对不可靠 {seq}：{problems[0]}")
     # A changed file with no original hit can introduce a new candidate. Verify the

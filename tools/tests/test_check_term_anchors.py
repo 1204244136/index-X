@@ -12,6 +12,7 @@ TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
 
 from check_term_anchors import (  # noqa: E402
+    audit_coverage,
     audit_roots,
     load_rules,
     machine_anchors,
@@ -47,13 +48,14 @@ class TempBook:
         self.rulings = root / "rulings.md"
         self.rulings.write_text(RULINGS, encoding="utf-8")
 
-    def write(self, cn_lines: list[str], jp_lines: list[str]) -> None:
-        cn_dir = self.cn_root / "【S1_01】测试书" / "OEBPS" / "Text"
-        jp_dir = self.jp_root / "【S1_01】テスト" / "item" / "xhtml"
+    def write(self, cn_lines: list[str], jp_lines: list[str], *, header: str = "S1_01-01") -> None:
+        work = header.partition("-")[0]
+        cn_dir = self.cn_root / f"【{work}】测试书" / "OEBPS" / "Text"
+        jp_dir = self.jp_root / f"【{work}】テスト" / "item" / "xhtml"
         cn_dir.mkdir(parents=True, exist_ok=True)
         jp_dir.mkdir(parents=True, exist_ok=True)
-        (cn_dir / "S1_01-01_Chapter1.xhtml").write_text("\n".join(cn_lines) + "\n", encoding="utf-8")
-        (jp_dir / "S1_01-01.xhtml").write_text("\n".join(jp_lines) + "\n", encoding="utf-8")
+        (cn_dir / f"{header}_Chapter1.xhtml").write_text("\n".join(cn_lines) + "\n", encoding="utf-8")
+        (jp_dir / f"{header}.xhtml").write_text("\n".join(jp_lines) + "\n", encoding="utf-8")
 
 
 class RuleLoadingTests(unittest.TestCase):
@@ -218,6 +220,31 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("无适用配对单元", out)
         self.assertIn("豁免作品 0／单元 1", out)
+
+    def test_report_restores_wrapper_and_reordered_chapter_without_extending_strict(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = TempBook(Path(tmp))
+            book.write(['<div class="right"><p class="in0">魔术</p></div>'],
+                       ['<p class="align-end">魔術</p>'], header="S4_01-06")
+            book.write(["<p>魔术。</p>"], ["<p>魔術。</p>"], header="S5_01_02-09")
+            for cache in (None, {}):
+                result = audit_coverage(book.cn_root, book.jp_root, rulings_path=book.rulings,
+                                        pair_struct_cache=cache)
+                self.assertEqual((result.checked, result.skipped), (2, 0))
+                self.assertEqual([(r["book"], r["anchor"]) for r in result.rows],
+                                 [("S4_01", "魔術"), ("S5_01_02", "魔術")])
+            code, out, _ = self.run_strict(book)
+        self.assertEqual(code, 0)
+        self.assertIn("豁免作品 0／单元 2", out)
+
+    def test_registered_wrapper_needs_matching_structure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = TempBook(Path(tmp))
+            book.write(['<div class="left"><p class="in0">魔术</p></div>'],
+                       ['<p class="align-end">魔術</p>'], header="S4_01-06")
+            result = audit_coverage(book.cn_root, book.jp_root, rulings_path=book.rulings)
+        self.assertEqual((result.checked, result.skipped, result.exempt_units), (0, 1, 0))
+        self.assertEqual(result.rows, [])
 
     def test_packaging_only_book_is_not_missing_a_japanese_chapter(self):
         with tempfile.TemporaryDirectory() as tmp:

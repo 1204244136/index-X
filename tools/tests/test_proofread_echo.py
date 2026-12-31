@@ -62,6 +62,21 @@ class EchoReviewTests(unittest.TestCase):
                  original_fix=None) for row in load_manifest(self.root)], "discoveries": []})
         return assemble_result(self.root, "echo-01", path, apply=True)
 
+    def test_right_wrapped_chapter_supplies_unchanged_evidence_lines(self):
+        self.cn, self.jp = build_fixture(self.base, "S1_05")
+        for directory, name, tail in (
+            (self.cn, "S1_05-03_Chapter2.xhtml",
+             '<div class="right"><p class="in0">结束</p>\n</div></body></html>'),
+            (self.jp, "S1_05-03.xhtml", '<p class="align-end">終了</p>\n</body></html>'),
+        ):
+            original = next(directory.rglob("S1_05-01*.xhtml"))
+            path = original.rename(original.with_name(name))
+            path.write_text(path.read_text(encoding="utf-8") + tail, encoding="utf-8")
+        self.detect(work="S1_05")
+        self.freeze()
+        evidence = read_packet(self.root, "echo-01")["items"][0]["evidence"]
+        self.assertEqual([r["line"] for r in evidence], [1, 3, 5])
+
     def test_group_evidence_and_independent_counts(self):
         data = self.detect()
         self.assertIn("片段多译", (self.out / "summary.md").read_text(encoding="utf-8"))

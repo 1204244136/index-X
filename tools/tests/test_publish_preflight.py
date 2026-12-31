@@ -13,6 +13,8 @@ from publish_preflight import main, validate_publication
 from test_package_cache_epubs import make_book
 from test_publish_auto import Fixture, BOOK_CN
 import publish_auto
+import publish_preflight
+from alignment_rules import READ_ONLY_PAIR_HEADERS
 
 
 class PreflightTests(unittest.TestCase):
@@ -76,6 +78,19 @@ class PreflightTests(unittest.TestCase):
             code = main(["--source", str(cn), "--jp-root", str(jp)])
         self.assertEqual(code, 0)
         self.assertIn("完整覆盖", out.getvalue())
+
+    def test_read_only_pairing_does_not_extend_publication_gates(self):
+        cn, jp = self.root / "EPUB", self.root / "jp"
+        make_book(cn / "【S1_01】中文X", layout=True)
+        make_book(jp / "【S1_01】日文")
+        with patch.object(publish_preflight, "audit_term_coverage",
+                          wraps=publish_preflight.audit_term_coverage) as terms, \
+                patch.object(publish_preflight, "audit_paired_text",
+                             wraps=publish_preflight.audit_paired_text) as paired, \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(validate_publication(cn, jp, require_reference=True))
+        for audit in (terms, paired):
+            self.assertEqual(audit.call_args.kwargs["exclude_headers"], READ_ONLY_PAIR_HEADERS)
 
     def test_optional_partial_reference_is_reported_without_claiming_complete(self):
         cn, jp = self.root / "EPUB", self.root / "jp"

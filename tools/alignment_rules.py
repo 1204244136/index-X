@@ -97,20 +97,10 @@ TEXTUAL_IMAGE_HEADERS = frozenset({
     "S5_02_01-01", "S5_02_02-01",
     "S5_03_02-01", "S5_04_01-01", "S5_04_02-01",
 })
-# 已逐条确认的**配对差异例外**：中日两侧在这些表头上确实不同，但差异是已知且
-# 有依据的，不是待修的对齐问题。判定函数在 `check_alignment.py`；命中后只抵消
-# 该规则解释得了的问题项，其余差异照报（不是整表头豁免）。
-#
-#   section-order    中文侧把小节标题放在分页边界之前、日文快照放在之后
-#                    （`<p class="pb">` 收束分页 → 中文 `<h2>` → 图片行；
-#                    日文 图片行 → `<h2>`）。中文顺序让 h2 开启新页，是合并
-#                    分页源时应有的形状；改日文侧等于改原样快照。
-#   right-wrapper    中文侧章末署名/时间行用 `<div class="right"><p class="in0">`
-#                    包裹（该卷 CSS 只定义 .right/.in0，不能改成 align-end），
-#                    日文用 `<p class="align-end">`；文本、行数与右对齐语义一致，
-#                    仅行类型不同。
+# 只读逐行检查只接受已登记且实际匹配的结构差异，见 xhtml_structure。
+# right-wrapper 对应署名、时间或「完」的右对齐段落，中文用 div.right 包裹 p.in0，
+# 日文用 p.align-end。包装不影响物理行号。
 PAIR_RULES: dict[str, str] = {
-    "S5_01_02-09": "section-order",
     "S1_05-02": "right-wrapper",
     "S1_05-03": "right-wrapper",
     "S1_05-04": "right-wrapper",
@@ -118,6 +108,10 @@ PAIR_RULES: dict[str, str] = {
     "S4_01-06": "right-wrapper",
     "S5_04_01-09": "right-wrapper",
 }
+
+# 只读检查恢复的范围不自动授权写入或扩大术语、双语文本阻断范围。
+# S5_01_02-09 已按正常顺序配对，自动修复和阻断检查仍保留原边界。
+READ_ONLY_PAIR_HEADERS = frozenset(PAIR_RULES) | {"S5_01_02-09"}
 
 
 JP_H1_BY_HEADER = {

@@ -5,8 +5,8 @@ import os
 import re
 from pathlib import Path
 
-from alignment_rules import (MANUAL_ALIGNMENT_HEADERS, NON_PAIR_WORK_IDS,
-                             TEXTUAL_IMAGE_HEADERS, PAIR_RULES, pairing_header_of)
+from alignment_rules import (MANUAL_ALIGNMENT_HEADERS, NON_PAIR_WORK_IDS, PAIR_RULES,
+                             READ_ONLY_PAIR_HEADERS, TEXTUAL_IMAGE_HEADERS, pairing_header_of)
 from epub_ids import book_id, japanese_book_id, is_packaging_header
 
 BR_ONLY = re.compile(r"^\s*<br\s*/?>\s*$", re.I)
@@ -53,15 +53,45 @@ def line_kind(line: str) -> str:
     return "other"
 
 
-def pair_structure_problems(japanese: list[str], chinese: list[str]) -> list[str]:
+_JP_RIGHT = re.compile(r'<p class="align-end">(.+)</p>')
+_CN_RIGHT = re.compile(r'<div class="right"><p class="in0">(.+)</p>(</div>)?')
+_NESTED_BLOCK = re.compile(r'</?(?:div|p|h[1-6]|ul|ol|li|hr|table|blockquote|body|html|br|img|svg)\b', re.I)
+
+
+def _right_wrapper_lines(japanese: list[str], chinese: list[str]) -> set[int]:
+    """仅允许同行闭合的单段包装，或在文件末尾紧邻 body 闭合的包装。"""
+    allowed = set()
+    for i, (j, c) in enumerate(zip(japanese, chinese), 1):
+        jp = _JP_RIGHT.fullmatch(j.strip())
+        if not jp:
+            continue
+        cn = _CN_RIGHT.fullmatch(c.strip())
+        if not cn or _NESTED_BLOCK.search(jp[1]) or _NESTED_BLOCK.search(cn[1]):
+            continue
+        if cn[2]:
+            allowed.add(i)
+        elif (i == len(chinese) - 1 and japanese[i].strip() == "</body></html>"
+              and chinese[i].strip() == "</div></body></html>"):
+            allowed.update((i, i + 1))
+    return allowed
+
+
+def pair_structure_problems(japanese: list[str], chinese: list[str], *, header: str = "") -> list[str]:
+    """只读检查可传完整表头以核准包装差异。默认严格比较原始行类型。"""
     if len(japanese) != len(chinese):
         return [f"行数不同：JP {len(japanese)} / CN {len(chinese)}"]
+    rule = PAIR_RULES.get(header)
+    if rule and rule != "right-wrapper":
+        return [f"配对例外 {rule}，无法按原行号核验"]
+    allowed = _right_wrapper_lines(japanese, chinese) if rule else set()
     problems: list[str] = []
     for i, (j, c) in enumerate(zip(japanese, chinese), 1):
         jk = line_kind(j)
         ck = line_kind(c)
-        if jk != ck:
+        if jk != ck and i not in allowed:
             problems.append(f"L{i} 行类型错位：JP {jk} / CN {ck}")
+        if rule and bool(PB_RE.search(j)) != bool(PB_RE.search(c)):
+            problems.append(f"L{i} 分页位置不一致")
     return problems
 
 
@@ -143,7 +173,7 @@ def iter_content_pairs(root: Path, jp_root: Path, only_book: str | None = None,
             continue
         eligible = {h: p for h, p in cn_by.items()
                     if h not in MANUAL_ALIGNMENT_HEADERS
-                    and h not in TEXTUAL_IMAGE_HEADERS and h not in PAIR_RULES}
+                    and h not in TEXTUAL_IMAGE_HEADERS and h not in READ_ONLY_PAIR_HEADERS}
         jp_dir = jp_books.get(japanese_book_id(wid))
         if jp_dir is None:
             if eligible:
