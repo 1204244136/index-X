@@ -14,15 +14,18 @@
 
 | 路径 | 职责 | Git 跟踪 |
 | --- | --- | --- |
-| `typeset/patch_text.jsx` & `typeset/scripts/patch_text.py` | **需求 1** 入口：免开 PS 定位图层、预检替换规则、原地改字渲染（可选 `fitEnclosingVectorFrame` 缩框） | 是 |
+| `typeset/patch_text.jsx` & `typeset/scripts/patch_text.py` | **需求 1** 入口：免开 PS 定位图层、预检替换规则、原地改字渲染（可选 `--fit-frame` 自适应缩框） | 是 |
 | `typeset/scripts/plan_probe.py`、`plan_runner.py`、`compose_from_plan.jsx` | **需求 2** 入口：日文 OCR 取证、`.plan.json` 自适应缩放与 Photoshop 自动合成 | 是 |
 | `typeset/jsx/` | 共享 ExtendScript 内核（`rules_config` / `core_ps` / `typography_engine` / `bouten_engine`，全部 UTF-8 BOM） | 是 |
 | `typeset/data/` | 单一排版规则源（`rules_config.json`）、全库轻量布局配方（`layouts/s1..s6.json`）、五芒星 SVG 资产（`assets/*.svg`） | 是 |
-| `typeset/plans/` | 无字底图排版方案模板（`schema_example.plan.json`、`S3_16-*.plan.json`、`S4_07-*`） | 是 |
+| `typeset/plans/` | 无字底图排版方案示范与实盘样例（`schema_example.plan.json`、`S3_16-*.plan.json`、`S4_07-*.plan.json`） | 是 |
 | `typeset/scripts/deploy.py` | 状态查看、上下文拉取、`EPUB/` 预览部署（受 `tools/edit_safety.py` 保护）与映射门禁 | 是 |
-| `typeset/scripts/workflow.py` & `lib/` | 统一 CLI 调度、公共规则编译（`rules.py`）、流式 PSD 解析（`psd_binary.py`）、懒定位（`psd_locate.py`）、画布缩放（`plan_scale.py`）与开源 JPG 编码（`jpg_compress.py`） | 是 |
+| `typeset/scripts/workflow.py`、`config.py` & `lib/` | 统一 CLI 调度、路径配置解析（`config.py`）、规则编译（`rules.py`）、ES3 字面量（`es3_literal.py`）、流式 PSD 解析（`psd_binary.py`）、懒定位（`psd_locate.py`）、画布缩放（`plan_scale.py`）与开源 JPG 编码（`jpg_compress.py`） | 是 |
 | `typeset/scripts/compress_jpg.py` | 原生直读 PSD 第 5 段复合图（或无损中间图）并经开源 `jpegli`/`mozjpeg`（按 `SSIMULACRA2` 阈值控质）直出最终 JPG、环境探测与体积对比 | 是 |
 | `typeset/scripts/ocr_audit.py`、`align_jp_ref.py`、`make_compare_sheets.py` | 50% 日文叠图、三栏对比图（`1.原图 | 2.改之后 | 3.改之前`）、OCR 与竖排标点像素间隙审计 | 是 |
+| `typeset/scripts/inspect_psd.py`、`build_pentagram_svgs.py`、`s3_pentagram.jsx` | PSD 图层检查、创约五芒星矢量 SVG 构建与置入脚本 | 是 |
+| `typeset/scripts/check_vert_punct_matrix.py` & `fixtures/` | 竖排标点矩阵渲染夹具（`render_vert_punct_matrix.jsx`）与间隙验收脚本 | 是 |
+| `typeset/scripts/tests/` & `typeset/requirements.txt` | 单元测试（`test_typeset_core.py`、`test_jpg_compress.py`、`test_ocr_audit.py`）与可选 CV/OCR 依赖清单 | 是 |
 | `typeset/inbox/` | 无字底图临时投放目录（仅说明入 Git，图片与 PSD 全忽略） | 仅说明 |
 | `.cache/typeset/` | 运行态输出：`batch_out/`、`compare_sheets/`、`audit/`、`bin/`、`staging_lossless/`（可选缩放中间图）、`active_plan.jsx`、`active_patch.jsx`、`local.json` | 否（`.gitignore`） |
 
@@ -81,6 +84,8 @@ return "DONE";
 ```
 
 ### 2. 需求 2：无字底图自动嵌字
+
+当前 `compose_from_plan.jsx` 仍以 Photoshop 为执行宿主（成稿后的常规原地改字默认转由 PhotoCraft 执行，分工见 [typeset-maintenance.md](../docs/agents/typeset-maintenance.md)）。验证入口分工：`workflow.py verify` 针对 `batch_out/` 成品执行 `ocr_audit` 与叠图检查，`plan_runner.py verify` 针对 `.plan.json` 额外输出局部 `crops_*.jpg`。
 
 ```powershell
 # 1) 提取日文原图 OCR 行框并映射到底图坐标
