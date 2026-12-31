@@ -15,10 +15,12 @@ Examples::
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ProcessPoolExecutor
 import hashlib
 import html
 import json
 import math
+import os
 import re
 import sys
 import urllib.parse
@@ -153,18 +155,16 @@ class Match:
 
 
 def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
     with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def _letterboxed(image: Image.Image, size: int = 32) -> Image.Image:
-    image = ImageOps.exif_transpose(image).convert("RGB")
+    if image.getexif().get(0x0112, 1) != 1:
+        image = ImageOps.exif_transpose(image)
+    thumb = image.convert("RGB")
     # Preserve aspect ratio.  A neutral background avoids inventing edge
     # structure when a Japanese and Chinese scan use different dimensions.
-    thumb = image.copy()
     thumb.thumbnail((size, size), Image.Resampling.LANCZOS)
     background = Image.new("RGB", (size, size), (128, 128, 128))
     background.paste(thumb, ((size - thumb.width) // 2, (size - thumb.height) // 2))
@@ -172,7 +172,8 @@ def _letterboxed(image: Image.Image, size: int = 32) -> Image.Image:
 
 
 def _values(image: Image.Image) -> tuple[int, ...]:
-    return tuple(image.convert("L").getdata())
+    gray = image if image.mode == "L" else image.convert("L")
+    return tuple(gray.tobytes())
 
 
 def _layout_from_ratio(ratio: float) -> str:
@@ -185,28 +186,30 @@ def _layout_from_ratio(ratio: float) -> str:
 
 
 def _edges(image: Image.Image) -> tuple[int, ...]:
-    pixels = list(image.convert("L").getdata())
+    pixels = (image if image.mode == "L" else image.convert("L")).tobytes()
     width, height = image.size
     result: list[int] = []
     for y in range(height):
+        row_off = y * width
+        below_off = min(y + 1, height - 1) * width
         for x in range(width):
-            current = pixels[y * width + x]
-            right = pixels[y * width + min(x + 1, width - 1)]
-            below = pixels[min(y + 1, height - 1) * width + x]
+            current = pixels[row_off + x]
+            right = pixels[row_off + min(x + 1, width - 1)]
+            below = pixels[below_off + x]
             result.append(min(255, abs(current - right) + abs(current - below)))
     return tuple(result)
 
 
 def _histogram(image: Image.Image) -> tuple[float, ...]:
-    result: list[float] = []
     # Coarse RGB histograms are tolerant of JPEG quality and translated glyphs.
+    hist = image.histogram()
+    total = (image.width * image.height) or 1
+    result: list[float] = []
     for channel in range(3):
-        values = list(image.getchannel(channel).getdata())
-        bins = [0] * 16
-        for value in values:
-            bins[min(15, value * 16 // 256)] += 1
-        total = len(values) or 1
-        result.extend(count / total for count in bins)
+        base = channel * 256
+        for b in range(16):
+            start = base + b * 16
+            result.append(sum(hist[start : start + 16]) / total)
     return tuple(result)
 
 
@@ -489,24 +492,34 @@ def compare(first: Asset, second: Asset) -> tuple[float, float, float, float, in
             phash_distance, whash_distance, colorhash_distance)
 
 
-def _resolve_reference(book: Path, page: Path, reference: str) -> Path | None:
+def _resolve_reference(
+    book: Path,
+    page: Path,
+    reference: str,
+    *,
+    book_root: Path | None = None,
+    folded_files: dict[str, Path] | None = None,
+) -> Path | None:
     value = urllib.parse.unquote(html.unescape(reference)).split("#", 1)[0].split("?", 1)[0]
     if not value or value.startswith("data:"):
         return None
+    root = book_root if book_root is not None else book.resolve()
     candidate = (page.parent / value).resolve()
     try:
-        candidate.relative_to(book.resolve())
+        candidate.relative_to(root)
     except ValueError:
         return None
     if candidate.is_file() and candidate.suffix.lower() in IMAGE_EXTENSIONS:
         return candidate
     # EPUBs occasionally differ only in case between href and the asset name.
-    folded = {p.name.casefold(): p for p in book.rglob("*") if p.is_file()}
-    return folded.get(candidate.name.casefold())
+    if folded_files is None:
+        folded_files = {p.name.casefold(): p for p in book.rglob("*") if p.is_file()}
+    return folded_files.get(candidate.name.casefold())
 
 
 def collect_book(book: Path) -> list[Asset]:
     paths = image_files(book)
+    book_root = book.resolve()
     by_path = {path.resolve(): Asset(
         path=path,
         relative=path.relative_to(book).as_posix(),
@@ -515,6 +528,7 @@ def collect_book(book: Path) -> list[Asset]:
         sha256=sha256(path),
     ) for path in paths}
     by_name = {path.name.casefold(): path for path in paths}
+    folded_cache: dict[str, Path] | None = None
     reference_re = re.compile(r"<(?:img|image)\b[^>]*?\b(?:src|href|xlink:href)\s*=\s*['\"]([^'\"]+)", re.I | re.S)
     for page in sorted((p for p in book.rglob("*") if p.is_file() and p.suffix.lower() in XHTML_EXTENSIONS),
                        key=lambda p: p.relative_to(book).as_posix().casefold()):
@@ -526,7 +540,11 @@ def collect_book(book: Path) -> list[Asset]:
         page_header = pairing_header_of(page.name)
         page_kind = page_role(page.name)
         for slot, reference in enumerate(reference_re.findall(text)):
-            resolved = _resolve_reference(book, page, reference)
+            if folded_cache is None:
+                folded_cache = {p.name.casefold(): p for p in paths}
+            resolved = _resolve_reference(
+                book, page, reference, book_root=book_root, folded_files=folded_cache
+            )
             if resolved is None:
                 # Keep a useful unresolved reference in the report without
                 # manufacturing an asset record.
@@ -780,6 +798,32 @@ def render_markdown(report: dict) -> str:
     return "\n".join(lines)
 
 
+def _compare_pair_worker(task: tuple[str, Path, Path]) -> dict:
+    cn_id, cn_dir, jp_dir = task
+    cn_assets, jp_assets = collect_book(cn_dir), collect_book(jp_dir)
+    for asset in (*cn_assets, *jp_assets):
+        feature(asset)
+    matches, missing_cn, missing_jp = compare_book(cn_assets, jp_assets)
+    layout_mismatches = [
+        {"chinese": chinese.json(), "japanese": japanese.json()}
+        for chinese, japanese in body_layout_mismatches(cn_assets, jp_assets)
+    ]
+    return {
+        "id": cn_id,
+        "chinese_book": cn_dir.name,
+        "japanese_book": jp_dir.name,
+        "chinese_images": len(cn_assets),
+        "japanese_images": len(jp_assets),
+        "matched": len(matches),
+        "matched_chinese_images": len(matches),
+        "matched_japanese_images": sum(1 + len(match.japanese_parts) for match in matches),
+        "matches": [m.json() for m in sorted(matches, key=lambda m: (m.kind, m.chinese.relative.casefold()))],
+        "missing_chinese": [_asset_record(a) for a in missing_cn],
+        "missing_japanese": [_asset_record(a) for a in missing_jp],
+        "layout_mismatches": layout_mismatches,
+    }
+
+
 def scan(cache: Path, pattern: str, *, cn_root: Path | None = None,
          jp_root: Path | None = None) -> dict:
     """Compare selected books while preserving explicit source identities.
@@ -794,6 +838,7 @@ def scan(cache: Path, pattern: str, *, cn_root: Path | None = None,
     cn_dirs = {key: value for key, value in cn_dirs.items() if Path(value.name).match(pattern)}
     books: list[dict] = []
     unpaired: list[dict] = []
+    tasks: list[tuple[str, Path, Path]] = []
     for cn_id, cn_dir in sorted(cn_dirs.items()):
         jp_id = japanese_book_id(cn_id)
         if cn_id in NON_PAIR_WORK_IDS:
@@ -803,29 +848,13 @@ def scan(cache: Path, pattern: str, *, cn_root: Path | None = None,
         if jp_dir is None:
             unpaired.append({"side": "chinese-text", "book": cn_dir.name, "reason": f"找不到日文作品号 {jp_id}"})
             continue
-        cn_assets, jp_assets = collect_book(cn_dir), collect_book(jp_dir)
-        # Decode dimensions before applying the filename-number layout check.
-        for asset in (*cn_assets, *jp_assets):
-            feature(asset)
-        matches, missing_cn, missing_jp = compare_book(cn_assets, jp_assets)
-        layout_mismatches = [
-            {"chinese": chinese.json(), "japanese": japanese.json()}
-            for chinese, japanese in body_layout_mismatches(cn_assets, jp_assets)
-        ]
-        books.append({
-            "id": cn_id,
-            "chinese_book": cn_dir.name,
-            "japanese_book": jp_dir.name,
-            "chinese_images": len(cn_assets),
-            "japanese_images": len(jp_assets),
-            "matched": len(matches),
-            "matched_chinese_images": len(matches),
-            "matched_japanese_images": sum(1 + len(match.japanese_parts) for match in matches),
-            "matches": [m.json() for m in sorted(matches, key=lambda m: (m.kind, m.chinese.relative.casefold()))],
-            "missing_chinese": [_asset_record(a) for a in missing_cn],
-            "missing_japanese": [_asset_record(a) for a in missing_jp],
-            "layout_mismatches": layout_mismatches,
-        })
+        tasks.append((cn_id, cn_dir, jp_dir))
+    if len(tasks) >= 4:
+        workers = min(8, os.cpu_count() or 1, len(tasks))
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            books = list(pool.map(_compare_pair_worker, tasks))
+    else:
+        books = [_compare_pair_worker(task) for task in tasks]
     requested_jp_ids = {japanese_book_id(key) for key in cn_dirs}
     for jp_id, jp_dir in sorted(jp_dirs.items()):
         if jp_id not in requested_jp_ids and Path(jp_dir.name).match(pattern):

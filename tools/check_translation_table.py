@@ -109,6 +109,24 @@ _KANA_FOLD = {
 }
 # 匹配用：两类折叠都做（§5.3「对查询串与源串同时折叠」）
 _FOLD_TABLE = str.maketrans({**_ASCII_FOLD, **_KANA_FOLD})
+# norm_anchor 合并表：在单次 translate 中完成折叠并剔除装饰括号与常见空白。
+_NORM_ANCHOR_TABLE = str.maketrans({
+    **_ASCII_FOLD,
+    **_KANA_FOLD,
+    **{ch: None for ch in BRACKET_CHARS},
+    " ": None,
+    "\t": None,
+    "\n": None,
+    "\r": None,
+    "\x0b": None,
+    "\x0c": None,
+    "\x1c": None,
+    "\x1d": None,
+    "\x1e": None,
+    "\x1f": None,
+    "\u3000": None,
+    "\xa0": None,
+})
 # 注音**写法**核对用：只折叠全角 ASCII，保留假名大小字差异——否则 `ミヨルニル`
 # （源的大字）与 `ミョルニル`（不妥协小字）会被折叠成同一串，大小字问题就检不出来了。
 _ASCII_FOLD_TABLE = str.maketrans(_ASCII_FOLD)
@@ -144,10 +162,10 @@ def norm_anchor(value: str) -> str:
     `【】` 按该裁定 §5／§6 是**振假名范围标记**而非名称的一部分（主键 = `base_ori` 去
     `【】`），故一并去掉；两侧文本走同一套归一化，保证可比。
     """
-    text = fold(value or "")
-    for ch in BRACKET_CHARS:
-        text = text.replace(ch, "")
-    return WS_RE.sub("", text)
+    text = (value or "").translate(_NORM_ANCHOR_TABLE)
+    if text.isascii():
+        return text
+    return WS_RE.sub("", text) if WS_RE.search(text) else text
 
 
 def strip_markup(raw: str) -> str:
@@ -195,6 +213,11 @@ def to_ruby_text(raw: str) -> str:
     整体。`<rp>` 回退括号不计入基文。多段 ruby（当て字逐字分解）按段展开，
     这类锚点的注音判定交人工。
     """
+    if not raw:
+        return ""
+    if "<r" not in raw and "<R" not in raw:
+        return strip_markup(raw)
+
     def repl(match):
         inner = match.group(1)
         rt = RT_INNER_RE.search(inner)
@@ -724,7 +747,6 @@ def compare(entries: list[dict[str, str]], jp_books: dict[str, str],
     # 只按 shared 建表会让 TRANSLATION_HOST 永远查不到归属书。
     cn_norm = {b: norm_anchor(t) for b, t in cn_texts.items()}
     jp_charsets = {b: set(jp_norm[b]) for b in shared}
-    jp_bigrams = {b: {t[i:i + 2] for i in range(len(t) - 1)} for b, t in jp_norm.items()}
     records: list[dict[str, str]] = []
     skipped_empty_trans = 0
 
@@ -738,8 +760,6 @@ def compare(entries: list[dict[str, str]], jp_books: dict[str, str],
             skipped_empty_trans += 1
             continue
         ori_chars = set(ori)
-        ori_first2 = ori[:2]
-        ori_last2 = ori[-2:]
         rd = rulings.get(ori)
         forms = [norm_anchor(v) for v in (rd["forms"] if rd else [])]
         forms = [v for v in forms if v]
@@ -775,10 +795,7 @@ def compare(entries: list[dict[str, str]], jp_books: dict[str, str],
                     continue
                 ctx_text, ctx_anchor, idx = ruby_text, probe, ruby_text.find(probe)
             else:
-                # 字符集与首尾二字预筛：全部字符与首尾二字片都在该书内，才做子串查找
-                if (ori_first2 not in jp_bigrams[bid]
-                        or ori_last2 not in jp_bigrams[bid]
-                        or not ori_chars <= jp_charsets[bid]):
+                if not ori_chars <= jp_charsets[bid]:
                     continue
                 if match_axis == MATCH_FULL and anchor_rts:
                     # 严格全文：日文侧须有「基文（注文）」复合串；上下文锚定到带注音的那一处。

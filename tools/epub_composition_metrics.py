@@ -50,6 +50,7 @@ from file_transaction import atomic_write_bytes
 from epub_char_count import (  # noqa: E402
     CJK_RE,
     EpubSource,
+    _analyze_raw,
     analyze,
     apply_label_rules,
     is_fixed_layout,
@@ -134,10 +135,12 @@ def scan_book(source: EpubSource, pages_per: int, include_all: bool) -> dict:
         if not include_all and (is_fixed_layout(it) or is_wrapper(stem, it["path"])):
             skipped.append(stem)
             continue
-        c = analyze(source, it, pages_per)
         raw = source.read(it["path"]).decode("utf-8", errors="replace")
-        txt = text_of(raw)
-        # 子成分直接复用 analyze 的切分结果，不再二次切分与二次取文本
+        c = _analyze_raw(raw, it["path"], pages_per)
+        txt_len = c["all_chars"]
+        img_matches = [(m.start(), m.group(1), page_ref_of(m.group(1))) for m in IMG_REF_RE.finditer(raw)]
+        img_anchors = [(href, ref) for _pos, href, ref in img_matches]
+        # 子成分直接复用 _analyze_raw 的切分结果，不再二次读盘与二次取文本
         subs = [{"label": s["label"], "all_chars": s["all_chars"],
                  "cjk_chars": s["cjk_chars"], "pages_char": s["pages"], "refs": []}
                 for s in c["sub_components"]]
@@ -145,25 +148,21 @@ def scan_book(source: EpubSource, pages_per: int, include_all: bool) -> dict:
             "path": it["path"],
             "stem": stem,
             "label": c["label"],
-            "kind": classify_component(it, raw, txt),
-            "all_chars": c["all_chars"],
+            "kind": classify_component(it, raw, "x" if txt_len else ""),
+            "all_chars": txt_len,
             "cjk_chars": c["cjk_chars"],
             "pages_char": c["pages"],
-            "image_anchors": image_anchors(raw),
+            "image_anchors": img_anchors,
+            "anchors": [ref for _pos, href, ref in img_matches if ref and is_page_anchor(href)],
+            "anchor_pos": [pos for pos, href, ref in img_matches if ref and is_page_anchor(href)],
             "subs": subs,
             "_raw": raw,
         })
-        if c["all_chars"] == 0 and not [r for _, r in image_anchors(raw) if r]:
+        if txt_len == 0 and not [r for _, r in img_anchors if r]:
             skipped.append(stem)
 
     # ---- 锚点整理：成分内锚点按出现顺序；子成分记录起始偏移 ----
     for c in comps:
-        refs = [(pos, ref) for pos, (href, ref)
-                in zip([m.start() for m in IMG_REF_RE.finditer(c["_raw"])],
-                       c["image_anchors"])
-                if ref and is_page_anchor(href)]
-        c["anchors"] = [ref for _, ref in refs]
-        c["anchor_pos"] = [pos for pos, _ in refs]
         if c["subs"]:
             for s, off in zip(c["subs"], sub_offsets(c["_raw"])):
                 s["off"] = off
@@ -172,16 +171,32 @@ def scan_book(source: EpubSource, pages_per: int, include_all: bool) -> dict:
     body = [c for c in comps if c["kind"] == "正文"]
     anchors: list[dict] = []          # 全书锚点序（按正文累计字符位置）：{page, cum}
     cum = 0
+    _h1_re = re.compile(r"<h1[^>]*>.*?</h1>", flags=re.S)
     for c in body:
         c["cum"] = cum
+        raw_src = c["_raw"]
+        has_subs = bool(c["subs"])
+        prev_cut = 0
+        running = 0
         for pos, ref in zip(c["anchor_pos"], c["anchors"]):
             # 引用正则定位在属性名；截到元素开头，避免把未闭合的标签计作文字。
-            prefix = c["_raw"][:c["_raw"].rfind("<", 0, pos + 1)]
-            if c["subs"]:
-                prefix = re.sub(r"<h1[^>]*>.*?</h1>", "", prefix, flags=re.S)
-            anchors.append({"page": ref[0], "page_end": ref[1],
-                            "cum": cum + len(text_of(prefix))})
-        cum += sum(s["all_chars"] for s in c["subs"]) if c["subs"] else c["all_chars"]
+            cut = raw_src.rfind("<", 0, pos + 1)
+            if cut >= prev_cut:
+                chunk = raw_src[prev_cut:cut]
+                if has_subs and prev_cut == 0:
+                    chunk = _h1_re.sub("", chunk)
+                elif has_subs and "<h1" in chunk:
+                    chunk = _h1_re.sub("", chunk)
+                running += len(text_of(chunk))
+                prev_cut = cut
+            else:
+                prefix = raw_src[:cut]
+                if has_subs:
+                    prefix = _h1_re.sub("", prefix)
+                running = len(text_of(prefix))
+                prev_cut = cut
+            anchors.append({"page": ref[0], "page_end": ref[1], "cum": cum + running})
+        cum += sum(s["all_chars"] for s in c["subs"]) if has_subs else c["all_chars"]
     anchors.sort(key=lambda a: (a["cum"], a["page"]))
 
     # 斜率 = 相邻锚点「字符差 / 页差」的中位数（相邻页差是实测的硬事实，
@@ -462,7 +477,10 @@ def main() -> int:
     if args.pages_per <= 0:
         ap.error("--pages-per 必须为正整数")
 
-    reports = [scan_book(s, args.pages_per, args.all) for s in collect_sources(args.paths)]
+    reports = []
+    for src in collect_sources(args.paths):
+        with src:
+            reports.append(scan_book(src, args.pages_per, args.all))
 
     if args.json:
         print(json.dumps(reports, ensure_ascii=False, indent=2, default=str))

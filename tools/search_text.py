@@ -119,6 +119,15 @@ _TAG_PATTERN = re.compile(r"<[^>]+>")
 
 def parse_ruby_line(raw_line: str, line_no: int) -> ParsedRubyLine:
     """解析一行 HTML，生成带注音格式化文本、纯基文本和注音列表。"""
+    if "<r" not in raw_line and "<R" not in raw_line:
+        clean = html.unescape(_TAG_PATTERN.sub("", raw_line)).strip()
+        return ParsedRubyLine(
+            raw=raw_line,
+            formatted=clean,
+            base=clean,
+            rubies=[],
+            line_no=line_no,
+        )
     rubies_found: list[str] = []
 
     # 1. 提取所有 <rt> 的内容，并构建 formatted_text
@@ -238,6 +247,8 @@ def match_line(
     query: str,
     regex_obj: Optional[re.Pattern] = None,
     exact: bool = False,
+    *,
+    folded_query: Optional[str] = None,
 ) -> Optional[tuple[str, str]]:
     """检查单行是否命中查询。
 
@@ -271,7 +282,7 @@ def match_line(
         return None
 
     # 3. 智能折叠三轨匹配（默认）
-    folded_q = fold_text(query)
+    folded_q = fold_text(query) if folded_query is None else folded_query
     if not folded_q:
         return None
 
@@ -291,8 +302,10 @@ def match_line(
     is_base_match = folded_q in folded_base
 
     # 检查是否命中完整带注音文本 (Track: formatted)
-    folded_fmt = fold_text(parsed.formatted)
-    is_fmt_match = folded_q in folded_fmt
+    if parsed.base == parsed.formatted:
+        is_fmt_match = is_base_match
+    else:
+        is_fmt_match = folded_q in fold_text(parsed.formatted)
 
     if is_ruby_match and not is_base_match:
         hl = highlight_match(parsed.formatted, query)
@@ -327,6 +340,8 @@ class BilingualCorpus:
         self._parsed_file_cache: dict[Path, list[ParsedRubyLine]] = {}
         # 缓存作品目录映射：side -> {work_id: dir_path}
         self._work_dirs: dict[str, dict[str, Path]] = {"cn": {}, "jp": {}}
+        # 缓存表头到文件映射：(side, work_id) -> {header: Path}
+        self._header_file_cache: dict[tuple[str, str], dict[str, Path]] = {}
         self._scan_work_dirs()
 
     def _find_text_dir(self, entry: Path) -> Path:
@@ -343,6 +358,17 @@ class BilingualCorpus:
                 return c
         return entry
 
+    @staticmethod
+    def _has_xhtml(text_dir: Path) -> bool:
+        try:
+            with os.scandir(text_dir) as it:
+                for entry in it:
+                    if entry.name.lower().endswith(".xhtml") and entry.is_file():
+                        return True
+        except OSError:
+            return False
+        return False
+
     def _scan_work_dirs(self) -> None:
         """Index available works, preferring each cached Chinese book over its archive copy."""
         def _resolve_work_id(name: str) -> str:
@@ -358,7 +384,7 @@ class BilingualCorpus:
                 if entry.is_dir():
                     w_id = _resolve_work_id(entry.name)
                     text_dir = self._find_text_dir(entry)
-                    if list(text_dir.glob("*.xhtml")):
+                    if self._has_xhtml(text_dir):
                         self._work_dirs["jp"][w_id] = text_dir
 
         # The archive fills missing works; a usable cached book replaces its
@@ -373,21 +399,20 @@ class BilingualCorpus:
                 if entry.is_dir():
                     w_id = _resolve_work_id(entry.name)
                     text_dir = self._find_text_dir(entry)
-                    # 如果该目录有 xhtml 文件，记录
-                    if list(text_dir.glob("*.xhtml")):
+                    if self._has_xhtml(text_dir):
                         self._work_dirs["cn"][w_id] = text_dir
 
-    def get_parsed_lines(self, file_path: Path) -> list[ParsedRubyLine]:
+    def get_parsed_lines(self, file_path: Path, *, raw_content: Optional[str] = None) -> list[ParsedRubyLine]:
         """读取并缓存文件的 ParsedRubyLine 列表。"""
         if file_path in self._parsed_file_cache:
             return self._parsed_file_cache[file_path]
 
-        if not file_path.is_file():
-            return []
+        if raw_content is None:
+            if not file_path.is_file():
+                return []
+            raw_content = file_path.read_text(encoding="utf-8", errors="replace")
 
-        content = file_path.read_text(encoding="utf-8", errors="replace")
-
-        lines = content.splitlines()
+        lines = raw_content.splitlines()
         parsed_list = [parse_ruby_line(line, idx + 1) for idx, line in enumerate(lines)]
         self._parsed_file_cache[file_path] = parsed_list
         return parsed_list
@@ -425,14 +450,15 @@ class BilingualCorpus:
             return None, None
 
         header = self.extract_header_tag(current_filename)
-
-        # 查找目标目录下表头匹配的 xhtml 文件
-        target_file = None
-        for candidate in target_work_dir.glob("*.xhtml"):
-            cand_header = self.extract_header_tag(candidate.name)
-            if cand_header == header:
-                target_file = candidate
-                break
+        cache_key = (target_side, current_work_id)
+        header_map = self._header_file_cache.get(cache_key)
+        if header_map is None:
+            header_map = {}
+            for candidate in sorted(target_work_dir.glob("*.xhtml")):
+                cand_header = self.extract_header_tag(candidate.name)
+                header_map.setdefault(cand_header, candidate)
+            self._header_file_cache[cache_key] = header_map
+        target_file = header_map.get(header)
 
         if not target_file:
             return None, None
@@ -460,6 +486,9 @@ def search_corpus(
     if is_regex:
         flags = 0 if exact else re.IGNORECASE
         regex_obj = re.compile(query, flags)
+    folded_q = fold_text(query) if (not is_regex and not exact) else None
+    probe = (query if exact else (folded_q or "")) if not is_regex else ""
+    can_ruby_prescreen = bool(probe) and "(" not in probe and ")" not in probe
 
     matches: list[SearchMatch] = []
 
@@ -488,9 +517,35 @@ def search_corpus(
                 if xfile.name in ("nav.xhtml", "toc.xhtml"):
                     continue
 
-                lines = corpus.get_parsed_lines(xfile)
+                raw_content: Optional[str] = None
+                if not is_regex and xfile not in corpus._parsed_file_cache:
+                    raw_content = xfile.read_text(encoding="utf-8", errors="replace")
+                    if "<r" not in raw_content and "<R" not in raw_content:
+                        clean_whole = html.unescape(_TAG_PATTERN.sub("", raw_content))
+                        if exact:
+                            if query not in clean_whole:
+                                continue
+                        elif folded_q and folded_q not in fold_text(clean_whole):
+                            continue
+                    elif can_ruby_prescreen:
+                        no_rt_whole = html.unescape(
+                            _TAG_PATTERN.sub("", _RT_TAG_PATTERN.sub("", _RP_TAG_PATTERN.sub("", raw_content)))
+                        )
+                        rt_whole = html.unescape(
+                            _TAG_PATTERN.sub("", "".join(_RT_TAG_PATTERN.findall(raw_content)))
+                        )
+                        if exact:
+                            if probe not in no_rt_whole and probe not in rt_whole:
+                                continue
+                        else:
+                            if probe not in fold_text(no_rt_whole) and probe not in fold_text(rt_whole):
+                                continue
+
+                lines = corpus.get_parsed_lines(xfile, raw_content=raw_content)
                 for idx, pline in enumerate(lines):
-                    res = match_line(pline, query, regex_obj=regex_obj, exact=exact)
+                    res = match_line(
+                        pline, query, regex_obj=regex_obj, exact=exact, folded_query=folded_q
+                    )
                     if res is None:
                         continue
 

@@ -202,19 +202,9 @@ def plain_cn(text: str) -> str:
     return NOTE_RE.sub("", TAG_RE.sub("", RUBY_RE.sub(r"\1", text))).strip()
 
 
-# 行特征缓存：同一轮比对里同一行会被反复打分，特征只算一次
-_FEATURES: dict[tuple[str, int], tuple[str, str, frozenset]] = {}
-
-
 def features(side: str, row: dict) -> tuple[str, frozenset]:
-    key = (side, id(row))
-    hit = _FEATURES.get(key)
-    if hit is not None and hit[0] == row["text"]:
-        return hit[1], hit[2]
     text = plain_jp(row["text"]) if side == "jp" else plain_cn(row["text"])
-    value = (text, frozenset(CJK_RE.findall(text)))
-    _FEATURES[key] = (row["text"], value[0], value[1])
-    return value
+    return text, frozenset(CJK_RE.findall(text))
 
 
 # ---------------------------------------------------------------------------
@@ -253,6 +243,31 @@ def mergeable(jp_rows: list[dict], cn_rows: list[dict]) -> bool:
     if len(jp_rows) <= 1 and len(cn_rows) <= 1:
         return True
     return all(kind_class(row["kind"]) not in ("gap", "note-only") for row in jp_rows + cn_rows)
+
+
+def _score_pair_from_features(
+    cn_kind: str,
+    jp_kind: str,
+    cn_text: str,
+    cn_set: frozenset,
+    jp_text: str,
+    jp_set: frozenset,
+) -> float:
+    left_class, right_class = kind_class(cn_kind), kind_class(jp_kind)
+    if left_class != right_class:
+        if {left_class, right_class} <= {"p", "gap", "note-only"}:
+            return -0.6
+        return -0.9
+    if left_class == "h2":
+        return 1.0 if cn_text == jp_text else 0.2
+    if left_class in ("gap", "img"):
+        return 0.9
+    union_len = len(cn_set | jp_set)
+    overlap = len(cn_set & jp_set) / union_len if union_len else 0.0
+    l_cn, l_jp = len(cn_text), len(jp_text)
+    max_len = l_cn if l_cn >= l_jp else l_jp
+    ratio = (l_cn if l_cn <= l_jp else l_jp) / max_len if max_len else 1.0
+    return 0.72 * overlap + 0.28 * ratio
 
 
 def group_score(jp_rows: list[dict], cn_rows: list[dict]) -> float:
@@ -317,6 +332,38 @@ def find_anchors(jp: list[dict], cn: list[dict], radius: int = ANCHOR_RADIUS) ->
 def align_core(jp: list[dict], cn: list[dict], band: int = BAND) -> list[dict]:
     """带状 DP：只走 MOVES 允许的关系组合（同 alignGroupsCore）。"""
     n, m = len(jp), len(cn)
+    jp_feats = [features("jp", row) for row in jp]
+    cn_feats = [features("cn", row) for row in cn]
+    jp_kinds = [row["kind"] for row in jp]
+    cn_kinds = [row["kind"] for row in cn]
+    jp_merge_ok = [kind_class(k) not in ("gap", "note-only") for k in jp_kinds]
+    cn_merge_ok = [kind_class(k) not in ("gap", "note-only") for k in cn_kinds]
+
+    def _local_score(i: int, ni: int, j: int, nj: int) -> float:
+        dj, dc = ni - i, nj - j
+        if dj == 0 or dc == 0:
+            return EMPTY_SCORE
+        if dj == 1 and dc == 1:
+            return _score_pair_from_features(
+                cn_kinds[j], jp_kinds[i],
+                cn_feats[j][0], cn_feats[j][1],
+                jp_feats[i][0], jp_feats[i][1],
+            )
+        if dj == 1:
+            jp_text, jp_set = jp_feats[i]
+        else:
+            jp_text = "\n".join(jp_feats[k][0] for k in range(i, ni))
+            jp_set = jp_feats[i][1].union(*(jp_feats[k][1] for k in range(i + 1, ni)))
+        if dc == 1:
+            cn_text, cn_set = cn_feats[j]
+        else:
+            cn_text = "\n".join(cn_feats[k][0] for k in range(j, nj))
+            cn_set = cn_feats[j][1].union(*(cn_feats[k][1] for k in range(j + 1, nj)))
+        penalty = MERGE_PENALTY * max(0, dj + dc - 2)
+        return _score_pair_from_features(
+            cn_kinds[j], jp_kinds[i], cn_text, cn_set, jp_text, jp_set
+        ) - penalty
+
     negative = -1e9
     dp = [[negative] * (m + 1) for _ in range(n + 1)]
     trace: list[list[tuple | None]] = [[None] * (m + 1) for _ in range(n + 1)]
@@ -332,9 +379,11 @@ def align_core(jp: list[dict], cn: list[dict], band: int = BAND) -> list[dict]:
                     continue
                 if abs(nj - round((ni / max(1, n)) * m)) > band:
                     continue
-                if not mergeable(jp[i:ni], cn[j:nj]):
+                if (step_jp > 1 or step_cn > 1) and (
+                    not all(jp_merge_ok[i:ni]) or not all(cn_merge_ok[j:nj])
+                ):
                     continue
-                score = group_score(jp[i:ni], cn[j:nj])
+                score = _local_score(i, ni, j, nj)
                 candidate = dp[i][j] + score
                 if candidate > dp[ni][nj]:
                     dp[ni][nj] = candidate

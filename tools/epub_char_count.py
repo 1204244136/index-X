@@ -140,6 +140,8 @@ def tag_local(tag: str) -> str:
 
 def strip_ruby(text: str) -> str:
     """删除注音假名 <rt>/<rp>（保留 <rb> 底字内容），避免重复计数或漏记底字。"""
+    if "<r" not in text and "<R" not in text:
+        return text
     text = re.sub(r"<rt\b[^>]*>.*?</rt\s*>|<rt\b[^>]*/>", "", text, flags=re.I | re.S)
     text = re.sub(r"<rp\b[^>]*>.*?</rp\s*>|<rp\b[^>]*/>", "", text, flags=re.I | re.S)
     return text
@@ -265,6 +267,12 @@ class EpubSource:
         if self._zip is not None:
             self._zip.close()
 
+    def __enter__(self) -> "EpubSource":
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        self.close()
+
 
 def spine_xhtml_items(source: "EpubSource") -> list[dict]:
     """解析 OPF，返回按 spine 顺序排列的正文 XHTML 项。
@@ -325,11 +333,10 @@ def is_fixed_layout(item: dict) -> bool:
     return "svg" in item["props_manifest"] or "pre-paginated" in item["props_itemref"]
 
 
-def analyze(source: "EpubSource", item: dict, pages_per: int) -> dict:
+def _analyze_raw(raw: str, item_path: str, pages_per: int) -> dict:
     if pages_per <= 0:
         raise ValueError("pages_per 必须大于 0")
-    raw = source.read(item["path"]).decode("utf-8", errors="replace")
-    stem = Path(item["path"]).stem
+    stem = Path(item_path).stem
     h1 = h1_of(raw)
     txt = text_of(raw)
     sub_components = []
@@ -347,7 +354,7 @@ def analyze(source: "EpubSource", item: dict, pages_per: int) -> dict:
              if sub_components else max(1, math.ceil(all_chars / pages_per)))
     h1_m = re.search(r"(<h1[^>]*>.*?</h1>)", raw, flags=re.S | re.I)
     return {
-        "path": item["path"],
+        "path": item_path,
         "stem": stem,
         "label": h1 or stem,
         "h1_chars": len(text_of(h1_m.group(1))) if h1_m else 0,
@@ -358,30 +365,38 @@ def analyze(source: "EpubSource", item: dict, pages_per: int) -> dict:
     }
 
 
+def analyze(source: "EpubSource", item: dict, pages_per: int) -> dict:
+    if pages_per <= 0:
+        raise ValueError("pages_per 必须大于 0")
+    raw = source.read(item["path"]).decode("utf-8", errors="replace")
+    return _analyze_raw(raw, item["path"], pages_per)
+
+
 def scan_book(path: Path, pages_per: int, include_wrapper: bool,
               min_chars: int, label_map: dict, normalize: bool = True) -> dict:
-    source = EpubSource(path)
-    items = spine_xhtml_items(source)
-    comps, skipped = [], []
-    for it in items:
-        if it["media_type"] != "application/xhtml+xml":
-            continue
-        if "nav" in it["props_manifest"]:
-            continue
-        stem = Path(it["path"]).stem
-        if not include_wrapper and (is_fixed_layout(it) or is_wrapper(stem, it["path"])):
-            skipped.append(stem)
-            continue
-        c = analyze(source, it, pages_per)
-        if c["all_chars"] == 0:
-            skipped.append(stem)
-            continue
-        if c["all_chars"] < min_chars:
-            skipped.append(stem)
-            continue
-        if label_map:
-            c["label"] = label_map.get(stem) or label_map.get(it["path"]) or c["label"]
-        comps.append(c)
+    with EpubSource(path) as source:
+        items = spine_xhtml_items(source)
+        comps, skipped = [], []
+        for it in items:
+            if it["media_type"] != "application/xhtml+xml":
+                continue
+            if "nav" in it["props_manifest"]:
+                continue
+            stem = Path(it["path"]).stem
+            if not include_wrapper and (is_fixed_layout(it) or is_wrapper(stem, it["path"])):
+                skipped.append(stem)
+                continue
+            c = analyze(source, it, pages_per)
+            if c["all_chars"] == 0:
+                skipped.append(stem)
+                continue
+            if c["all_chars"] < min_chars:
+                skipped.append(stem)
+                continue
+            if label_map:
+                c["label"] = label_map.get(stem) or label_map.get(it["path"]) or c["label"]
+            comps.append(c)
+        book_name = source.book_name
     if normalize:
         for c in comps:
             c["label"] = normalize_label(c["label"])
@@ -389,7 +404,7 @@ def scan_book(path: Path, pages_per: int, include_wrapper: bool,
     tot_all = sum(c["all_chars"] for c in comps)
     tot_cjk = sum(c["cjk_chars"] for c in comps)
     return {
-        "book": source.book_name,
+        "book": book_name,
         "pages_per": pages_per,
         "components": comps,
         "skipped": skipped,

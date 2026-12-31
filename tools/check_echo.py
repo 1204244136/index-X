@@ -56,8 +56,10 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ProcessPoolExecutor
 import difflib
 import hashlib
+import os
 import re
 import sys
 from collections import Counter, defaultdict
@@ -347,9 +349,9 @@ def sim_pairs(rows: list[dict], n: int, threshold: float) -> list[tuple[dict, di
     """
     docs = [r for r in rows
             if len(norm_jp(r["jp"])) >= 20 and not LONG_VOWEL.search(r["jp"])]
+    doc_norms = [norm_jp(r["jp"]) for r in docs]
     inverted: dict[str, tuple[set[int], set[int]]] = defaultdict(lambda: (set(), set()))
-    for idx, row in enumerate(docs):
-        key = norm_jp(row["jp"])
+    for idx, key in enumerate(doc_norms):
         # 覆盖所有起点，避免单字插入/删除翻转奇偶性后丢失全部公共键。
         for k in range(len(key) - n + 1):
             inverted[key[k:k + n]][k % 2].add(idx)
@@ -364,17 +366,25 @@ def sim_pairs(rows: list[dict], n: int, threshold: float) -> list[tuple[dict, di
             continue
         ordered = sorted(idxs)
         for a in range(len(ordered)):
+            ia = ordered[a]
+            na = doc_norms[ia]
+            la = len(na)
             for b in range(a + 1, len(ordered)):
-                pair = (ordered[a], ordered[b])
+                ib = ordered[b]
+                pair = (ia, ib)
                 if pair in seen:
                     continue
                 seen.add(pair)
-                left, right = docs[pair[0]], docs[pair[1]]
-                ratio = difflib.SequenceMatcher(
-                    None, norm_jp(left["jp"]), norm_jp(right["jp"])
-                ).ratio()
+                nb = doc_norms[ib]
+                lb = len(nb)
+                if (2.0 * (la if la < lb else lb)) / (la + lb) < threshold:
+                    continue
+                sm = difflib.SequenceMatcher(None, na, nb)
+                if sm.quick_ratio() < threshold:
+                    continue
+                ratio = sm.ratio()
                 if ratio >= threshold:
-                    out.append((left, right, ratio))
+                    out.append((docs[ia], docs[ib], ratio))
     out.sort(key=lambda x: -x[2])
     return out
 
@@ -712,11 +722,13 @@ def pattern_echo_pairs(rows: list[dict], *, window: int = 6, min_span: int = 5,
     for items in by_file.values():
         ordered = sorted(items, key=lambda row: int(row["line"]))
         norms = [norm_jp(row["jp"]) for row in ordered]
+        cn_norms = [norm_cn(row["cn"]) for row in ordered]
         indexes = [_gram_positions(text) for text in norms]
         for i, left in enumerate(ordered):
             a = norms[i]
             if len(a) < min_span or LONG_VOWEL.search(left["jp"]) or _is_onomatopoeia(a):
                 continue
+            cn_a_norm = cn_norms[i]
             for j in range(i + 1, min(i + 1 + window, len(ordered))):
                 right = ordered[j]
                 gap = int(right["line"]) - int(left["line"])
@@ -728,7 +740,8 @@ def pattern_echo_pairs(rows: list[dict], *, window: int = 6, min_span: int = 5,
                 if min(len(a), len(b)) > max_short:
                     # 两端都超过短句上限：不属本类的两个盲区（长行对交给类 2）。
                     continue
-                if norm_cn(left["cn"]) == norm_cn(right["cn"]):
+                cn_b_norm = cn_norms[j]
+                if cn_a_norm == cn_b_norm:
                     continue
                 length, i_a, i_b = _longest_common_span(a, b, indexes[j])
                 if length < min_span:
@@ -756,8 +769,8 @@ def pattern_echo_pairs(rows: list[dict], *, window: int = 6, min_span: int = 5,
                     continue
                 if _covered_by_class1(left["jp"], right["jp"], min_frag):
                     continue
-                cn_span_a = _mapped_cn(norm_cn(left["cn"]), len(a), i_a, length)
-                cn_span_b = _mapped_cn(norm_cn(right["cn"]), len(b), i_b, length)
+                cn_span_a = _mapped_cn(cn_a_norm, len(a), i_a, length)
+                cn_span_b = _mapped_cn(cn_b_norm, len(b), i_b, length)
                 diff_a = diff_b = ""
                 evidence = ""
                 x, y, swap_kind = _single_content_swap(
@@ -936,6 +949,7 @@ def clause_echo_pairs(rows: list[dict], *, min_span: int = 10, min_share: float 
     """
     segs: list[tuple[int, str, bool, int, int]] = []
     full_norms = [norm_jp(row["jp"]) for row in rows]
+    cn_norms = [norm_cn(row["cn"]) for row in rows]
     for r_idx, row in enumerate(rows):
         if LONG_VOWEL.search(row["jp"]):
             continue
@@ -944,6 +958,7 @@ def clause_echo_pairs(rows: list[dict], *, min_span: int = 10, min_share: float 
             segs.append((r_idx, seg, in_quote, offset, full_len))
 
     inv: dict[str, list[int]] = defaultdict(list)
+    seg_gram_cache: dict[int, dict[str, list[int]]] = {}
     for s_idx, (_, seg, _, _, _) in enumerate(segs):
         for pos in range(len(seg) - PATTERN_GRAM + 1):
             inv[seg[pos:pos + PATTERN_GRAM]].append(s_idx)
@@ -964,13 +979,17 @@ def clause_echo_pairs(rows: list[dict], *, min_span: int = 10, min_share: float 
         if ra == rb or not (qa or qb):
             continue
         row_a, row_b = rows[ra], rows[rb]
-        if norm_cn(row_a["cn"]) == norm_cn(row_b["cn"]):
+        if cn_norms[ra] == cn_norms[rb]:
             continue
         row_pair = tuple(sorted(((row_a["file"], int(row_a["line"])),
                                  (row_b["file"], int(row_b["line"])))))
         if excluded_pairs and row_pair in excluded_pairs:
             continue
-        length, ia, ib = _longest_common_span(sa, sb)
+        idx_b = seg_gram_cache.get(sj)
+        if idx_b is None:
+            idx_b = _gram_positions(sb)
+            seg_gram_cache[sj] = idx_b
+        length, ia, ib = _longest_common_span(sa, sb, idx_b)
         if length < PATTERN_GRAM:
             continue
         best_r = _gap_extend(sa[ia + length:], sb[ib + length:], max_gap=max_gap)
@@ -1002,8 +1021,8 @@ def clause_echo_pairs(rows: list[dict], *, min_span: int = 10, min_share: float 
         span_b_start = off_b + (ib - best_l[2] - best_l[0] if best_l[0] else ib)
         span_a_len = total + best_l[1] + best_r[1]
         span_b_len = total + best_l[2] + best_r[2]
-        cn_w_a = _mapped_cn(norm_cn(row_a["cn"]), flen_a, span_a_start, span_a_len, pad=4)
-        cn_w_b = _mapped_cn(norm_cn(row_b["cn"]), flen_b, span_b_start, span_b_len, pad=4)
+        cn_w_a = _mapped_cn(cn_norms[ra], flen_a, span_a_start, span_a_len, pad=4)
+        cn_w_b = _mapped_cn(cn_norms[rb], flen_b, span_b_start, span_b_len, pad=4)
         if _cn_clauses_consistent(row_a, row_b, cn_w_a, cn_w_b):
             continue
         key = (min(ra, rb), max(ra, rb))
@@ -1867,6 +1886,12 @@ def render(work: str, rows: list[dict], report: dict) -> tuple[str, str]:
     return "\n".join(lines) + "\n", summary
 
 
+def _load_pairs_worker(task: tuple[str, Path, Path]) -> tuple[str, list[dict], list[str]]:
+    work, cn_root, jp_root = task
+    rows, work_notes = load_pairs(work, cn_root, jp_root)
+    return work, rows, work_notes
+
+
 def convention_stats(patterns: list[str], words: list[str], cn_root: Path, jp_root: Path,
                      books: list[str] | None = None) -> dict:
     """统计若干日文模式在全库的匹配行，以及中文侧落在给定词表上的分布。
@@ -1875,8 +1900,7 @@ def convention_stats(patterns: list[str], words: list[str], cn_root: Path, jp_ro
     这是给「取形方向」提供全局依据的只读查询，不做任何判定。
     """
     group_res = [(p, re.compile(p)) for p in patterns]
-    # 词条按正则解释：中文的说法在句中会被助词隔开（「叹气」多写作「叹了口气」），
-    # 逐字串比对会大面积漏判（实测按字面比对时 92.5% 的行落进「未分类」）。
+    # 词条按正则解释，避免中文助词隔开导致字面漏判。
     word_res = [(w, re.compile(w)) for w in words]
     groups = [
         {"pattern": p, "hits": 0, "words": defaultdict(int), "other": 0,
@@ -1896,8 +1920,14 @@ def convention_stats(patterns: list[str], words: list[str], cn_root: Path, jp_ro
             notes.append(f"日文根目录不存在：{jp_root}")
         if not notes:
             notes.append("中日作品目录无交集，未取到可靠配对行")
-    for work in works:
-        rows, work_notes = load_pairs(work, cn_root, jp_root)
+    tasks = [(work, cn_root, jp_root) for work in works]
+    if len(tasks) >= 8:
+        workers = min(8, os.cpu_count() or 1, len(tasks))
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            loaded = list(pool.map(_load_pairs_worker, tasks))
+    else:
+        loaded = [_load_pairs_worker(task) for task in tasks]
+    for work, rows, work_notes in loaded:
         notes.extend(work_notes)
         if not rows:
             skipped_works.append(work)
@@ -1910,9 +1940,8 @@ def convention_stats(patterns: list[str], words: list[str], cn_root: Path, jp_ro
             partial_works.append(work)
         matched = False
         for row in rows:
-            # 注音剥除会在 `<ruby>` 边界留下空白（日文行里写成 `呆 れ たように`），
-            # 否则用户得自己写 `呆\s*れ`；匹配一律按连续文本，正则里不必带 \s。
-            probe = re.sub(r"\s+", "", row["jp"])
+            # 注音剥除会在 `<ruby>` 边界留下空白；按连续文本匹配，正则里不必带 \s。
+            probe = WS_COMPACT_RE.sub("", row["jp"])
             idx = next((i for i, (_, rx) in enumerate(group_res) if rx.search(probe)), None)
             if idx is None:
                 continue

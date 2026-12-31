@@ -16,12 +16,26 @@ from pathlib import Path
 
 from epub_ids import book_id, header_of, work_id
 from alignment_rules import TEXTUAL_IMAGE_HEADERS
-from audit_risk import audit_risk_details, load_ruling_anchor_rules, load_ruling_terms
 from japanese_lookup import source_index, to_ruby_markup
-from xhtml_text import physical_lines, strip_rt_and_tags
-from proofread_review import minimal_diff, to_text
+from xhtml_text import physical_lines, strip_rt_and_tags, text_of as _xhtml_text_of
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def to_text(fragment: str) -> str:
+    """XHTML 片段 -> 纯文本，保持与 xhtml_text.text_of 同一口径。"""
+    return _xhtml_text_of(fragment.encode("utf-8"))
+
+
+def minimal_diff(old: str, new: str) -> tuple[str, str]:
+    """剥掉公共前后缀，返回 (旧差异, 新差异)。"""
+    i = 0
+    while i < min(len(old), len(new)) and old[i] == new[i]:
+        i += 1
+    j = 0
+    while j < min(len(old), len(new)) - i and old[len(old) - 1 - j] == new[len(new) - 1 - j]:
+        j += 1
+    return old[i:len(old) - j], new[i:len(new) - j]
 REPORT_BASE = REPO_ROOT / ".cache" / "epub-work" / "proofread-review"
 MANIFEST_COLUMNS = ("item_id", "commit", "work", "file", "line", "old", "new",
                     "source_grade", "effective_grade", "parent_id")
@@ -86,11 +100,8 @@ def require_report_target(path: Path | str) -> Path:
 
 
 def sha256_file(path: Path | str) -> str:
-    digest = hashlib.sha256()
     with Path(path).open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def _read_tsv(path: Path, required: tuple[str, ...]) -> list[dict]:
@@ -576,12 +587,30 @@ def prepare_session(report_root: Path | str, *, jp_base: Path | str, cn_base: Pa
     return dict(session, applied=apply, session_path=str(root / "session.json"))
 
 
-def _packet_path(root: Path, part: dict) -> Path:
+def _require_verified_child(verified_root: Path, rel_parts: tuple[str, ...]) -> Path:
+    """Validate a relative path inside an already-verified report directory without re-walking ancestors."""
+    current = verified_root
+    for part in rel_parts:
+        if not part or part in (".", "..") or "/" in part or "\\" in part:
+            raise ValueError(f"报告子路径无效：{part!r}")
+        current = current / part
+        is_junction = getattr(current, "is_junction", lambda: False)
+        if current.is_symlink() or is_junction():
+            raise ValueError(f"报告路径不能经过符号链接或 junction：{current}")
+    resolved = current.resolve()
+    if not _inside(resolved, verified_root):
+        raise ValueError("packet 路径逃逸报告目录")
+    return resolved
+
+
+def _packet_path(root: Path, part: dict, *, packets_dir: Path | None = None) -> Path:
     sid = part.get("slice_id", "")
     if not isinstance(sid, str) or not SLICE_ID.fullmatch(sid):
         raise ValueError("冻结 session 的 slice_id 无效")
     if part.get("packet") != f"slices/packets/{sid}.json":
         raise ValueError(f"冻结 packet 路径无效：{sid}")
+    if packets_dir is not None:
+        return _require_verified_child(packets_dir, (f"{sid}.json",))
     path = require_report_target(root / part["packet"])
     if not _inside(path, root):
         raise ValueError("packet 路径逃逸报告目录")
@@ -629,10 +658,11 @@ def load_review(report_root: Path | str, *, verify_sources: bool = True) -> Load
     seen = set()
     seen_ids: list[str] = []
     packets = {}
+    packets_dir = _require_verified_child(root, ("slices", "packets")) if slices else None
     for part in slices:
         if not isinstance(part, dict):
             raise ValueError("冻结切片格式无效")
-        path = _packet_path(root, part)
+        path = _packet_path(root, part, packets_dir=packets_dir)
         if part["slice_id"].casefold() in seen:
             raise ValueError("冻结 slice_id 重复")
         seen.add(part["slice_id"].casefold())
@@ -799,6 +829,7 @@ _DETAIL_HINT_FLAGS = frozenset({"ruling_regress", "controlled_term"})
 
 @functools.lru_cache(maxsize=2)
 def _default_ruling_rules(rulings_path: str) -> tuple[list[tuple[str, str, str]], list[dict]]:
+    from audit_risk import load_ruling_anchor_rules, load_ruling_terms
     return load_ruling_terms(rulings_path), load_ruling_anchor_rules(rulings_path)
 
 
@@ -808,6 +839,7 @@ def _render_risk_hints(item: dict) -> list[str]:
     flags = set(item.get("flags") or ())
     if not (flags & _DETAIL_HINT_FLAGS):
         return []
+    from audit_risk import audit_risk_details
     jp_plain = " ".join(ev.get("plain", "") for ev in item.get("evidence") or () if ev.get("plain"))
     ruling_terms, ruling_anchors = _default_ruling_rules(
         str(REPO_ROOT / "docs" / "translation-name-rulings.md")
