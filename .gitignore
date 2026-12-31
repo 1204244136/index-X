@@ -1,5 +1,7 @@
 # 各工作树的独立缓存与报告均留在本地
 .cache/
+.pytest_cache/
+.ruff_cache/
 .venv/
 .venv-vector/
 .venv-typeset/
@@ -13,7 +15,9 @@ typeset/inbox/*.jpg
 typeset/inbox/*.jpeg
 typeset/inbox/*.png
 typeset/inbox/*.webp
-typeset/inbox/*.psd
+typeset/inbox/*.gif
+typeset/inbox/*.bmp
+typeset/inbox/*.avif
 typeset/**/*.psd
 *.log
 *.epub

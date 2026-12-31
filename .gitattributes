@@ -6,7 +6,7 @@
 #    归一化后的内容相同，Git 的索引仍可能保留旧大小，导致 status 显示 M。
 # 2. 二进制文件与 EPUB 关键文件（mimetype）显式禁止任何转换，
 #    防止行尾处理损坏图片或 EPUB 打包必需的无尾随换行文件。
-# 3. 本仓库文本全部为 UTF-8（tools/pull.ps1 带 BOM），无 UTF-16，
+# 3. 本仓库文本全部为 UTF-8（tools/pull.ps1 与 typeset/**/*.jsx 带 UTF-8 BOM），无 UTF-16，
 #    文本转换安全。
 
 # 默认只转换 Git 识别出的文本，显式 binary 的文件始终按原始字节处理。
@@ -28,6 +28,7 @@
 *.jsx   text eol=lf
 *.sh    text eol=lf
 *.bat   text eol=lf
+.githooks/* text eol=lf
 # 配置与文档
 *.md    text eol=lf
 *.txt   text eol=lf
@@ -35,7 +36,6 @@
 *.yaml  text eol=lf
 *.json  text eol=lf
 *.toml  text eol=lf
-*.mdc   text eol=lf
 *.tsv   text eol=lf
 *.csv   text eol=lf
 .gitignore text eol=lf

@@ -1,7 +1,14 @@
 root = true
 
 [*]
+charset = utf-8
 end_of_line = lf
+
+[tools/pull.ps1]
+charset = utf-8-bom
+
+[typeset/**/*.jsx]
+charset = utf-8-bom
 
 # EPUB 的 mimetype 必须精确等于 application/epub+zip。
 [mimetype]
