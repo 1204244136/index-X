@@ -36,7 +36,7 @@
 
 - 导入、重建或预处理 EPUB 时，图片资源文件名必须带完整作品号前缀，格式为 `<作品号>-<原稳定图片名>.<扩展名>`。例如 `i-030.jpg` → `S4_05-i-030.jpg`、`kuchie-001.jpg` → `S4_05-kuchie-001.jpg`、`cover.jpg` → `S4_05-cover.jpg`。
 - 作品号之后保留源图片的稳定语义名、大小写、页码和扩展名；不得仅依据图片出现在哪个分页 XHTML 中猜测内容序，也不得把同一图片的多处引用误当成多个配对单元。经人工确认角色后，可以按既有档案约定命名为 `Cover`、`IllustrationsN`、`i-NNN` 等。
-- 图片重命名后必须同步更新 XHTML、OPF、NCX、nav、CSS 和 SVG 中的引用。预处理与发布前验证必须阻断无作品号图片、悬空资源引用、XML 语法错误和不合法 EPUB 容器，不得只检查正文 XHTML 的标题槽位。
+- 图片重命名后必须同步更新 XHTML、OPF、NCX、nav、CSS 和 SVG 中的引用；对应的资源与容器门禁见 [EPUB 成品构成规范](epub-artifact-spec.md) 与 [工具合同](../tools/README.md)。
 
 ## 4. 机器判定
 

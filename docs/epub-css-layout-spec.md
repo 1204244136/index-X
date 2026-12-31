@@ -14,7 +14,7 @@
 
 ## 3. 分页类 `.pb` 强声明与连续插图隔离
 
-全库样式表必须显式声明 `.pb`（`page-break-before: always; -webkit-column-break-before: always; break-before: column;`），并配套声明 `p:has(> img) + p:has(> img)` 规则，保证彩页集中页（`Illustrations.xhtml`）等连续多图场景下每图自动独占一整页/整列，杜绝翻页露边；正文中的跨整页插图、章尾插图应配合 `class="center pb"` 使用。
+全库样式表必须显式声明 `.pb`（`page-break-before: always; -webkit-column-break-before: always; break-before: column;`），并配套声明 `p:has(> img) + p:has(> img)` 规则，保证彩页集中页（`Illustrations.xhtml`）等连续多图场景下每图自动独占一整页/整列，杜绝翻页露边；正文中的跨整页插图、章尾插图应配合 `class="center pb"` 或 `class="fit pb"` 使用（见 [EPUB 结构规范 §5](epub-structure-spec.md#5-换页衔接与场景分隔)）。
 
 ## 4. 篇首 `<svg>` 独立分列
 
