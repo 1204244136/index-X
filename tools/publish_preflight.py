@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import posixpath
 import sys
 import subprocess
 from concurrent.futures import ProcessPoolExecutor
@@ -49,39 +50,20 @@ from check_translation_spec import audit_book as audit_translation_spec
 from epub_ids import book_id
 from notes_core import NOTEFILE_RE
 from package_cache_epubs import PackageError, validate_book
-from sync_core import CATALOG_DATA_PATH, current_git_branch, japanese_reference, preview_books
+from sync_core import (
+    CATALOG_DATA_PATH,
+    SIDE_PREFIXES as _SIDE_PREFIXES,
+    current_git_branch,
+    japanese_reference,
+    parse_only_books as _parse_only_books_shared,
+    preview_books,
+)
 from text_norm import BOLD_RULE_ID, audit_xhtml_text
-
-_SIDE_PREFIXES: dict[str, str] = {
-    "chinese-text": "chinese-text",
-    "japanese-text": "japanese-text",
-    "chinese": "chinese-text",
-    "japanese": "japanese-text",
-}
 
 
 def parse_only_books(raw: str) -> list[str]:
     """解析逗号分隔的 `side/书目录`，归一化侧前缀并拒绝缺前缀或空值。"""
-    keys: list[str] = []
-    seen: set[str] = set()
-    for item in raw.split(","):
-        entry = item.strip()
-        if not entry:
-            continue
-        side, sep, book = entry.partition("/")
-        if not sep or not book.strip():
-            raise ValueError(f"项缺少 'side/书目录' 结构：{entry!r}")
-        prefix = _SIDE_PREFIXES.get(side.strip())
-        if prefix is None:
-            allowed = "／".join(_SIDE_PREFIXES)
-            raise ValueError(f"side 前缀 {side.strip()!r} 无法识别（可用：{allowed}）：{entry!r}")
-        normalized = f"{prefix}/{book.strip()}"
-        if normalized not in seen:
-            seen.add(normalized)
-            keys.append(normalized)
-    if not keys:
-        raise ValueError("不能为空")
-    return keys
+    return _parse_only_books_shared(raw, allow_empty=False)
 
 
 def _validate_single_book(task: tuple[str, str, Path, bool]) -> list[str]:
@@ -91,13 +73,23 @@ def _validate_single_book(task: tuple[str, str, Path, bool]) -> list[str]:
         snapshot = load_book_snapshot(book)
         if snapshot.escaped_paths:
             raise PackageError(f"resource escapes book directory: {snapshot.escaped_paths[0]}")
-        validate_book(book, entries=snapshot.entries)
+        validate_book(
+            book,
+            entries=snapshot.entries,
+            parsed_xml=snapshot.parsed_xml,
+            parse_errors=snapshot.parse_errors,
+        )
         if side == "chinese-text":
             checks = set(CHECK_ORDER) - {"template"} if has_jp_root else None
             findings, _counts, _exempt, _covered = audit_book(book, checks, snapshot=snapshot)
             book_problems.extend(f"{key}: {f[0]} {f[2]} {f[5]}" for f in findings if f[4] == "error")
+            text_prefix = "OEBPS/Text/"
+            text_by_name: dict[str, str] = {}
             for rel in snapshot.all_xhtml_rels:
-                hits, reason = audit_xhtml_text(snapshot.get_text(rel))
+                xhtml_text = snapshot.get_text(rel)
+                if rel.startswith(text_prefix) and "/" not in rel[len(text_prefix):]:
+                    text_by_name[posixpath.basename(rel)] = xhtml_text
+                hits, reason = audit_xhtml_text(xhtml_text)
                 if reason:
                     book_problems.append(f"{key}: text-norm {rel} {reason}")
                     continue
@@ -109,13 +101,19 @@ def _validate_single_book(task: tuple[str, str, Path, bool]) -> list[str]:
                     )
             text = book / "OEBPS" / "Text"
             if text.is_dir():
-                for note in sorted(p for p in text.iterdir() if p.is_file() and NOTEFILE_RE.match(p.name)):
-                    _entry, issues = check_book(book.name, str(text), note.name)
-                    book_problems.extend(f"{key}: {note.name} {issue}" for issue in issues)
+                opf_root = snapshot.get_xml("OEBPS/content.opf")
+                for note_name in sorted(name for name in text_by_name if NOTEFILE_RE.match(name)):
+                    _entry, issues = check_book(
+                        book.name, str(text), note_name,
+                        opf_root=opf_root, text_by_name=text_by_name,
+                    )
+                    book_problems.extend(f"{key}: {note_name} {issue}" for issue in issues)
                 # 翻译规范 error 级接入阻断（`docs/translation-spec.md` 七的
                 # P1–P26）。warning／info 只报告、不阻断：P7／P9／P15／P16 一类
                 # 属提示级，P23（译注起句）等存量批次项也在此列。
-                for fn, ln, cat, sev, msg, ex in audit_translation_spec(text, errors_only=True):
+                for fn, ln, cat, sev, msg, ex in audit_translation_spec(
+                    text, errors_only=True, text_by_name=text_by_name
+                ):
                     if sev == "error":
                         book_problems.append(f"{key}: {fn}:{ln} {cat} {msg}{ex}")
     except (OSError, UnicodeError, PackageError, ValueError) as exc:
@@ -209,14 +207,25 @@ def validate_publication(cn_root: Path, jp_root: Path | None = None,
             continue
         problems.append(f"chinese-text/{name}: identifier-unique {msg}")
     term_result = None
+    lines_cache: dict[Path, list[str]] = {}
     if require_reference and jp_root is None:
         problems.append("完整双语预检需要日文参考，请指定 --jp-root")
     if jp_root is not None:
         if not jp_root.is_dir():
             problems.append(f"日文参考目录不存在：{jp_root}")
         else:
-            lines_cache: dict[Path, list[str]] = {}
             pair_struct_cache: dict[tuple[Path, Path], list[str]] = {}
+            headers_cache: dict[tuple[Path, bool], dict[str, Path]] = {}
+            cn_books_map = {book_id(b.name): b for b in cn_books if book_id(b.name)}
+            jp_books_map = {
+                book_id(b.name): b for b in side_books.get("japanese-text", []) if book_id(b.name)
+            }
+            if selected is not None:
+                from epub_ids import japanese_book_id as _jp_wid
+                target_jp_ids = {_jp_wid(w) for w in work_ids}
+                jp_books_map = {k: v for k, v in jp_books_map.items() if k in target_jp_ids}
+            else:
+                cn_books_map = {book_id(b.name): b for b in all_cn_books if book_id(b.name)}
             try:
                 _rows, bad, _checked = audit_roots(
                     cn_root,
@@ -224,6 +233,8 @@ def validate_publication(cn_root: Path, jp_root: Path | None = None,
                     work_ids if selected is not None else None,
                     lines_cache=lines_cache,
                     pair_struct_cache=pair_struct_cache,
+                    cn_books=cn_books_map,
+                    jp_books=jp_books_map,
                 )
                 problems.extend(f"{r[1]} {r[2]}: {r[5]}" for r in bad)
             except (OSError, UnicodeError, ValueError) as exc:
@@ -238,6 +249,9 @@ def validate_publication(cn_root: Path, jp_root: Path | None = None,
                         cn_ids,
                         lines_cache=lines_cache,
                         pair_struct_cache=pair_struct_cache,
+                        cn_books={k: v for k, v in cn_books_map.items() if k in cn_ids},
+                        jp_books=jp_books_map,
+                        headers_cache=headers_cache,
                     )
                 term_rows = term_result.rows if term_result is not None else []
                 problems.extend(
@@ -258,6 +272,9 @@ def validate_publication(cn_root: Path, jp_root: Path | None = None,
                         cn_ids,
                         lines_cache=lines_cache,
                         pair_struct_cache=pair_struct_cache,
+                        cn_books={k: v for k, v in cn_books_map.items() if k in cn_ids},
+                        jp_books=jp_books_map,
+                        headers_cache=headers_cache,
                     )
                     problems.extend(
                         f"{r['book']} {r['file']}:{r['line']} 疑似整句截断（{r['detail']}）"
@@ -296,6 +313,7 @@ def validate_publication(cn_root: Path, jp_root: Path | None = None,
                 books=selected_ids,
                 check_jp=has_jp_ref,
                 check_cn=True,
+                lines_cache=lines_cache,
             )
             for err in illu_errs:
                 problems.append(f"插图映射格式错误：{err}")

@@ -59,8 +59,11 @@ from sync_core import (  # noqa: E402
     missing_baseline_sides,
     onedrive_book_matches_cache,
     onedrive_book_matches_dir,
+    parse_only_books as _parse_only_books_list,
     publication_scope,
     read_pull_state,
+    SIDE_MAP,
+    SIDE_PREFIXES,
     upload_block_reason,
 )
 
@@ -68,13 +71,6 @@ REPO_ROOT = TOOLS_DIR.parent
 DEFAULT_CACHE = REPO_ROOT / ".cache" / "epub-work"
 DEFAULT_EPUB = REPO_ROOT / "EPUB"
 
-SIDE_MAP = {"chinese": "chinese-text", "japanese": "japanese-text"}
-# `--only-books` 的 side 前缀：正式目录名与 `--side` 简写都收，统一归一化成目录名。
-# 只写简写会被当成不存在的键而把范围判空，因此这里显式建表并在解析时校验。
-SIDE_PREFIXES: dict[str, str] = {
-    **{side: side for side in SIDE_DIRECTORIES},
-    **SIDE_MAP,
-}
 DIRECTION_LABELS = {
     "A": "流程 A：OneDrive -> 缓存 + EPUB/",
     "B": "流程 B：缓存 -> EPUB/ + OneDrive",
@@ -222,28 +218,8 @@ def in_scope(book_key: str, args: argparse.Namespace) -> bool:
 
 
 def parse_only_books(raw: str) -> set[str]:
-    """解析逗号分隔的 `side/书目录`，返回归一化后的书键集合。
-
-    side 接受缓存侧目录名（`chinese-text`／`japanese-text`）与 `--side` 简写
-    （`chinese`／`japanese`）。无法识别的前缀或缺失 `side/` 结构一律抛
-    ValueError——这些写法会让范围判空，静默退化比报错更难排查。
-    """
-    books: set[str] = set()
-    for item in raw.split(","):
-        item = item.strip()
-        if not item:
-            continue
-        side, sep, book = item.partition("/")
-        if not sep or not book.strip():
-            raise ValueError(f"项缺少 'side/书目录' 结构：{item!r}")
-        prefix = SIDE_PREFIXES.get(side.strip())
-        if prefix is None:
-            allowed = "／".join(SIDE_PREFIXES)
-            raise ValueError(
-                f"side 前缀 {side.strip()!r} 无法识别（可用：{allowed}）：{item!r}"
-            )
-        books.add(f"{prefix}/{book.strip()}")
-    return books
+    """解析逗号分隔的 `side/书目录`，返回归一化后的书键集合。"""
+    return set(_parse_only_books_list(raw, allow_empty=True))
 
 
 def book_keys(scanned: dict[str, str]) -> set[str]:

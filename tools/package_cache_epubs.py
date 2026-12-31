@@ -16,7 +16,12 @@ if __package__:
 else:
     from cli_output import configure_output
 from epub_ids import book_id
-from epub_structure import XML_SUFFIXES, artifact_contract_issues, container_contract_issues
+from epub_structure import (
+    XML_SUFFIXES,
+    artifact_contract_issues,
+    container_contract_issues,
+    walk_book_entries,
+)
 from path_safety import EXTRACT_DIR_PREFIX
 
 
@@ -45,41 +50,19 @@ def is_within(path: Path, parent: Path) -> bool:
 
 def _collect_book_entries(book: Path, *, read_text_bytes: bool = True) -> dict[str, bytes]:
     """收集书目录内条目；可选跳过读取文本字节（供已预检书籍快速打包）。"""
-    book_root = book.resolve()
-    entries: dict[str, bytes] = {}
-    stack: list[tuple[Path, str]] = [(book, "")]
-    while stack:
-        current_dir, rel_prefix = stack.pop()
-        with os.scandir(current_dir) as it:
-            for entry in it:
-                name = entry.name
-                if name.casefold().startswith(EXTRACT_DIR_PREFIX):
-                    continue
-                rel = f"{rel_prefix}{name}"
-                is_link = entry.is_symlink()
-                is_junction = entry.is_junction() if hasattr(entry, "is_junction") else False
-                if entry.is_dir(follow_symlinks=False):
-                    if is_link or is_junction:
-                        resolved = Path(entry.path).resolve()
-                        if not resolved.is_relative_to(book_root):
-                            raise PackageError(f"resource escapes book directory: {entry.path}")
-                    stack.append((Path(entry.path), f"{rel}/"))
-                    continue
-                if is_link or is_junction:
-                    resolved = Path(entry.path).resolve()
-                    if not resolved.is_relative_to(book_root):
-                        raise PackageError(f"resource escapes book directory: {entry.path}")
-                if not entry.is_file():
-                    continue
-                lower = name.lower()
-                if read_text_bytes and (rel == "mimetype" or lower.endswith(XML_SUFFIXES) or lower.endswith(".css")):
-                    entries[rel] = Path(entry.path).read_bytes()
-                else:
-                    entries[rel] = b""
+    _files_rel, entries, escaped = walk_book_entries(book, read_text_bytes=read_text_bytes)
+    if escaped:
+        raise PackageError(f"resource escapes book directory: {escaped[0]}")
     return entries
 
 
-def validate_book(book: Path, *, entries: dict[str, bytes] | None = None) -> None:
+def validate_book(
+    book: Path,
+    *,
+    entries: dict[str, bytes] | None = None,
+    parsed_xml: dict | None = None,
+    parse_errors: dict[str, str] | None = None,
+) -> None:
     if entries is None:
         mimetype = book / "mimetype"
         container = book / "META-INF" / "container.xml"
@@ -97,7 +80,10 @@ def validate_book(book: Path, *, entries: dict[str, bytes] | None = None) -> Non
             raise PackageError("mimetype must contain exactly application/epub+zip")
         if "META-INF/container.xml" not in entries:
             raise PackageError("missing META-INF/container.xml")
-    issues = container_contract_issues(entries) + artifact_contract_issues(entries, book_id(book.name))
+    issues = (
+        container_contract_issues(entries, parsed_xml=parsed_xml, parse_errors=parse_errors)
+        + artifact_contract_issues(entries, book_id(book.name), parsed_xml=parsed_xml, parse_errors=parse_errors)
+    )
     if issues:
         raise PackageError("; ".join(f"{name}: {message}" for name, message in issues[:10]))
 

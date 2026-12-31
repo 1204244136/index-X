@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import os
 import re
 import subprocess
 import sys
@@ -107,6 +108,10 @@ def _split_md_row(line: str) -> list[str]:
 
 
 def _line_plain(raw_line: str) -> str:
+    if "<" not in raw_line and "&" not in raw_line:
+        return raw_line
+    if "<" not in raw_line:
+        return html.unescape(raw_line)
     without_ruby = _RT_RP_RE.sub("", raw_line)
     plain = _TAG_RE.sub("", without_ruby)
     return html.unescape(plain)
@@ -339,19 +344,37 @@ def image_dir(vol_dir: Path) -> Path | None:
 class _SideCache:
     """单次检查的卷目录、XHTML 纯文本与图片清单缓存。"""
 
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, *, lines_cache: dict[Path, list[str]] | None = None):
         self.root = root
+        self._ext_lines = lines_cache
+        self._vol_index: dict[str, Path] | None = None
         self._vols: dict[str, Path | None] = {}
         self._xdirs: dict[str, Path | None] = {}
         self._idirs: dict[str, Path | None] = {}
         self._imgs: dict[str, set[str]] = {}
         self._lines: dict[Path, list[str]] = {}
         self._norms: dict[Path, list[str]] = {}
+        self._plains: dict[Path, list[str]] = {}
         self._vol_xhtmls: dict[str, list[Path]] = {}
+
+    def _ensure_vol_index(self) -> dict[str, Path]:
+        if self._vol_index is None:
+            idx: dict[str, Path] = {}
+            if self.root.is_dir():
+                entries = sorted(
+                    (e for e in os.scandir(self.root) if e.is_dir()),
+                    key=lambda e: e.name,
+                )
+                for e in entries:
+                    wid = book_id(e.name)
+                    if wid and e.name.startswith(f"【{wid}】"):
+                        idx.setdefault(wid, Path(e.path))
+            self._vol_index = idx
+        return self._vol_index
 
     def vol(self, vol_id: str) -> Path | None:
         if vol_id not in self._vols:
-            self._vols[vol_id] = volume_dir(self.root, vol_id)
+            self._vols[vol_id] = self._ensure_vol_index().get(vol_id)
         return self._vols[vol_id]
 
     def xdir(self, vol_id: str) -> Path | None:
@@ -368,17 +391,32 @@ class _SideCache:
             self._imgs[vol_id] = {p.name for p in idir.iterdir() if p.is_file()} if idir else set()
         return self._imgs[vol_id] if self._idirs[vol_id] is not None else None
 
+    def raw_lines(self, path: Path) -> list[str]:
+        cached = self._lines.get(path)
+        if cached is not None:
+            return cached
+        if self._ext_lines is not None:
+            ext = self._ext_lines.get(path)
+            if ext is not None:
+                self._lines[path] = ext
+                return ext
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
+        self._lines[path] = lines
+        if self._ext_lines is not None:
+            self._ext_lines[path] = lines
+        return lines
+
     def file_norms(self, path: Path) -> list[str]:
         if path not in self._norms:
-            raw_lines = path.read_text(encoding="utf-8-sig").splitlines()
-            self._lines[path] = raw_lines
-            self._norms[path] = [norm(_line_plain(line)) for line in raw_lines]
+            raw = self.raw_lines(path)
+            self._norms[path] = [norm(_line_plain(line)) for line in raw]
         return self._norms[path]
 
     def file_plains(self, path: Path) -> list[str]:
-        if path not in self._lines:
-            self.file_norms(path)
-        return [_line_plain(line).strip() for line in self._lines[path]]
+        if path not in self._plains:
+            raw = self.raw_lines(path)
+            self._plains[path] = [_line_plain(line).strip() for line in raw]
+        return self._plains[path]
 
     def vol_xhtmls(self, vol_id: str) -> list[Path]:
         if vol_id not in self._vol_xhtmls:
@@ -493,9 +531,9 @@ def _check_side_anchor(
             "message": f"{side.upper()} 行号格式非法：{vol}/{fn}:{line_spec}",
         }
 
-    norms = cache.file_norms(xpath)
-    plains = cache.file_plains(xpath)
-    if span[1] > len(norms):
+    raw = cache.raw_lines(xpath)
+    total_lines = len(raw)
+    if span[1] > total_lines:
         suggest_file, suggest_line = cache.relocate(vol, xpath, norm(expected_raw), span[0])
         kind = "line_drift" if suggest_line is not None else "line_oob"
         return True, {
@@ -503,17 +541,33 @@ def _check_side_anchor(
             "kind": kind,
             "row": row,
             "expected": expected_raw,
-            "actual": f"<EOF at {len(norms)}>",
+            "actual": f"<EOF at {total_lines}>",
             "suggest_file": suggest_file,
             "suggest": suggest_line,
-            "message": f"{side.upper()} 行号越界：{vol}/{fn}:{line_spec}（共 {len(norms)} 行）",
+            "message": f"{side.upper()} 行号越界：{vol}/{fn}:{line_spec}（共 {total_lines} 行）",
         }
 
-    ok, actual_plain = _matches_line_spec(norms, plains, span, expected_raw)
+    # 仅对目标行区间计算纯文本与规范化串；失配时才惰性扫描整文件做 relocate。
+    start, end = span
+    expected_norm = norm(expected_raw)
+    slice_plains = [_line_plain(line).strip() for line in raw[start - 1 : end]]
+    slice_norms = [norm(p) for p in slice_plains]
+    if start == end:
+        ok = slice_norms[0] == expected_norm
+        actual_plain = slice_plains[0]
+    else:
+        joined_norm = "".join(slice_norms)
+        joined_plain = " ".join(p for p in slice_plains if p)
+        if joined_norm == expected_norm:
+            ok, actual_plain = True, joined_plain
+        elif slice_norms[0] == expected_norm and expected_norm in joined_norm:
+            ok, actual_plain = True, slice_plains[0]
+        else:
+            ok, actual_plain = False, joined_plain
     if ok:
         return True, None
 
-    suggest_file, suggest_line = cache.relocate(vol, xpath, norm(expected_raw), span[0])
+    suggest_file, suggest_line = cache.relocate(vol, xpath, expected_norm, start)
     if suggest_line is not None:
         return True, {
             "side": side,
@@ -562,6 +616,7 @@ def check(
     check_jp: bool = True,
     check_cn: bool = False,
     notes: list[str] | None = None,
+    lines_cache: dict[Path, list[str]] | None = None,
 ) -> tuple[int, list[dict[str, object]], list[str]]:
     """执行映射校验，返回 `(已校验锚点数, 问题列表, 文档解析错误列表)`。"""
     rows, retypeset_rows, errors = read_doc(doc, tsv=tsv)
@@ -571,8 +626,8 @@ def check(
     target_rows = [r for r in rows if books is None or r["卷号"] in books]
     target_retypeset = [r for r in retypeset_rows if books is None or r["卷号"] in books]
 
-    jp_cache = _SideCache(jp_root) if (check_jp and jp_root is not None) else None
-    cn_cache = _SideCache(cn_root) if (check_cn and cn_root is not None) else None
+    jp_cache = _SideCache(jp_root, lines_cache=lines_cache) if (check_jp and jp_root is not None) else None
+    cn_cache = _SideCache(cn_root, lines_cache=lines_cache) if (check_cn and cn_root is not None) else None
     deferred: set[str] = set()
     if cn_cache is not None and books is None:
         try:

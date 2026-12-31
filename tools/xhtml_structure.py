@@ -1,6 +1,7 @@
 """Shared physical-line structure and conservative bilingual pairing."""
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
@@ -64,15 +65,39 @@ def pair_structure_problems(japanese: list[str], chinese: list[str]) -> list[str
     return problems
 
 
-def header_index(directory: Path, *, include_packaging: bool = False) -> dict[str, Path]:
+def header_index(
+    directory: Path,
+    *,
+    include_packaging: bool = False,
+    headers_cache: dict[tuple[Path, bool], dict[str, Path]] | None = None,
+) -> dict[str, Path]:
+    if headers_cache is not None:
+        cache_key = (directory, include_packaging)
+        cached = headers_cache.get(cache_key)
+        if cached is not None:
+            return cached
+    found: list[tuple[str, Path]] = []
+    stack: list[tuple[Path, str]] = [(directory, "")]
+    while stack:
+        cur, rel_prefix = stack.pop()
+        with os.scandir(cur) as it:
+            for entry in it:
+                name = entry.name
+                if entry.is_dir(follow_symlinks=False):
+                    stack.append((Path(entry.path), f"{rel_prefix}{name}/"))
+                elif name.casefold().endswith(".xhtml") and entry.is_file():
+                    found.append((f"{rel_prefix}{name}", Path(entry.path)))
+    found.sort(key=lambda item: item[0])
     index: dict[str, Path] = {}
-    for path in sorted(directory.rglob("*.xhtml")):
+    for _rel, path in found:
         header = pairing_header_of(path.name)
         if path.name.casefold() == "nav.xhtml" or not header or (is_packaging_header(header) and not include_packaging):
             continue
         if header in index:
             raise ValueError(f"同侧重复表头 {header}：{index[header]} / {path}")
         index[header] = path
+    if headers_cache is not None:
+        headers_cache[(directory, include_packaging)] = index
     return index
 
 

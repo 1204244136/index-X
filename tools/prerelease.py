@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import io
 import os
 from pathlib import Path, PurePosixPath
@@ -225,14 +226,44 @@ def check_guard(root: Path) -> int:
 
 
 def cmd_status(root: Path) -> int:
-    master = _git(root, "rev-parse", MASTER_REF)
     released = _archive_map(root)
     previews = preview_books(root)
-    heads = _local_branches(root)
+    refs_out = _git(root, "for-each-ref", "--format=%(refname) %(objectname)", MASTER_REF, PRERELEASE_REF_PREFIX)
+    master = ""
+    heads: dict[str, str] = {}
+    for line in refs_out.splitlines():
+        ref, sha = line.split()
+        if ref == MASTER_REF:
+            master = sha
+        elif ref.startswith(PRERELEASE_REF_PREFIX):
+            key = ref.removeprefix(PRERELEASE_REF_PREFIX)
+            if not WORK_ID_RE.fullmatch(key):
+                raise ValueError(f"预发布分支名不是完整作品号：{ref}")
+            heads[key] = sha
+    if not master:
+        master = _git(root, "rev-parse", MASTER_REF)
     worktrees = _worktree_map(root)
     print(f"master {master[:8]}，正式 {len(released)} 本，预发布登记 {len(previews)} 本")
+    all_uids = sorted(previews.keys() | heads.keys())
+    to_inspect = [uid for uid in all_uids if uid in previews and uid in heads and not (uid in released and uid not in previews)]
+
+    def _probe(uid: str) -> tuple[int, int, list[str], list[str], Path | None, bool]:
+        ahead, behind, own, foreign = _inspect_branch(root, previews[uid], master, heads[uid])
+        wt = worktrees.get(PRERELEASE_REF_PREFIX + uid)
+        dirty = bool(wt and _git(wt, "status", "--porcelain"))
+        return ahead, behind, own, foreign, wt, dirty
+
+    inspected: dict[str, tuple[int, int, list[str], list[str], Path | None, bool]] = {}
+    if len(to_inspect) >= 2:
+        with ThreadPoolExecutor(max_workers=min(8, len(to_inspect))) as pool:
+            for uid, info in zip(to_inspect, pool.map(_probe, to_inspect)):
+                inspected[uid] = info
+    else:
+        for uid in to_inspect:
+            inspected[uid] = _probe(uid)
+
     failed = False
-    for uid in sorted(previews.keys() | heads.keys()):
+    for uid in all_uids:
         if uid in released and uid not in previews and uid in heads:
             print(f"{uid} 已入库，可按需清理本地恢复分支 {PRERELEASE_BRANCH_PREFIX}{uid}")
             continue
@@ -244,13 +275,12 @@ def cmd_status(root: Path) -> int:
             print(f"[{uid}] 已登记预发布但缺少本地分支 {PRERELEASE_BRANCH_PREFIX}{uid}", file=sys.stderr)
             failed = True
             continue
-        ahead, behind, own, foreign = _inspect_branch(root, previews[uid], master, heads[uid])
+        ahead, behind, own, foreign, wt, dirty = inspected[uid]
         state = ("需拆分" if foreign else "制作中" if not own else
                  "待变基" if behind else "单卷")
-        wt = worktrees.get(PRERELEASE_REF_PREFIX + uid)
         note = ""
         if wt:
-            note = f"  {wt}" + ("（有未提交修改）" if _git(wt, "status", "--porcelain") else "")
+            note = f"  {wt}" + ("（有未提交修改）" if dirty else "")
         print(f"{uid} {heads[uid][:8]} +{ahead}/-{behind}  本卷 {len(own)} 文件，越界 {len(foreign)}  {state}{note}")
         for path in foreign:
             print(f"  越界文件：{path}")
@@ -321,10 +351,21 @@ def _worktree_in_progress_reasons(wt: Path) -> list[str]:
 def _inspect_commit_foreign_files(root: Path, directory: str, base: str, head: str) -> list[tuple[str, list[str]]]:
     prefix = f"EPUB/{directory}/"
     result: list[tuple[str, list[str]]] = []
-    commits = list(filter(None, _git(root, "rev-list", "--reverse", f"{base}..{head}").splitlines()))
-    for sha in commits:
-        raw = _git(root, "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", sha)
-        paths = [p for p in raw.split("\0") if p and not p.startswith(prefix)]
+    raw = _git_bytes(
+        root, "log", "--reverse", "--no-renames", "--name-only", "-z", "--format=%x01%H", f"{base}..{head}"
+    ).decode("utf-8", "replace")
+    for block in raw.split("\x01"):
+        if not block:
+            continue
+        tokens = block.split("\0")
+        sha = tokens[0].strip()
+        if not sha:
+            continue
+        paths: list[str] = []
+        for idx, tok in enumerate(tokens[1:]):
+            p = tok.lstrip("\n") if idx == 0 else tok
+            if p and not p.startswith(prefix):
+                paths.append(p)
         if paths:
             result.append((sha, paths))
     return result

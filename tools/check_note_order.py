@@ -45,12 +45,17 @@ def parse_note_file(path):
     return parse_note_ids(read(path))
 
 
-def check_book(book, text_dir, nf):
+def check_book(book, text_dir, nf, *, opf_root=None, text_by_name=None):
     """检查单本 Note 文件，返回 (per_book_entry, issues)。"""
     note_basename = os.path.basename(nf)
-    note_path = os.path.join(text_dir, nf)
-    def_order = parse_note_file(note_path)
-    appearance, all_refs = gather_refs(text_dir, note_basename)
+    if text_by_name is not None and note_basename in text_by_name:
+        def_order = parse_note_ids(text_by_name[note_basename])
+    else:
+        note_path = os.path.join(text_dir, nf)
+        def_order = parse_note_file(note_path)
+    appearance, all_refs = gather_refs(
+        text_dir, note_basename, opf_root=opf_root, text_by_name=text_by_name
+    )
     appear_order = list(appearance.keys())
 
     defined = set(def_order)

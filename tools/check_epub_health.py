@@ -112,7 +112,14 @@ from epub_ids import (
 from text_norm import split_bold_punct
 from xhtml_slots import NOTE_H1
 from title_rules import audit_title_contract
-from epub_structure import XML_SUFFIXES, css_references, opf_relations, resolve_reference, xml_references
+from epub_structure import (
+    XML_SUFFIXES,
+    css_references,
+    opf_relations,
+    resolve_reference,
+    walk_book_entries,
+    xml_references,
+)
 from urllib.parse import unquote, urlsplit
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -266,43 +273,7 @@ class BookSnapshot:
 
 def load_book_snapshot(book_dir: Path) -> BookSnapshot:
     """Walk a book directory once, reading XML/CSS/mimetype bytes and indexing assets."""
-    book_root = book_dir.resolve()
-    files_rel: set[str] = set()
-    entries: dict[str, bytes] = {}
-    escaped_paths: list[str] = []
-    stack: list[tuple[Path, str]] = [(book_dir, "")]
-    while stack:
-        current_dir, rel_prefix = stack.pop()
-        with os.scandir(current_dir) as it:
-            for entry in it:
-                name = entry.name
-                if name.casefold().startswith(".extract-"):
-                    continue
-                rel = f"{rel_prefix}{name}"
-                is_link = entry.is_symlink()
-                is_junction = entry.is_junction() if hasattr(entry, "is_junction") else False
-                if entry.is_dir(follow_symlinks=False):
-                    if is_link or is_junction:
-                        resolved = Path(entry.path).resolve()
-                        if not resolved.is_relative_to(book_root):
-                            escaped_paths.append(entry.path)
-                            continue
-                    stack.append((Path(entry.path), f"{rel}/"))
-                    continue
-                if is_link or is_junction:
-                    resolved = Path(entry.path).resolve()
-                    if not resolved.is_relative_to(book_root):
-                        escaped_paths.append(entry.path)
-                        continue
-                if not entry.is_file():
-                    continue
-                files_rel.add(rel)
-                lower = name.lower()
-                if rel == "mimetype" or lower.endswith(XML_SUFFIXES) or lower.endswith(".css"):
-                    entries[rel] = Path(entry.path).read_bytes()
-                else:
-                    entries[rel] = b""
-
+    files_rel, entries, escaped_paths = walk_book_entries(book_dir, read_text_bytes=True)
     sorted_rels = sorted(files_rel)
     all_xhtml_rels = [rel for rel in sorted_rels if rel.endswith(".xhtml")]
     xhtml_rels = [rel for rel in all_xhtml_rels if posixpath.basename(rel).lower() != "nav.xhtml"]

@@ -18,13 +18,13 @@ if __package__:
     from .epub_ids import S6_DATE, book_id
     from .file_transaction import atomic_write_bytes, rollback_paths
     from .manifest import parse_book_path
-    from .path_safety import is_extract_artifact
+    from .path_safety import EXTRACT_DIR_PREFIX, is_extract_artifact
     from .sync_lock import cache_lock
 else:
     from epub_ids import S6_DATE, book_id
     from file_transaction import atomic_write_bytes, rollback_paths
     from manifest import parse_book_path
-    from path_safety import is_extract_artifact
+    from path_safety import EXTRACT_DIR_PREFIX, is_extract_artifact
     from sync_lock import cache_lock
 
 
@@ -46,8 +46,37 @@ _CATALOG_ID_RE = re.compile(rf"(?:S0_00|{WORK_ID_RE.pattern})", re.ASCII)
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 SIDE_DIRECTORIES = ("chinese-text", "japanese-text")
+SIDE_MAP = {"chinese": "chinese-text", "japanese": "japanese-text"}
+SIDE_PREFIXES: dict[str, str] = {
+    **{side: side for side in SIDE_DIRECTORIES},
+    **SIDE_MAP,
+}
 SIDE_LABELS = {"chinese-text": "中文", "japanese-text": "日文"}
 EPUB_TEXT_SUFFIXES = frozenset({".xhtml", ".html", ".xml", ".opf", ".ncx", ".css", ".svg"})
+
+
+def parse_only_books(raw: str, *, allow_empty: bool = False) -> list[str]:
+    """解析逗号分隔的 `side/书目录`，保序去重并归一化 side 前缀。"""
+    keys: list[str] = []
+    seen: set[str] = set()
+    for item in raw.split(","):
+        entry = item.strip()
+        if not entry:
+            continue
+        side, sep, book = entry.partition("/")
+        if not sep or not book.strip():
+            raise ValueError(f"项缺少 'side/书目录' 结构：{entry!r}")
+        prefix = SIDE_PREFIXES.get(side.strip())
+        if prefix is None:
+            allowed = "／".join(SIDE_PREFIXES)
+            raise ValueError(f"side 前缀 {side.strip()!r} 无法识别（可用：{allowed}）：{entry!r}")
+        normalized = f"{prefix}/{book.strip()}"
+        if normalized not in seen:
+            seen.add(normalized)
+            keys.append(normalized)
+    if not keys and not allow_empty:
+        raise ValueError("不能为空")
+    return keys
 
 
 @dataclass(frozen=True)
@@ -459,26 +488,44 @@ def onedrive_book_matches_dir(
     """
     if not epub_path.is_file() or not book_dir.is_dir():
         return None
+    current_files: dict[str, tuple[Path, int]] = {}
+    stack: list[tuple[Path, str]] = [(book_dir, "")]
+    while stack:
+        cur, prefix = stack.pop()
+        with os.scandir(cur) as it:
+            for entry in it:
+                name = entry.name
+                if name.casefold().startswith(EXTRACT_DIR_PREFIX):
+                    continue
+                if entry.is_dir(follow_symlinks=False):
+                    stack.append((Path(entry.path), f"{prefix}{name}/"))
+                elif entry.is_file(follow_symlinks=False):
+                    current_files[f"{prefix}{name}"] = (Path(entry.path), entry.stat(follow_symlinks=False).st_size)
     try:
         with zipfile.ZipFile(epub_path) as archive:
-            packed = {
-                info.filename: _hash_book_bytes(
-                    info.filename, archive.read(info), ignore_text_eol=ignore_text_eol,
-                )
+            zip_infos = {
+                info.filename: info
                 for info in archive.infolist()
                 if not info.is_dir() and info.filename
             }
+            if zip_infos.keys() != current_files.keys():
+                return False
+            for rel_path, info in zip_infos.items():
+                local_path, local_size = current_files[rel_path]
+                is_text = ignore_text_eol and os.path.splitext(rel_path)[1].lower() in EPUB_TEXT_SUFFIXES
+                if not is_text and info.file_size != local_size:
+                    return False
+                packed_hash = _hash_book_bytes(
+                    rel_path, archive.read(info), ignore_text_eol=ignore_text_eol,
+                )
+                local_hash = _hash_book_bytes(
+                    rel_path, local_path.read_bytes(), ignore_text_eol=ignore_text_eol,
+                )
+                if packed_hash != local_hash:
+                    return False
     except (OSError, zipfile.BadZipFile, RuntimeError):
         return None
-    current: dict[str, str] = {}
-    for path in book_dir.rglob("*"):
-        if not path.is_file() or is_extract_artifact(path, root=book_dir):
-            continue
-        rel_path = path.relative_to(book_dir).as_posix()
-        current[rel_path] = _hash_book_bytes(
-            rel_path, path.read_bytes(), ignore_text_eol=ignore_text_eol,
-        )
-    return packed == current
+    return True
 
 
 def onedrive_book_matches_cache(
@@ -587,15 +634,16 @@ def sync_file_changes(
 
     source_book_dir = source_book_dir.resolve()
     destination_book_dir = destination_book_dir.absolute()
-    if (source_book_dir.is_relative_to(destination_book_dir.resolve())
-            or destination_book_dir.resolve().is_relative_to(source_book_dir)):
+    destination_resolved = destination_book_dir.resolve()
+    if (source_book_dir.is_relative_to(destination_resolved)
+            or destination_resolved.is_relative_to(source_book_dir)):
         raise OSError("Source and destination books must not overlap")
     for name, status in file_changes.items():
         relative = Path(name)
         if (relative.is_absolute()
                 or not (source_book_dir / relative).resolve().is_relative_to(source_book_dir)
                 or not (destination_book_dir / relative).resolve().is_relative_to(
-                    destination_book_dir.resolve())):
+                    destination_resolved)):
             raise OSError(f"Unsafe relative sync path: {name}")
         if status not in {"added", "modified", "deleted"}:
             raise ValueError(f"Unknown sync status: {status}")

@@ -60,7 +60,8 @@ ANCHOR_CONTEXT_EXCEPTIONS = {
 CJK_FORM = re.compile(r"^[\u4e00-\u9fffA-Za-z0-9·・\-〜]+$")
 FORM_SPLIT = re.compile(r"[／/]")
 PAREN = re.compile(r"（[^）]*）|\([^)]*\)")
-TAG = re.compile(r"<[^>]+>")
+_FULLWIDTH_ASCII_RE = re.compile(r"[\uff01-\uff5e]")
+_IMG_OR_SVG_RE = re.compile(r"<(?:[\w.-]+:)?(?:img|svg)\b", re.I)
 
 
 def form_list(cell: str) -> list[str]:
@@ -73,10 +74,11 @@ def form_list(cell: str) -> list[str]:
     return list(dict.fromkeys(out))
 
 
-def machine_anchors(rulings_path: Path) -> tuple[str, ...]:
+def machine_anchors(rulings_path: Path, *, rulings: dict | None = None) -> tuple[str, ...]:
     """按裁定表「机检」列取锚点，保持表内登记顺序；未标记的行不参与机检。"""
     anchors: list[str] = []
-    for slot in load_rulings(rulings_path).values():
+    source = rulings if rulings is not None else load_rulings(rulings_path)
+    for slot in source.values():
         if not slot.get("machine"):
             continue
         for anchor in slot["ori_raw"]:
@@ -85,14 +87,15 @@ def machine_anchors(rulings_path: Path) -> tuple[str, ...]:
     return tuple(anchors)
 
 
-def load_rules(rulings_path: Path, anchors: tuple[str, ...]) -> list[dict]:
+def load_rules(rulings_path: Path, anchors: tuple[str, ...], *, rulings: dict | None = None) -> list[dict]:
     """从裁定表读取锚点的应作写法与误形；缺锚点或解析不出写法时报错。
 
     同一锚点可能有多行登记（如 `魔術師` 的牌名例外行）。机检只取「机检」列为「是」的
     登记行：例外行的写法（牌名「魔术师」）按语境豁免，不能并进无条件写法，否则门禁
     会把该锚点的误形当成合规写法而永远不报。
     """
-    rulings = load_rulings(rulings_path)
+    if rulings is None:
+        rulings = load_rulings(rulings_path)
     rules: list[dict] = []
     for anchor in anchors:
         slot = rulings.get(norm_anchor(anchor))
@@ -117,6 +120,7 @@ def load_rules(rulings_path: Path, anchors: tuple[str, ...]) -> list[dict]:
             raise ValueError(f"锚点 {anchor} 解析不出裁定写法或误形")
         rules.append({
             "anchor": anchor,
+            "folded_anchor": fold_ascii(anchor),
             "accepted": accepted,
             "rejected": rejected,
             "exception": ANCHOR_CONTEXT_EXCEPTIONS.get(anchor),
@@ -134,14 +138,15 @@ def excerpt(text: str, width: int = 40) -> str:
     return text if len(text) <= width else text[:width] + "…"
 
 
-def match_line(jp_text: str, cn_text: str, rules: list[dict]) -> list[dict]:
+def match_line(jp_text: str, cn_text: str, rules: list[dict], *, jp_folded: str | None = None) -> list[dict]:
     """一行内逐锚点判定；返回命中（未命中时返回空列表）。"""
-    jp_folded = fold_ascii(jp_text)
+    if jp_folded is None:
+        jp_folded = fold_ascii(jp_text) if _FULLWIDTH_ASCII_RE.search(jp_text) else jp_text
     remaining = jp_folded
     hits: list[dict] = []
     for rule in rules:
         anchor = rule["anchor"]
-        match_anchor = fold_ascii(anchor)
+        match_anchor = rule.get("folded_anchor") or fold_ascii(anchor)
         count = remaining.count(match_anchor)
         if not count:
             continue
@@ -205,7 +210,10 @@ def audit_coverage(cn_root: Path, jp_root: Path, work_ids: set[str] | None = Non
                    *, anchors: tuple[str, ...] | None = None,
                    rulings_path: Path = DEFAULT_RULINGS,
                    lines_cache: dict[Path, list[str]] | None = None,
-                   pair_struct_cache: dict[tuple[Path, Path], list[str]] | None = None) -> TermAnchorAudit:
+                   pair_struct_cache: dict[tuple[Path, Path], list[str]] | None = None,
+                   cn_books: dict[str, Path] | None = None,
+                   jp_books: dict[str, Path] | None = None,
+                   headers_cache: dict[tuple[Path, bool], dict[str, Path]] | None = None) -> TermAnchorAudit:
     """Audit Chinese content units and retain every reason for missing coverage.
 
     Packaging is outside the line-pair scan. Reviewed structural exceptions are
@@ -216,16 +224,19 @@ def audit_coverage(cn_root: Path, jp_root: Path, work_ids: set[str] | None = Non
         raise FileNotFoundError(f"中文成品目录不存在：{cn_root}")
     if not jp_root.is_dir():
         raise FileNotFoundError(f"日文参考目录不存在：{jp_root}")
+    rulings = load_rulings(rulings_path)
     if anchors is None:
-        anchors = machine_anchors(rulings_path)
+        anchors = machine_anchors(rulings_path, rulings=rulings)
     if not anchors:
         raise ValueError("裁定表没有标记「机检」的锚点")
-    rules = load_rules(rulings_path, anchors)
-    any_anchor_re = re.compile("|".join(re.escape(fold_ascii(rule["anchor"])) for rule in rules))
+    rules = load_rules(rulings_path, anchors, rulings=rulings)
+    any_anchor_re = re.compile("|".join(re.escape(rule["folded_anchor"]) for rule in rules))
 
     jp_ids = {japanese_book_id(wid) for wid in work_ids} if work_ids is not None else None
-    cn_books = books_by_id(cn_root, work_ids)
-    jp_books = books_by_id(jp_root, jp_ids)
+    if cn_books is None:
+        cn_books = books_by_id(cn_root, work_ids)
+    if jp_books is None:
+        jp_books = books_by_id(jp_root, jp_ids)
     if not cn_books:
         raise ValueError("没有匹配的中文书籍，未执行术语锚点检查")
     unknown = (work_ids or set()) - cn_books.keys()
@@ -240,7 +251,7 @@ def audit_coverage(cn_root: Path, jp_root: Path, work_ids: set[str] | None = Non
             result.notes.append(f"{wid}: 已登记非同一形态作品，配对不适用")
             continue
         try:
-            cn_by = header_index(cn_dir)
+            cn_by = header_index(cn_dir, headers_cache=headers_cache)
         except ValueError as exc:
             result.miss(f"{wid}: {exc}；该作品未核对")
             continue
@@ -250,7 +261,7 @@ def audit_coverage(cn_root: Path, jp_root: Path, work_ids: set[str] | None = Non
             result.notes.append(f"{wid}/{header}: 已登记结构例外，逐行术语核验不适用")
         cn_by = {header: path for header, path in cn_by.items() if header not in exceptions}
         if not cn_by:
-            if not exempt_headers and header_index(cn_dir, include_packaging=True):
+            if not exempt_headers and header_index(cn_dir, include_packaging=True, headers_cache=headers_cache):
                 result.exempt_books += 1
                 result.notes.append(f"{wid}: 仅有包装页，无适用正文配对单元")
             elif not exempt_headers:
@@ -261,7 +272,7 @@ def audit_coverage(cn_root: Path, jp_root: Path, work_ids: set[str] | None = Non
             result.miss(f"{wid}: 缺日文参考，未核对", len(cn_by))
             continue
         try:
-            jp_by = header_index(jp_dir)
+            jp_by = header_index(jp_dir, headers_cache=headers_cache)
         except ValueError as exc:
             result.miss(f"{wid}: {exc}；该作品未核对", len(cn_by))
             continue
@@ -277,15 +288,25 @@ def audit_coverage(cn_root: Path, jp_root: Path, work_ids: set[str] | None = Non
                 continue
             cn_body = body_markup("\n".join(cn_lines), preserve_lines=True)
             jp_body = body_markup("\n".join(jp_lines), preserve_lines=True)
-            cn_text = text_of_without_ruby_compact_str(cn_body, strip_script_style=False)
-            jp_text = text_of_without_ruby_compact_str(jp_body, strip_script_style=False)
-            if not cn_text and not jp_text and all(
-                    re.search(r"<(?:[\w.-]+:)?(?:img|svg)\b", markup, re.I)
+            cn_body_lines = cn_body.split("\n")
+            jp_body_lines = jp_body.split("\n")
+            # 单次按行提取日文可见文本并检测中文是否存在非空正文行，避免整文件 + 逐行双重剥离。
+            has_cn_text = any(
+                text_of_without_ruby_compact_str(line, strip_script_style=False)
+                for line in cn_body_lines
+            )
+            jp_texts = [
+                text_of_without_ruby_compact_str(line, strip_script_style=False)
+                for line in jp_body_lines
+            ]
+            has_jp_text = any(jp_texts)
+            if not has_cn_text and not has_jp_text and all(
+                    _IMG_OR_SVG_RE.search(markup)
                     for markup in (cn_body, jp_body)):
                 result.exempt_units += 1
                 result.notes.append(f"{wid}/{header}: 非文字配对（纯图片），逐行术语核验不适用")
                 continue
-            if not cn_text or not jp_text:
+            if not has_cn_text or not has_jp_text:
                 result.miss(f"{wid}/{header}: 配对文件缺少可核验正文文字，未核对", 1)
                 continue
             if len(cn_lines) != len(jp_lines):
@@ -303,12 +324,14 @@ def audit_coverage(cn_root: Path, jp_root: Path, work_ids: set[str] | None = Non
                 result.miss(f"{wid}/{header}: {'；'.join(structure)}，未核对", 1)
                 continue
             result.checked += 1
-            for line_no, (cn_line, jp_line) in enumerate(zip(cn_body.split("\n"), jp_body.split("\n")), 1):
-                jp_text = text_of_without_ruby_compact_str(jp_line, strip_script_style=False)
-                if not jp_text or any_anchor_re.search(fold_ascii(jp_text)) is None:
+            for line_no, (cn_line, jp_text) in enumerate(zip(cn_body_lines, jp_texts), 1):
+                if not jp_text:
+                    continue
+                jp_folded = fold_ascii(jp_text) if _FULLWIDTH_ASCII_RE.search(jp_text) else jp_text
+                if any_anchor_re.search(jp_folded) is None:
                     continue
                 cn_text = text_of_without_ruby_compact_str(cn_line, strip_script_style=False)
-                for hit in match_line(jp_text, cn_text, rules):
+                for hit in match_line(jp_text, cn_text, rules, jp_folded=jp_folded):
                     result.rows.append({
                         "book": wid,
                         "file": cn_path.name,

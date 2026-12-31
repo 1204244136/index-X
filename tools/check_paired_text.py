@@ -149,6 +149,9 @@ def audit_coverage(
     *,
     lines_cache: dict[Path, list[str]] | None = None,
     pair_struct_cache: dict[tuple[Path, Path], list[str]] | None = None,
+    cn_books: dict[str, Path] | None = None,
+    jp_books: dict[str, Path] | None = None,
+    headers_cache: dict[tuple[Path, bool], dict[str, Path]] | None = None,
 ) -> PairedTextAudit:
     """遍历配对单元，返回截断命中与注音覆盖统计；只读。"""
     if not cn_root.is_dir():
@@ -156,8 +159,10 @@ def audit_coverage(
     if not jp_root.is_dir():
         raise FileNotFoundError(f"日文参考目录不存在：{jp_root}")
     jp_ids = {japanese_book_id(wid) for wid in work_ids} if work_ids is not None else None
-    cn_books = books_by_id(cn_root, work_ids)
-    jp_books = books_by_id(jp_root, jp_ids)
+    if cn_books is None:
+        cn_books = books_by_id(cn_root, work_ids)
+    if jp_books is None:
+        jp_books = books_by_id(jp_root, jp_ids)
     if not cn_books:
         raise ValueError("没有匹配的中文书籍，未执行对照完整性检查")
     unknown = (work_ids or set()) - cn_books.keys()
@@ -172,7 +177,7 @@ def audit_coverage(
             result.notes.append(f"{wid}: 已登记非同一形态作品，配对不适用")
             continue
         try:
-            cn_by = header_index(cn_dir)
+            cn_by = header_index(cn_dir, headers_cache=headers_cache)
         except ValueError as exc:
             result.miss(f"{wid}: {exc}；该作品未核对")
             continue
@@ -182,7 +187,7 @@ def audit_coverage(
             result.notes.append(f"{wid}/{header}: 已登记结构例外，逐行核验不适用")
         cn_by = {header: path for header, path in cn_by.items() if header not in exceptions}
         if not cn_by:
-            if not exempt_headers and header_index(cn_dir, include_packaging=True):
+            if not exempt_headers and header_index(cn_dir, include_packaging=True, headers_cache=headers_cache):
                 result.exempt_books += 1
                 result.notes.append(f"{wid}: 仅有包装页，无适用正文配对单元")
             elif not exempt_headers:
@@ -193,7 +198,7 @@ def audit_coverage(
             result.miss(f"{wid}: 缺日文参考，未核对", len(cn_by))
             continue
         try:
-            jp_by = header_index(jp_dir)
+            jp_by = header_index(jp_dir, headers_cache=headers_cache)
         except ValueError as exc:
             result.miss(f"{wid}: {exc}；该作品未核对", len(cn_by))
             continue

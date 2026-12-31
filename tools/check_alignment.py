@@ -345,6 +345,8 @@ def audit_roots(
     *,
     lines_cache: dict[Path, list[str]] | None = None,
     pair_struct_cache: dict[tuple[Path, Path], list[str]] | None = None,
+    cn_books: dict[str, Path] | None = None,
+    jp_books: dict[str, Path] | None = None,
 ):
     """Read current Chinese/Japanese roots without copying or updating either."""
     _ = pair_struct_cache
@@ -356,16 +358,16 @@ def audit_roots(
         except ValueError:
             return path.as_posix()
 
-    cn_books = (
-        books_by_id(cn_root, work_ids)
-        if cn_root.is_dir()
-        else {}
-    )
-    jp_books = (
-        books_by_id(jp_root, {japanese_book_id(wid) for wid in work_ids} if work_ids else work_ids)
-        if jp_root.is_dir()
-        else {}
-    )
+    if cn_books is None:
+        cn_books = books_by_id(cn_root, work_ids) if cn_root.is_dir() else {}
+    elif work_ids is not None:
+        cn_books = {k: v for k, v in cn_books.items() if k in work_ids}
+    if jp_books is None:
+        jp_books = (
+            books_by_id(jp_root, {japanese_book_id(wid) for wid in work_ids} if work_ids else work_ids)
+            if jp_root.is_dir()
+            else {}
+        )
     if work_ids is not None:
         cn_books = {k: v for k, v in cn_books.items() if k in work_ids}
     pairs = []
@@ -459,11 +461,14 @@ def audit_roots(
             add(side, book, relative(path), header, False, problems)
 
     paired_jp: set[str] = set()
+    scanned_all: dict[tuple[str, str], list[Path]] = {}
     for cn_id, cn_dir, jp_dir in pairs:
         jp_id = japanese_book_id(cn_id)
         paired_jp.add(jp_id)
         cn_all = [p for p in cn_dir.rglob("*.xhtml") if p.name.lower() != "nav.xhtml"]
         jp_all = [p for p in jp_dir.rglob("*.xhtml") if p.name.lower() != "nav.xhtml"]
+        scanned_all[("中", cn_id)] = cn_all
+        scanned_all[("日", jp_id)] = jp_all
         cn_by = content_index(cn_all, "中", cn_id)
         jp_by = content_index(jp_all, "日", jp_id)
         for h in sorted(set(jp_by) & set(cn_by)):
@@ -475,10 +480,7 @@ def audit_roots(
             if not has_body(jl) and not has_body(cl):
                 continue  # 两侧都是纯图片页/无正文页：不适用
             if has_body(jl) != has_body(cl) and h not in TEXTUAL_IMAGE_HEADERS:
-                # 只有一侧有正文：这是真实的结构差异，不能默默跳过。
-                # 曾经这里写的是 `if not has_body(jl) or not has_body(cl): continue`，
-                # 于是「日文整页图片 ↔ 中文正文页」这类配对既不做模板检查也不报差异，
-                # S5 全部 7 部作品的扉页就这样在报告里完全消失。
+                # 单侧有正文属结构差异，须报告而非跳过。
                 add("对", cn_id,
                     f"JP:{relative(jp_p)} | CN:{relative(cn_p)}",
                     h, True,
@@ -514,18 +516,12 @@ def audit_roots(
         # 该作品内未配对的日文文件（如 S6 单文件作品）
         check_side(jp_id, jp_all, "日", False)
 
-    # ---------------------------------------------------------------------
-    # 未配对书籍：没有对应作品时仍要对**存在的那一侧**做模板检查。
-    #
-    # 这段必须放在配对循环**之外**。它曾经被嵌在 `for ... in pairs:` 里面，
-    # 于是在缓存里没有日文对应的中文书永远不会被检查；而 S5 又因为
-    # japanese_book_id 的错误折叠进不了 pairs，结果是「既没配对、也没单侧检查」——
-    # 一层缺陷掩盖了另一层，两者都不报错。
-    # ---------------------------------------------------------------------
+    # 未配对书籍仍对存在的一侧做模板检查，必须在配对循环外执行。
     for cn_id, cn_dir in sorted(cn_books.items(), key=lambda item: item[0] or ""):
         if cn_id is None or any(cn_id == p[0] for p in pairs):
             continue
         cn_all = [p for p in cn_dir.rglob("*.xhtml") if p.name.lower() != "nav.xhtml"]
+        scanned_all[("中", cn_id)] = cn_all
         content_index(cn_all, "中", cn_id)      # 仍要报告 -00 / 重复表头
         before = len(bad)
         check_side(cn_id, cn_all, "中", is_list_packaging_header)
@@ -537,6 +533,7 @@ def audit_roots(
         if jp_id is None or jp_id in paired_jp:
             continue
         jp_all = [p for p in jp_dir.rglob("*.xhtml") if p.name.lower() != "nav.xhtml"]
+        scanned_all[("日", jp_id)] = jp_all
         content_index(jp_all, "日", jp_id)
         before = len(bad)
         check_side(jp_id, jp_all, "日", False)
@@ -550,8 +547,11 @@ def audit_roots(
         for wid, directory in sorted(books.items()):
             if wid in NON_PAIR_WORK_IDS:
                 continue
+            paths_all = scanned_all.get((side, wid))
+            if paths_all is None:
+                paths_all = [p for p in directory.rglob("*.xhtml") if p.name.casefold() != "nav.xhtml"]
             if not any(pairing_header_of(path.name) and not JP_WRAPPER_RE.match(path.name)
-                       for path in directory.rglob("*.xhtml") if path.name.casefold() != "nav.xhtml"):
+                       for path in paths_all):
                 add(side, wid, relative(directory), "-", False,
                     ["没有可识别的 XHTML 正文或包装页，未执行检查"], "输入缺失")
 

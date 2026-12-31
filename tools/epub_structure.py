@@ -1,14 +1,17 @@
 """Shared EPUB container, XML, naming and resource contracts (read-only)."""
 from __future__ import annotations
 
+import os
 import posixpath
 import re
 import zipfile
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Literal, NamedTuple
 from urllib.parse import unquote, urlsplit
 from alignment_rules import JP_WRAPPER_RE
+from path_safety import EXTRACT_DIR_PREFIX
 
 XHTML_SUFFIXES = (".xhtml", ".html", ".htm")
 IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif", ".bmp", ".svg", ".tif", ".tiff")
@@ -161,7 +164,79 @@ def resolve_reference(source: str, value: str, *, root_relative: bool = False) -
     return posixpath.normpath(posixpath.join(posixpath.dirname(source), path))
 
 
-def artifact_contract_issues(entries: dict[str, bytes], book_id: str | None) -> list[tuple[str, str]]:
+def walk_book_entries(
+    book: Path,
+    *,
+    read_text_bytes: bool = True,
+) -> tuple[set[str], dict[str, bytes], list[str]]:
+    """Walk a book directory once via os.scandir, reading XML/CSS/mimetype bytes and reporting escaped links."""
+    book_root = book.resolve()
+    files_rel: set[str] = set()
+    entries: dict[str, bytes] = {}
+    escaped_paths: list[str] = []
+    stack: list[tuple[Path, str]] = [(book, "")]
+    while stack:
+        current_dir, rel_prefix = stack.pop()
+        with os.scandir(current_dir) as it:
+            for entry in it:
+                name = entry.name
+                if name.casefold().startswith(EXTRACT_DIR_PREFIX):
+                    continue
+                rel = f"{rel_prefix}{name}"
+                is_link = entry.is_symlink()
+                is_junction = entry.is_junction() if hasattr(entry, "is_junction") else False
+                if entry.is_dir(follow_symlinks=False):
+                    if is_link or is_junction:
+                        resolved = Path(entry.path).resolve()
+                        if not resolved.is_relative_to(book_root):
+                            escaped_paths.append(entry.path)
+                            continue
+                    stack.append((Path(entry.path), f"{rel}/"))
+                    continue
+                if is_link or is_junction:
+                    resolved = Path(entry.path).resolve()
+                    if not resolved.is_relative_to(book_root):
+                        escaped_paths.append(entry.path)
+                        continue
+                if not entry.is_file():
+                    continue
+                files_rel.add(rel)
+                lower = name.lower()
+                if read_text_bytes and (rel == "mimetype" or lower.endswith(XML_SUFFIXES) or lower.endswith(".css")):
+                    entries[rel] = Path(entry.path).read_bytes()
+                else:
+                    entries[rel] = b""
+    return files_rel, entries, escaped_paths
+
+
+def _parse_xml_cached(
+    name: str,
+    data: bytes,
+    parsed_xml: dict[str, ET.Element] | None,
+    parse_errors: dict[str, str] | None,
+) -> ET.Element:
+    if parsed_xml is not None and name in parsed_xml:
+        return parsed_xml[name]
+    if parse_errors is not None and name in parse_errors:
+        raise ET.ParseError(parse_errors[name])
+    try:
+        root = ET.fromstring(data)
+    except ET.ParseError as exc:
+        if parse_errors is not None:
+            parse_errors[name] = str(exc)
+        raise
+    if parsed_xml is not None:
+        parsed_xml[name] = root
+    return root
+
+
+def artifact_contract_issues(
+    entries: dict[str, bytes],
+    book_id: str | None,
+    *,
+    parsed_xml: dict[str, ET.Element] | None = None,
+    parse_errors: dict[str, str] | None = None,
+) -> list[tuple[str, str]]:
     """校验 EPUB 容器、作品号表头、XML 语法和全部内部资源引用。"""
     book_id = book_id.upper() if book_id else None
     issues: list[tuple[str, str]] = []
@@ -193,7 +268,7 @@ def artifact_contract_issues(entries: dict[str, bytes], book_id: str | None) -> 
         lower = name.lower()
         if lower.endswith(XML_SUFFIXES):
             try:
-                root = ET.fromstring(data)
+                root = _parse_xml_cached(name, data, parsed_xml, parse_errors)
             except ET.ParseError as exc:
                 issues.append((name, f"XML 解析失败：{exc}"))
                 continue
@@ -250,13 +325,19 @@ def epub_zip_issues(infos: list[zipfile.ZipInfo], entries: dict[str, bytes]) -> 
     return issues
 
 
-def container_contract_issues(entries: dict[str, bytes]) -> list[tuple[str, str]]:
+def container_contract_issues(
+    entries: dict[str, bytes],
+    *,
+    parsed_xml: dict[str, ET.Element] | None = None,
+    parse_errors: dict[str, str] | None = None,
+) -> list[tuple[str, str]]:
     """Validate rootfiles and the OPF manifest/spine before packaging."""
     issues: list[tuple[str, str]] = []
     if entries.get("mimetype") != b"application/epub+zip":
         issues.append(("mimetype", "内容必须严格为 application/epub+zip"))
     try:
-        container = ET.fromstring(entries["META-INF/container.xml"])
+        container_bytes = entries["META-INF/container.xml"]
+        container = _parse_xml_cached("META-INF/container.xml", container_bytes, parsed_xml, parse_errors)
     except (KeyError, ET.ParseError) as exc:
         return issues + [("META-INF/container.xml", f"无效容器：{exc}")]
     rootfiles = [e for e in container.iter() if e.tag.rsplit("}", 1)[-1] == "rootfile"]
@@ -268,7 +349,8 @@ def container_contract_issues(entries: dict[str, bytes]) -> list[tuple[str, str]
             issues.append(("META-INF/container.xml", f"不安全或空 rootfile：{name}"))
             continue
         try:
-            opf = ET.fromstring(entries[name])
+            opf_bytes = entries[name]
+            opf = _parse_xml_cached(name, opf_bytes, parsed_xml, parse_errors)
         except (KeyError, ET.ParseError) as exc:
             issues.append((name, f"无法解析 OPF：{exc}"))
             continue

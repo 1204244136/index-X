@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import re
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -31,12 +32,20 @@ ROUTER_SECTION = "路由"
 PLAN_SECTION = "阻塞与恢复"
 
 
+_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+_HEADING_ANCHOR_RE = re.compile(r"^#{1,6}\s+(.+?)\s*#*\s*$")
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+_SLUG_STRIP_RE = re.compile(r"[^\w\s-]")
+_HTML_ID_RE = re.compile(r'\bid\s*=\s*[\'"]([^\'"]+)[\'"]')
+_HEADING_HASH_RE = re.compile(r"^#{2,3}\s")
+
+
 def prose(text: str) -> str:
     # Preserve line numbers while excluding examples inside fenced code blocks.
     fenced = False
     lines = []
     for line in text.splitlines():
-        if re.match(r"^\s*(`{3,}|~{3,})", line):
+        if _FENCE_RE.match(line):
             fenced = not fenced
             lines.append("")
         else:
@@ -44,24 +53,50 @@ def prose(text: str) -> str:
     return "\n".join(lines)
 
 
-def anchors(text: str) -> set[str]:
+def anchors(text: str, *, _prose_text: str | None = None) -> set[str]:
     result: set[str] = set()
     counts: dict[str, int] = {}
-    for line in prose(text).splitlines():
-        match = re.match(r"^#{1,6}\s+(.+?)\s*#*\s*$", line)
+    body = _prose_text if _prose_text is not None else prose(text)
+    for line in body.splitlines():
+        match = _HEADING_ANCHOR_RE.match(line)
         if not match:
             continue
-        heading = re.sub(r"<[^>]+>", "", match.group(1)).lower()
-        slug = re.sub(r"[^\w\s-]", "", heading).replace(" ", "-")
+        heading = _HTML_TAG_RE.sub("", match.group(1)).lower()
+        slug = _SLUG_STRIP_RE.sub("", heading).replace(" ", "-")
         number = counts.get(slug, 0)
         counts[slug] = number + 1
         result.add(f"{slug}-{number}" if number else slug)
-    result.update(re.findall(r'\bid\s*=\s*[\'"]([^\'"]+)[\'"]', text))
+    result.update(_HTML_ID_RE.findall(text))
     return result
 
 
 def audit(root: Path) -> list[str]:
     issues = []
+    text_cache: dict[Path, str] = {}
+    prose_cache: dict[Path, str] = {}
+    anchor_cache: dict[Path, set[str]] = {}
+
+    def read_cached(path: Path) -> str:
+        val = text_cache.get(path)
+        if val is None:
+            val = path.read_text(encoding="utf-8-sig")
+            text_cache[path] = val
+        return val
+
+    def prose_cached(path: Path) -> str:
+        val = prose_cache.get(path)
+        if val is None:
+            val = prose(read_cached(path))
+            prose_cache[path] = val
+        return val
+
+    def anchors_cached(path: Path) -> set[str]:
+        val = anchor_cache.get(path)
+        if val is None:
+            val = anchors(read_cached(path), _prose_text=prose_cached(path))
+            anchor_cache[path] = val
+        return val
+
     files = [root / "README.md", root / "AGENTS.md", root / "tools/README.md"]
     files += [p for p in (root / "docs").rglob("*.md") if "archive" not in p.relative_to(root / "docs").parts]
     files += list((root / ".agents").rglob("*.md"))
@@ -69,7 +104,7 @@ def audit(root: Path) -> list[str]:
         if not path.is_file():
             issues.append(f"缺少文档：{path.relative_to(root)}")
             continue
-        text = prose(path.read_text(encoding="utf-8-sig"))
+        text = prose_cached(path)
         for match in LINK.finditer(text):
             value = match.group(1).strip().strip("<>")
             parsed = urlsplit(value)
@@ -81,11 +116,11 @@ def audit(root: Path) -> list[str]:
             if not target.exists():
                 issues.append(f"{location}: 本地链接不存在：{value}")
             elif parsed.fragment and target.suffix.lower() == ".md":
-                if unquote(parsed.fragment) not in anchors(target.read_text(encoding="utf-8-sig")):
+                if unquote(parsed.fragment) not in anchors_cached(target):
                     issues.append(f"{location}: 标题锚点不存在：{value}")
     index = root / "tools/README.md"
     if index.is_file():
-        text = index.read_text(encoding="utf-8-sig")
+        text = read_cached(index)
         tool_files = [
             path for path in sorted((root / "tools").iterdir())
             if path.is_file() and path.suffix in {".py", ".ps1", ".json"}
@@ -94,11 +129,11 @@ def audit(root: Path) -> list[str]:
             if f"`{path.name}`" not in text:
                 issues.append(f"tools/README.md: 缺少工具/配置职责：{path.name}")
         if tool_files:
-            issues.extend(tool_cluster_issues(root, prose(text)))
+            issues.extend(tool_cluster_issues(root, prose_cached(index)))
     doc_index = root / "docs" / "README.md"
     if doc_index.is_file():
         index_resolved = doc_index.resolve()
-        index_text = doc_index.read_text(encoding="utf-8-sig")
+        index_text = read_cached(doc_index)
         # 非归档 docs/**/*.md 必须登记进文档索引；archive/ 按目录登记，不逐项要求
         for path in sorted((root / "docs").rglob("*.md")):
             rel_doc = path.relative_to(root / "docs")
@@ -111,7 +146,7 @@ def audit(root: Path) -> list[str]:
         for path in active:
             if not path.is_file():
                 continue
-            head = "\n".join(prose(path.read_text(encoding="utf-8-sig")).splitlines()[:BACK_POINTER_HEAD_LINES])
+            head = "\n".join(prose_cached(path).splitlines()[:BACK_POINTER_HEAD_LINES])
             linked = False
             for match in LINK.finditer(head):
                 value = match.group(1).strip().strip("<>")
@@ -123,7 +158,7 @@ def audit(root: Path) -> list[str]:
                     break
             if not linked:
                 issues.append(f"{path.relative_to(root).as_posix()}: 开头缺少回指文档索引的入口")
-    issues += single_source_issues(root)
+    issues += single_source_issues(root, _read_cached=read_cached, _prose_cached=prose_cached)
     return issues
 
 
@@ -352,16 +387,17 @@ def norm_anchor(value: str) -> str:
     return re.sub(r"[【】「」『』\s]", "", text)
 
 
-def ruling_table_rows(root: Path) -> list[tuple[int, list[str], list[str]]]:
+def ruling_table_rows(root: Path, *, _read_cached=None) -> list[tuple[int, list[str], list[str]]]:
     """裁定表主表数据行：(行号, 表头, 单元格)。锚点唯一与日期检查共用同一解析。"""
     path = root / RULINGS_DOC
     if not path.is_file():
         return []
+    text = _read_cached(path) if _read_cached is not None else path.read_text(encoding="utf-8-sig")
     rows: list[tuple[int, list[str], list[str]]] = []
     in_main = False
     header: list[str] | None = None
-    for number, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
-        if re.match(r"^#{2,3}\s", line):
+    for number, line in enumerate(text.splitlines(), 1):
+        if _HEADING_HASH_RE.match(line):
             in_main = any(line.startswith(prefix) for prefix in RULING_SECTION_PREFIXES)
             header = None
             continue
@@ -378,14 +414,14 @@ def ruling_table_rows(root: Path) -> list[tuple[int, list[str], list[str]]]:
     return rows
 
 
-def ruling_rows(root: Path) -> list[tuple[str, str, int]]:
+def ruling_rows(root: Path, *, _table_rows=None) -> list[tuple[str, str, int]]:
     """裁定表主表条目：(锚点, 义项标识, 行号)。义项标识 = 锚点列中反引号与 `<ruby>` 之外的部分。
 
     锚点列按「列内只写锚点」整理后，该列不再残留义项文字；此时义项标识取**「备注」列**
     （原「理由」列），同一锚点的多行（如 `スフィア` 的装备／组织两个义项）靠它区分。
     """
     rows: list[tuple[str, str, int]] = []
-    for number, header, cells in ruling_table_rows(root):
+    for number, header, cells in (_table_rows if _table_rows is not None else ruling_table_rows(root)):
         index = 1 if "角色" in header[0] else 0
         if index >= len(cells):
             continue
@@ -411,20 +447,21 @@ def ruling_rows(root: Path) -> list[tuple[str, str, int]]:
     return rows
 
 
-def doc_sections(path: Path) -> set[str]:
+def doc_sections(path: Path, *, _prose_cached=None) -> set[str]:
     """提取 Markdown 文档二/三级标题编号及各节顶层有序列表条号（`N.M`）。"""
     if not path.is_file():
         return set()
     sections: set[str] = set()
     cur_sec: str | None = None
-    for line in prose(path.read_text(encoding="utf-8-sig")).splitlines():
+    text = _prose_cached(path) if _prose_cached is not None else prose(path.read_text(encoding="utf-8-sig"))
+    for line in text.splitlines():
         head = SECTION_HEAD_RE.match(line)
         if head:
             sec_id = head.group(1)
             sections.add(sec_id)
             cur_sec = sec_id.split(".", 1)[0] if line.startswith("## ") else None
             continue
-        if re.match(r"^#{2,3}\s", line):
+        if _HEADING_HASH_RE.match(line):
             cur_sec = None
             continue
         if cur_sec is not None:
@@ -438,10 +475,45 @@ def _line_has_any(line: str, tokens: tuple[str, ...]) -> bool:
     return any(token in line for token in tokens)
 
 
-def single_source_issues(root: Path) -> list[str]:
+def _extract_p9_event_suffixes(cts_path: Path) -> tuple[str, ...]:
+    """Extract P9_EVENT_SUFFIXES via AST without importing the whole checker module."""
+    if not cts_path.is_file():
+        return ()
+    try:
+        tree = ast.parse(cts_path.read_text(encoding="utf-8-sig"))
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == "P9_EVENT_SUFFIXES" for t in node.targets
+            ):
+                val = ast.literal_eval(node.value)
+                if isinstance(val, (tuple, list)):
+                    return tuple(str(item) for item in val)
+    except Exception:
+        pass
+    try:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("_cts", cts_path)
+        if spec and spec.loader:
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return tuple(getattr(module, "P9_EVENT_SUFFIXES", ()))
+    except Exception:
+        return ()
+    return ()
+
+
+def single_source_issues(root: Path, *, _read_cached=None, _prose_cached=None) -> list[str]:
     """单一来源检查：同一规则只在一处写正文，其余处只留指针。"""
+    def read_text(p: Path) -> str:
+        return _read_cached(p) if _read_cached is not None else p.read_text(encoding="utf-8-sig")
+
+    def prose_text(p: Path) -> str:
+        return _prose_cached(p) if _prose_cached is not None else prose(read_text(p))
+
     issues: list[str] = []
-    rows = ruling_rows(root)
+    table_rows = ruling_table_rows(root, _read_cached=read_text)
+    rows = ruling_rows(root, _table_rows=table_rows)
     if not rows:
         return issues
 
@@ -457,46 +529,39 @@ def single_source_issues(root: Path) -> list[str]:
             seen[key] = number
 
     # ② 规范正文不得嵌入裁定取值：出现裁定表锚点且同行带映射标记即视为复述
-    anchors = sorted({a for a, _, _ in rows if len(a) >= 2}, key=len, reverse=True)
+    anchor_list = sorted({a for a, _, _ in rows if len(a) >= 2}, key=len, reverse=True)
+    anchor_union_re = re.compile("|".join(re.escape(a) for a in anchor_list)) if anchor_list else None
     for rel in SPEC_DOCS:
         path = root / rel
-        if not path.is_file():
+        if not path.is_file() or anchor_union_re is None:
             continue
-        for number, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
+        for number, line in enumerate(read_text(path).splitlines(), 1):
             if WHITELIST_MARK in line or "translation-name-rulings" in line:
                 continue
-            hit = [a for a in anchors if a in line]
-            if hit and MAPPING_MARK_RE.search(line):
+            if not MAPPING_MARK_RE.search(line):
+                continue
+            if anchor_union_re.search(line):
+                hit = [a for a in anchor_list if a in line]
                 issues.append(
                     f"{rel}:{number}: 规范正文出现裁定取值（{'、'.join(hit[:3])}），应改为指向裁定表的指针")
 
     # ③ 规范不得复制检查工具的词表（命中过半数即视为复制）
-    suffixes: tuple[str, ...] = ()
-    try:
-        import importlib.util
-
-        spec = importlib.util.spec_from_file_location("_cts", root / "tools/check_translation_spec.py")
-        if spec and spec.loader:
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            suffixes = tuple(getattr(module, "P9_EVENT_SUFFIXES", ()))
-    except Exception:
-        suffixes = ()
+    suffixes = _extract_p9_event_suffixes(root / "tools/check_translation_spec.py")
     if suffixes:
         for rel in SPEC_DOCS:
             path = root / rel
             if not path.is_file():
                 continue
-            text = path.read_text(encoding="utf-8-sig")
+            text = read_text(path)
             hits = [item for item in suffixes if item in text]
             if len(hits) * 2 >= len(suffixes):
                 issues.append(
                     f"{rel}: 疑似复制检查词表（命中 {len(hits)}/{len(suffixes)} 个 P9_EVENT_SUFFIXES 元素）")
 
     # ④ § 引用可解析：区分本文件小节与跨文件引用，不再让规范文档靠编号巧合落进裁定表集合
-    rulings_sections = doc_sections(root / RULINGS_DOC)
-    spec_sections = doc_sections(root / "docs/translation-spec.md")
-    selection_sections = doc_sections(root / "docs/translation-name-selection-spec.md")
+    rulings_sections = doc_sections(root / RULINGS_DOC, _prose_cached=prose_text)
+    spec_sections = doc_sections(root / "docs/translation-spec.md", _prose_cached=prose_text)
+    selection_sections = doc_sections(root / "docs/translation-name-selection-spec.md", _prose_cached=prose_text)
     by_rel_sections = {
         RULINGS_DOC: rulings_sections,
         "docs/translation-spec.md": spec_sections,
@@ -508,7 +573,7 @@ def single_source_issues(root: Path) -> list[str]:
         if not path.is_file():
             continue
         own_sections = by_rel_sections.get(rel, set())
-        for number, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
+        for number, line in enumerate(read_text(path).splitlines(), 1):
             refs = SECTION_REF_RE.findall(line)
             if not refs:
                 continue
@@ -552,7 +617,7 @@ def single_source_issues(root: Path) -> list[str]:
         if not path.is_file():
             continue
         rel = path.relative_to(root).as_posix()
-        for number, line in enumerate(prose(path.read_text(encoding="utf-8-sig")).splitlines(), 1):
+        for number, line in enumerate(prose_text(path).splitlines(), 1):
             for match in EXPLICIT_RULING_REF_RE.finditer(line):
                 ref = match.group(1)
                 if ref not in rulings_sections and (rel, number, ref) not in flagged_refs:
@@ -560,7 +625,7 @@ def single_source_issues(root: Path) -> list[str]:
                     issues.append(f"{rel}:{number}: 引用的裁定表小节 §{ref} 不存在")
 
     # ⑤ 裁定表不记过往：备注与候选列只写判据与理由，不写日期（时间归提交信息）
-    for number, header, cells in ruling_table_rows(root):
+    for number, header, cells in table_rows:
         for column, cell in zip(header, cells):
             if column not in RULINGS_HISTORY_COLUMNS or RULINGS_DATE_WHITELIST in cell:
                 continue
@@ -576,7 +641,7 @@ def single_source_issues(root: Path) -> list[str]:
         if not path.is_file():
             continue
         rel = path.relative_to(root).as_posix()
-        for number, line in enumerate(prose(path.read_text(encoding="utf-8-sig")).splitlines(), 1):
+        for number, line in enumerate(prose_text(path).splitlines(), 1):
             if SECTION_NUM_WHITELIST in line:
                 continue
             match = CN_SECTION_NUM_RE.search(line)

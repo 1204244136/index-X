@@ -37,6 +37,7 @@ LAYER_ORDERS = {
 }
 CHAPTER_PREFIX = re.compile(r"^(序|终)([ \t\u3000]*)章(?=$|[\s（(])")
 PROSE_CHAPTER_SPACE = re.compile(r"(?<!\u3000)([序终])[ \t\u00a0\u3000]+章(?!\u3000)")
+_CHAPTER_LINE_HINT = re.compile(r"[序终][^\n]*章")
 
 
 def normalize_chapter_main(text: str) -> str:
@@ -68,7 +69,7 @@ def split_heading_markup(raw: str) -> tuple[str, str]:
 
 def prose_chapter_space_problems(text: str) -> list[tuple[int, str]]:
     """标题外的叙述／包装文本不得混入「序　章／终　章」排版空格，散字排版除外。"""
-    if "序" not in text and "终" not in text:
+    if not _CHAPTER_LINE_HINT.search(text):
         return []
     problems: list[tuple[int, str]] = []
     cleaned = NON_PROSE_BLOCK.sub(lambda m: "\n" * m.group(0).count("\n"), text)
@@ -223,6 +224,7 @@ def audit_title_contract(
             for message in _css_problems(css, code):
                 problems.append(("title-style", name, 0, message))
     catalog: dict[str, list[tuple[str, str]]] = {}
+    heading_id_index: dict[str, dict[str, ET.Element]] = {}
     for name in ("nav.xhtml", "toc.ncx"):
         root = parsed_docs.get(name)
         if root is None:
@@ -253,8 +255,22 @@ def audit_title_contract(
             if target not in parsed_docs:
                 # 跳转存在性由 container/dangling 门禁负责。
                 continue
-            candidates = ([e for e in parsed_docs[target].iter() if e.get("id") == fragment]
-                          if fragment else [e for e in headings.get(target, []) if local_tag(e) == "h1"][:1])
+            if fragment:
+                if target in headings:
+                    id_map = heading_id_index.get(target)
+                    if id_map is None:
+                        id_map = {}
+                        for e in headings[target]:
+                            eid = e.get("id")
+                            if eid is not None and eid not in id_map:
+                                id_map[eid] = e
+                        heading_id_index[target] = id_map
+                    matched = id_map.get(fragment)
+                    candidates = [matched] if matched is not None else []
+                else:
+                    candidates = [e for e in parsed_docs[target].iter() if e.get("id") == fragment]
+            else:
+                candidates = [e for e in headings.get(target, []) if local_tag(e) == "h1"][:1]
             for node in candidates:
                 if local_tag(node) not in HEADING_TAGS:
                     continue

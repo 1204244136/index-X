@@ -17,7 +17,9 @@ import json
 import re
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+import os
 from pathlib import Path
 
 TOOLS_DIR = Path(__file__).resolve().parent
@@ -28,9 +30,11 @@ if __package__:
     from .cli_output import configure_output
 else:
     from cli_output import configure_output
-from path_safety import is_extract_artifact  # noqa: E402
+from path_safety import EXTRACT_DIR_PREFIX, is_extract_artifact  # noqa: E402
 from file_transaction import atomic_write_bytes  # noqa: E402
 from sync_lock import SyncLockBusy, cache_lock  # noqa: E402
+
+_HASH_PARALLEL_THRESHOLD = 200
 
 REPO_ROOT = TOOLS_DIR.parent
 DEFAULT_CACHE = REPO_ROOT / ".cache" / "epub-work"
@@ -74,20 +78,50 @@ def _stat_cached_hash(
     return digest
 
 
+def _iter_book_files(book_dir: Path, rel_prefix: str):
+    """Stack-walk a book directory via os.scandir, pruning .extract-* subtrees."""
+    stack: list[tuple[Path, str]] = [(book_dir, rel_prefix)]
+    while stack:
+        current_dir, prefix = stack.pop()
+        with os.scandir(current_dir) as it:
+            for entry in it:
+                name = entry.name
+                if name.casefold().startswith(EXTRACT_DIR_PREFIX):
+                    continue
+                if entry.is_dir(follow_symlinks=False):
+                    stack.append((Path(entry.path), f"{prefix}{name}/"))
+                elif entry.is_file(follow_symlinks=False):
+                    yield Path(entry.path), f"{prefix}{name}", entry.stat(follow_symlinks=False)
+
+
+def _hash_pending_files(
+    to_hash: list[tuple[str, Path, int, int]],
+    files: dict[str, str],
+    out_stats: dict[str, list] | None,
+) -> None:
+    if not to_hash:
+        return
+    if len(to_hash) >= _HASH_PARALLEL_THRESHOLD:
+        workers = min(8, os.cpu_count() or 1)
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            digests = list(pool.map(compute_hash, (item[1] for item in to_hash)))
+    else:
+        digests = [compute_hash(item[1]) for item in to_hash]
+    for (rel_key, _path, mtime_ns, size), digest in zip(to_hash, digests):
+        files[rel_key] = digest
+        if out_stats is not None:
+            out_stats[rel_key] = [mtime_ns, size, digest]
+
+
 def collect_book_stats(root: Path, book_key: str, *, is_epub_root: bool = False) -> dict[str, list]:
     """扫描单本书（或镜像写入后）的 `(mtime_ns, size, sha256)` 缓存条目。"""
     side, book_name = book_key.split("/", 1)
     book_dir = (root / book_name) if is_epub_root else (root / side / book_name)
-    extract_root = root if is_epub_root else (root / side)
     stats: dict[str, list] = {}
     if not book_dir.is_dir():
         return stats
-    for path in book_dir.rglob("*"):
-        if not path.is_file() or is_extract_artifact(path, root=extract_root):
-            continue
-        rel = path.relative_to(root).as_posix()
-        key = f"chinese-text/{rel}" if is_epub_root else rel
-        st = path.stat()
+    prefix = f"chinese-text/{book_name}/" if is_epub_root else f"{side}/{book_name}/"
+    for path, key, st in _iter_book_files(book_dir, prefix):
         stats[key] = [st.st_mtime_ns, st.st_size, compute_hash(path)]
     return stats
 
@@ -95,9 +129,8 @@ def collect_book_stats(root: Path, book_key: str, *, is_epub_root: bool = False)
 def _has_book_files(directory: Path, extract_root: Path) -> bool:
     if not directory.is_dir() or is_extract_artifact(directory, root=extract_root):
         return False
-    for path in directory.rglob("*"):
-        if path.is_file() and not is_extract_artifact(path, root=extract_root):
-            return True
+    for _path, _rel, _st in _iter_book_files(directory, ""):
+        return True
     return False
 
 
@@ -130,6 +163,7 @@ def scan_cache(
 ) -> dict[str, str]:
     """Walk chinese-text/ and japanese-text/, return {posix_rel_path: sha256}."""
     files: dict[str, str] = {}
+    to_hash: list[tuple[str, Path, int, int]] = []
     target_sides = SIDE_DIRECTORIES if sides is None else sides
     pattern_cf = pattern.casefold()
     eff_cutoff = min(time.time_ns(), stat_cutoff_ns) if stat_cutoff_ns > 0 else 0
@@ -137,26 +171,38 @@ def scan_cache(
         side_root = cache_root / side
         if not side_root.is_dir():
             continue
-        for book_dir in side_root.iterdir():
-            if not book_dir.is_dir():
-                continue
-            if is_extract_artifact(book_dir, root=side_root):
-                continue
-            book_name = book_dir.name
-            if only_books is not None and f"{side}/{book_name}" not in only_books:
-                continue
-            if pattern != "*" and not fnmatch.fnmatch(book_name.casefold(), pattern_cf):
-                continue
-            for path in book_dir.rglob("*"):
-                if not path.is_file():
+        with os.scandir(side_root) as it:
+            for entry in it:
+                book_name = entry.name
+                if book_name.casefold().startswith(EXTRACT_DIR_PREFIX):
                     continue
-                if is_extract_artifact(path, root=side_root):
+                if not entry.is_dir():
                     continue
-                rel = path.relative_to(cache_root).as_posix()
-                if stat_cache is None and out_stats is None:
-                    files[rel] = compute_hash(path)
-                else:
-                    files[rel] = _stat_cached_hash(path, rel, stat_cache, eff_cutoff, out_stats)
+                if only_books is not None and f"{side}/{book_name}" not in only_books:
+                    continue
+                if pattern != "*" and not fnmatch.fnmatch(book_name.casefold(), pattern_cf):
+                    continue
+                for path, rel, st in _iter_book_files(Path(entry.path), f"{side}/{book_name}/"):
+                    if stat_cache is None and out_stats is None:
+                        to_hash.append((rel, path, st.st_mtime_ns, st.st_size))
+                        continue
+                    mtime_ns, size = st.st_mtime_ns, st.st_size
+                    if stat_cache is not None and eff_cutoff > 0:
+                        cached = stat_cache.get(rel)
+                        if (
+                            isinstance(cached, (list, tuple))
+                            and len(cached) == 3
+                            and cached[0] == mtime_ns
+                            and cached[1] == size
+                            and isinstance(cached[2], str)
+                            and mtime_ns <= eff_cutoff - RACY_MARGIN_NS
+                        ):
+                            files[rel] = cached[2]
+                            if out_stats is not None:
+                                out_stats[rel] = [mtime_ns, size, cached[2]]
+                            continue
+                    to_hash.append((rel, path, mtime_ns, size))
+    _hash_pending_files(to_hash, files, out_stats)
     return files
 
 
@@ -175,27 +221,41 @@ def scan_epub(
     'chinese-text/<book>/<rel>' key used by manifest.json / publish.py.
     """
     files: dict[str, str] = {}
+    to_hash: list[tuple[str, Path, int, int]] = []
     pattern_cf = pattern.casefold()
     eff_cutoff = min(time.time_ns(), stat_cutoff_ns) if stat_cutoff_ns > 0 else 0
-    for book_dir in sorted(p for p in epub_root.iterdir() if p.is_dir()):
-        if is_extract_artifact(book_dir, root=epub_root):
-            continue
-        book_name = book_dir.name
+    book_entries = sorted(
+        (entry for entry in os.scandir(epub_root)
+         if not entry.name.casefold().startswith(EXTRACT_DIR_PREFIX) and entry.is_dir()),
+        key=lambda e: e.name,
+    )
+    for entry in book_entries:
+        book_name = entry.name
         if only_books is not None and f"chinese-text/{book_name}" not in only_books:
             continue
         if pattern != "*" and not fnmatch.fnmatch(book_name.casefold(), pattern_cf):
             continue
-        for path in book_dir.rglob("*"):
-            if not path.is_file():
-                continue
-            if is_extract_artifact(path, root=epub_root):
-                continue
-            rel = path.relative_to(epub_root).as_posix()
-            key = f"chinese-text/{rel}"
+        for path, key, st in _iter_book_files(Path(entry.path), f"chinese-text/{book_name}/"):
             if stat_cache is None and out_stats is None:
-                files[key] = compute_hash(path)
-            else:
-                files[key] = _stat_cached_hash(path, key, stat_cache, eff_cutoff, out_stats)
+                to_hash.append((key, path, st.st_mtime_ns, st.st_size))
+                continue
+            mtime_ns, size = st.st_mtime_ns, st.st_size
+            if stat_cache is not None and eff_cutoff > 0:
+                cached = stat_cache.get(key)
+                if (
+                    isinstance(cached, (list, tuple))
+                    and len(cached) == 3
+                    and cached[0] == mtime_ns
+                    and cached[1] == size
+                    and isinstance(cached[2], str)
+                    and mtime_ns <= eff_cutoff - RACY_MARGIN_NS
+                ):
+                    files[key] = cached[2]
+                    if out_stats is not None:
+                        out_stats[key] = [mtime_ns, size, cached[2]]
+                    continue
+            to_hash.append((key, path, mtime_ns, size))
+    _hash_pending_files(to_hash, files, out_stats)
     return files
 
 
@@ -326,23 +386,17 @@ def update_manifest_books(
         if not _BOOK_KEY_RE.fullmatch(key) or key.endswith(("/.", "/..")):
             raise ValueError(f"非法书籍键：{key}")
     selected = set(book_keys)
-    current = {}
+    current: dict[str, str] = {}
     for key in sorted(selected):
         book_dir = cache_root / key
         if not book_dir.is_dir():
             continue
         if is_extract_artifact(book_dir, root=cache_root):
             continue
-        for path in book_dir.rglob("*"):
-            if not path.is_file():
-                continue
-            if is_extract_artifact(path, root=cache_root):
-                continue
-            rel = path.relative_to(cache_root).as_posix()
+        for path, rel, st in _iter_book_files(book_dir, f"{key}/"):
             digest = compute_hash(path)
             current[rel] = digest
             if out_stats is not None:
-                st = path.stat()
                 out_stats[rel] = [st.st_mtime_ns, st.st_size, digest]
     updated = merge_book_records(files, current, selected)
     files.clear()

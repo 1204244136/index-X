@@ -149,6 +149,8 @@ RULES: tuple[tuple[str, re.Pattern[str], str, str, str], ...] = (
 TAG_SPLIT = re.compile(r"(<[^>]*>)")
 SKIP_OPEN_RE = re.compile(r"<\s*(rt|style|script)\b", re.I)
 SKIP_CLOSE_RE = re.compile(r"<\s*/\s*(rt|style|script)\s*>", re.I)
+_SKIP_TAG_HINT = re.compile(r"<\s*(?:rt|style|script)\b", re.I)
+_INNER_TAG_RE = re.compile(r"^<\s*(/?)\s*([A-Za-z][A-Za-z0-9:_-]*)")
 EXTRA_SEPARATORS = "\u2028\u2029\x0b\x0c\x85"
 _RULES_TRIGGER = re.compile(r"[\uFF06\u2500\u00a0〔〕,:~]|！[？?]|…[。.]|。。|[前后]文")
 
@@ -229,7 +231,7 @@ def split_bold_punct(line: str):
             if tok.startswith("<"):
                 t_stripped = tok.strip()
                 if not t_stripped.startswith("<!--") and not t_stripped.startswith("<?"):
-                    m_tag = re.match(r"^<\s*(/?)\s*([A-Za-z][A-Za-z0-9:_-]*)", t_stripped)
+                    m_tag = _INNER_TAG_RE.match(t_stripped)
                     if m_tag:
                         is_close = bool(m_tag.group(1))
                         tag_name = m_tag.group(2).casefold()
@@ -247,19 +249,19 @@ def split_bold_punct(line: str):
             if open_tags:
                 buf.append(tok)
                 continue
-            seg = ""
+            seg_chars: list[str] = []
             for ch in tok:
                 if ch in BOLD_DISALLOWED:
-                    if seg:
-                        buf.append(seg)
-                        seg = ""
+                    if seg_chars:
+                        buf.append("".join(seg_chars))
+                        seg_chars = []
                     flush()
                     out.append(ch)
                     changed = True
                 else:
-                    seg += ch
-            if seg:
-                buf.append(seg)
+                    seg_chars.append(ch)
+            if seg_chars:
+                buf.append("".join(seg_chars))
         flush()
         return "".join(out), changed
 
@@ -286,12 +288,21 @@ def split_bold_punct(line: str):
 def _skip_state_after(tag: str, skip: str | None) -> str | None:
     """按标签更新「跳过内容」状态：<rt>/<style>/<script> 的内容不参与替换。"""
     t = tag.strip()
-    if SKIP_CLOSE_RE.match(t):
-        return None
+    if skip is not None:
+        if "/" in t and SKIP_CLOSE_RE.match(t):
+            return None
+        return skip
+    if len(t) >= 3:
+        first = t[1]
+        if first == " " or first == "\t":
+            t_inner = t[1:].lstrip()
+            first = t_inner[:1]
+        if first not in ("r", "R", "s", "S"):
+            return None
     m = SKIP_OPEN_RE.match(t)
     if m and not t.endswith("/>"):
         return m.group(1).casefold()
-    return skip
+    return None
 
 
 def transform_line(line: str, skip: str | None):
@@ -300,6 +311,8 @@ def transform_line(line: str, skip: str | None):
     只替换标签之外的文本；标签自身（含属性里的 class/href/style）与 <rt> 注音、
     <style>/<script> 块内容一律原样保留——否则会改坏 XML 属性与 CSS。
     """
+    if skip is None and _RULES_TRIGGER.search(line) is None and _SKIP_TAG_HINT.search(line) is None:
+        return line, [], None
     out: list[str] = []
     hits: list[tuple[str, str, str]] = []
     for part in TAG_SPLIT.split(line):
@@ -362,6 +375,8 @@ def audit_xhtml_text(
     reason = unsupported_structure(text, lines)
     if reason:
         return [], reason
+    if _RULES_TRIGGER.search(text) is None and "<b" not in text and "<B" not in text:
+        return [], None
 
     skip: str | None = None
     hits_all: list[tuple[int, str, str, str]] = []
