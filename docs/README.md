@@ -50,6 +50,7 @@
 | [翻译规范（EPUB 成品层）](translation-spec.md) | 译文的标点、字形、注音、译注、语义与证据边界，含[日译中人工核对清单](translation-spec.md#日译中人工核对清单) |
 | [译名选取规范](translation-name-selection-spec.md) | 一个译名在多个候选之间**怎么取舍**：从俗 → 从官 → 自拟、原语还原防日语中转、外文人名性别化选字 |
 | [译名裁定总表](translation-name-rulings.md) | **已经作出过的裁定**：某锚点在多个成立候选间定了哪个、否决了什么、哪些不作统一；§6 为角色说话习惯唯一事实源（本地 CSV 派生说明见 [§12](translation-name-rulings.md#12-角色说话习惯表)），§8 是与灰机 Wiki 译名表的人为固有差异清单，同时作为 `tools/check_translation_table.py` 的**门禁**被机器读取 |
+| [角色口癖位置索引](character-speech-occurrences.tsv) | 记录裁定表 §6 已核的日文位置和作品范围。[格式与核验](../tools/README.md#说话习惯表一致性检查) |
 
 选译法的**原则**看前三份；**已决的取舍**看裁定总表；**这次改了什么、改了多少**看提交历史，记录要求见 [提交规范](commit-spec.md)。
 

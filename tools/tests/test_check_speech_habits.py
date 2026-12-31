@@ -134,17 +134,21 @@ class SpeechHabitsTests(unittest.TestCase):
         code = check_speech_habits.main(["--rulings", str(missing)])
         self.assertEqual(code, 2)
 
-    def test_repo_rulings_export_56_rows_cleanly(self):
+    def test_repo_rulings_export_cleanly(self):
         wrote, count, probs = check_speech_habits.export_csv(
             check_speech_habits.DEFAULT_RULINGS,
             self.out_csv,
         )
         self.assertTrue(wrote)
         self.assertEqual(probs, [])
-        self.assertEqual(count, 56)
+        self.assertEqual(count, 57)
         reader = csv.DictReader(io.StringIO(self.out_csv.read_text(encoding="utf-8")))
         self.assertEqual(tuple(reader.fieldnames or ()), check_speech_habits.CSV_COLUMNS)
-        self.assertEqual(len(list(reader)), 56)
+        rows = list(reader)
+        self.assertEqual(len(rows), count)
+        full_name, = (r for r in rows if r["日文锚点"] == "上条当麻さん")
+        self.assertEqual((full_name["裁定"], full_name["判定"], full_name["机检"]),
+                         ("上条当麻先生", "人读", ""))
 
     def test_cli_output_clarifies_table_structure_scope(self):
         import io

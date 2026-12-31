@@ -82,7 +82,7 @@
 | C4 门禁与体检 | 只读阻断与诊断；不修内容 | 16 | strict 非零即阻断 |
 | C5 内容质量 | 字符级与语义级的内容改动；不决定译名取舍（走 skill） | 5 | 字符级规范化 0 命中 |
 | C6 检索与统计 | 只读检索与字数／页数换算；不作语义裁定 | 4 | 无（只读诊断） |
-| C0 共享内核 | 无 CLI 的共享规则与原子写入能力；不另建工作流入口 | 24 | 由调用方承担 |
+| C0 共享内核 | 无 CLI 的共享规则与原子写入能力；不另建工作流入口 | 25 | 由调用方承担 |
 
 ## C1 同步与发布
 
@@ -424,7 +424,7 @@ python tools/reorder_notes.py --root EPUB --pattern "*S1_01*" --apply --no-backu
 | `check_environment.py` | `python tools/check_environment.py --profile core` | 只读环境；终端／JSON 报告 | 所选依赖导入或显式本地模型验证失败为 2；不检查书籍【无】 | `test_check_environment.py` |
 | `check_echo.py` | `python tools/check_echo.py --book S1_01 --book S1_02`／`--convention "<日文正则>" --convention-words "<中文正则表>"` | 只读；写 `--out` 候选清单或惯例报告 | 只定位呼应候选（片段多译／同源复现／引述回指／短平行句／术语多译／模式复述／子句跨缝）与全库用词分布，不判定、不阻断【无】 | `test_check_echo.py` |
 | `check_illustration_mapping.py` | `python tools/check_illustration_mapping.py [--doc …] [--tsv …] [--cn-root …] [--jp-root …] [--diff [REF]] [--book …] [--json]` | 只读 `docs/illustration-text-mapping.md`／`.tsv`、中文 `EPUB/` 与日文缓存（可选执行 Git 差异影响扫描）；写 `--json` 显式报告 | 双向核对物理行号、正文原句、图片存在性与重嵌清单自洽；拦截 `.md` 与 `.tsv` 双写；不一致或触发联动即非零并输出 `【插图文本联动提醒】`；`--diff` 报告改动命中的插图行／目录彩图标题／插图资源；显式缓存／输入缺失或 Git 失败为 2（已接入 CI 与发布检查）【P3】 | `test_check_illustration_mapping.py`、`test_publish_preflight.py` |
-| `check_speech_habits.py` | `python tools/check_speech_habits.py [--export] [--out …] [--quiet]` | 只读 `docs/translation-name-rulings.md` §6；`--export` 原子写出本地 `.cache/character-speech-habits.csv` | 7 列表头与列序、非空表、`角色`/`日文锚点`/`裁定` 非空、`(角色, 日文锚点)` 唯一、`判定` 与 `机检` 取值合法；有问题非零，输入缺失或结构异常为 2（已接入 CI 与发布检查）【无】 | `test_check_speech_habits.py` |
+| `check_speech_habits.py` | `python tools/check_speech_habits.py [--export] [--out …] [--quiet]` 或 `--coverage [--book 作品号]` | 默认只读裁定表 §6，索引检查另读登记位置与日文；`--export` 原子写出本地 `.cache/character-speech-habits.csv` | 7 列表头与列序、非空表、`角色`/`日文锚点`/`裁定` 非空、`(角色, 日文锚点)` 唯一、`判定` 与 `机检` 取值合法；有问题非零，输入缺失或结构异常为 2（已接入 CI 与发布检查）【无】 | `test_check_speech_habits.py` |
 
 - **依赖**：`compare_epub_images.py` 与 `image_signature.py` 需要可选的 Pillow，安装见 [克隆与运行环境配置](../docs/agents/environment-setup.md)；ImageHash 只补充感知哈希。CI 保留标准库运行方式，缺 Pillow 的用例跳过；维护环境安装依赖后实际运行这些用例。
 
@@ -658,7 +658,16 @@ python tools/check_project_docs.py
 ```powershell
 python tools/check_speech_habits.py
 python tools/check_speech_habits.py --export
+python tools/check_speech_habits.py --coverage --book S3_12
 ```
+
+`--coverage` 只读校验[口癖位置索引](../docs/character-speech-occurrences.tsv)，按卷列出已核准锚点和全部可定位的日文枚数。枚数包含未启用位置，常规复核只使用已核准的组合。默认检查全部已核作品和已登记的仅日文卷，可重复指定 `--book`，可用 `--jp-root` 选择参考源。格式、日文位置或来源有误时返回 2。不能与 `--export` 合用。发布预检只提示问题。
+
+索引为三列 TSV。普通行按日文锚点、完整表头、空格分隔的位置填写。去注音后的日文按物理行从 1 计数。单枚写 `239`，同行多枚按所有同形词及收录异写从左向右编号，如 `69#1 69#2`。同一表头可续行。只收适用位置，原译是否保留不影响收录。`#已核` 行的第二、三列分别是空格分隔的锚点和作品号，表示这些组合已经逐卷筛查。仅日文的位置可先登记而不启用。新卷和日文源变更须复核候选再更新范围，检查不会发现所有新增同形词或同号内容替换。
+
+同一锚点的异写共用序号，如「上条さん／かみじょうさん」「ちゃん／ちゃーん」「せんせい／せん、せい／せん……せい／せんせーい」。「先生」另行计数。「あらあら」按完整词组从左到右不重叠计数。「〜然」按全行的「然」字编号，只登记角色的接续词，逐枚比对对应的完整中文词形。
+
+「上条当麻さん」是独立的全名自称锚点，与「上条さん」分开计序。已登记的全名对举也检查对方原有的全名敬称是否丢失，不对其他人称呼上条的台词套用自称规则。
 
 默认只读核对《译名裁定总表》§6「角色口癖与自称」的表格结构（7 列：`角色`、`日文锚点`、`裁定`、`被否决或并存的候选`、`备注`、`判定`、`机检`），**仅校验表格结构、不检查正文落地**：表头与列序、至少一行有效数据、列数正确、`角色`／`日文锚点`／`裁定` 非空、`(角色, 日文锚点)` 清理 Markdown 装饰符后唯一、`判定` 仅含合法词（`人读`／`匹配基文`／`严格全文`／`匹配注文` 或留空）以及 `机检` 仅留空或填 `是`。加 `--export` 时在校验通过后原子写出 7 列本地 CSV（默认 `.cache/character-speech-habits.csv`，UTF-8 无 BOM、LF，不入库；内容未变不重复写盘，有校验问题不覆写）；版本化 `.githooks/`（启用方式见上文「克隆后的运行环境」）以及 `publish_preflight.py`、`pull.ps1` 会自动静默刷新该文件。接入点：CI `check-epub-health` 工作流的 `tool-tests` 作业、`build-epub-release` 发布工作流（均只读检查，不写盘）、`translation-term-unification` §S6 与 `docs/agents/content-maintenance.md` 第 3 步。
 
@@ -865,6 +874,7 @@ python tools/tests/run_tests.py
 | `path_safety.py` | 无 CLI（共享模块） | ZIP 路径安全、解包残留识别与显式报告目标冲突检查 | 【无】 | `test_path_safety.py` |
 | `proofread_packets.py` | 无 CLI（共享模块） | 复核清单、冻结来源与逐片读取，写入仅由显式 apply 入口触发 | 【无】 | `test_proofread_packets.py` |
 | `proofread_planning.py` | 无 CLI（共享模块） | 按有效清单生成工作量及分片建议，从定稿与验收结果派生人读计划和报告草稿 | 【无】 | `test_proofread_planning.py` |
+| `speech_occurrences.py` | 无 CLI（共享模块） | 只读口癖位置、日文与两版译文，核验定位并提示回退 | 未核验时说明原因，保留原有审查，不阻断发布【无】 | `test_speech_occurrences.py`、`test_publish_preflight.py` |
 | `proofread_echo.py` | 无 CLI（共享模块） | 连接呼应候选、E 清单与配对证据，拒绝零配对及源漂移 | 【无】 | `test_proofread_echo.py` |
 | `proofread_results.py` | 无 CLI（共享模块） | 显式判定装配、日文引句核验和有效报告对账 | 【无】 | `test_proofread_results.py` |
 | `sync_core.py` | 无 CLI（共享模块） | 差异、镜像、上传状态、拉取状态、预发布书目读取、分支同步范围与只读日文参考路径 | 【无】 | `test_publish_auto.py`、`test_sync_and_rename.py`、`test_prerelease.py` |
@@ -884,6 +894,7 @@ python tools/tests/run_tests.py
 | `image_signature.py` | 图片 dHash 指纹与尺寸（Pillow 可选） | 判定图片语义角色、写盘 |
 | `bw_sp.py` | SP 排版、目录锚点、具名篇目和已确认断段的核验与转换 | 推测其他版本的分篇、修改原始 BW 包或缓存 |
 | `alignment_rules.py` | 有依据的配对、模板与语义归属例外 | 为消除错误扩大豁免 |
+| `speech_occurrences.py` | 口癖位置与前缀、后缀、发语词变化的复核证据 | 自动修改正文、裁定新口癖或批准登记覆盖范围 |
 | `change_tier.py` | 基于 Git 状态与 unified diff 输出只升不降的改动风险分档（`G0`–`G3`）及附加核对指引 | 修改文件、替代人工 `G1` 软升级自检或决定译法取舍 |
 | `line_similarity.py` | `diff_paired_lines.py` 与 `check_semantic_alignment.py` 共用的单行特征和 L1 评分 | 行序对齐与漂移报告归 `diff_paired_lines.py`，L2 模型与严格检查归 `check_semantic_alignment.py` |
 | `xhtml_template.py` | 固定模板纯重建 | 文件选择与历史标题语义迁移 |

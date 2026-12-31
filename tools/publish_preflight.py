@@ -449,16 +449,32 @@ def _run_doc_gates_if_needed(
         problems.extend(f"文档检查: {issue}" for issue in doc_issues)
     rulings_path = repo_root / "docs" / "translation-name-rulings.md"
     out_csv_path = repo_root / ".cache" / "character-speech-habits.csv"
+    if any(p.startswith("docs/character-speech-") for p in assessment.non_epub_files):
+        # 资料维护也显示位置漂移，但不参加原有说话习惯表的结构阻断。
+        try:
+            from speech_occurrences import read_ledger, verified_positions
+            docs = repo_root / "docs"
+            if jp_root is None:
+                read_ledger(docs)
+                print("[口癖位置未核验] 已读索引结构，缺少日文参考。")
+            else:
+                notices = []
+                covered = verified_positions(docs, jp_root, set(), notices, audit=True)
+                count = sum(len(group) for book in covered.values() for scope in book.values()
+                            for group in scope.values())
+                print(f"[口癖位置] 已核对日文位置 {count} 枚。")
+                for note in notices:
+                    print(f"[口癖位置未核验] {note}")
+        except Exception as exc:
+            print(f"[口癖位置未核验] {exc}", file=sys.stderr)
     if assessment.touched_rulings_or_habits:
         if rulings_path.is_file():
             try:
-                habit_issues, rulings = check_speech_habits_files(rulings_path)
+                wrote, rulings, habit_issues = export_speech_habits_csv(rulings_path, out_csv_path)
                 print(f"说话习惯表结构联动检查（仅校表格，不检正文落地）：§6 {rulings} 条；问题 {len(habit_issues)} 条")
                 problems.extend(f"说话习惯表: {issue}" for issue in habit_issues)
-                if not habit_issues:
-                    wrote, _rr, _ep = export_speech_habits_csv(rulings_path, out_csv_path)
-                    if wrote:
-                        print(f"  [自动刷新] 已单向生成本地说话习惯表：{out_csv_path}")
+                if wrote:
+                    print(f"  [自动刷新] 已单向生成本地说话习惯表：{out_csv_path}")
             except (ValueError, OSError) as exc:
                 problems.append(f"说话习惯表检查失败：{exc}")
         elif repo_root == Path(__file__).resolve().parents[1]:

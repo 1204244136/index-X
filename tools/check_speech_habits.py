@@ -1,7 +1,7 @@
 """译名裁定总表 §6 说话习惯结构门禁与本地 CSV 单向导出器。
 
-版本库只保存 `docs/translation-name-rulings.md` §6「角色口癖与自称」作为唯一事实源，
-不再维护独立的 `.csv`／`.tsv` 文件；本工具校验 §6 表格结构，并在 `--export` 模式下
+说话习惯规则的唯一事实源是 `docs/translation-name-rulings.md` §6「角色口癖与自称」。
+逐处适用位置另存，`--coverage` 只读展示核对范围。本工具校验 §6 表格结构，并在 `--export` 模式下
 单向生成本地 `.cache/character-speech-habits.csv`（7 列，UTF-8 无 BOM、LF，不入库）。
 
 口径正文见 `docs/translation-name-rulings.md` §12「角色说话习惯表」，本文件实现可机器判定部分：
@@ -182,6 +182,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="译名裁定总表 §6 说话习惯结构门禁与本地 CSV 单向导出器")
     parser.add_argument("--rulings", type=Path, default=DEFAULT_RULINGS, help="译名裁定总表路径")
     parser.add_argument("--export", action="store_true", help="校验通过后从 §6 单向生成本地 CSV")
+    parser.add_argument("--coverage", action="store_true", help="校验位置索引，列出各卷核准范围和日文位置数")
+    parser.add_argument("--jp-root", type=Path, help="配合 --coverage 指定日文工作源")
+    parser.add_argument("--book", action="append", help="配合 --coverage 限定作品号，可重复")
     parser.add_argument(
         "--out",
         type=Path,
@@ -191,18 +194,37 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--quiet", action="store_true", help="仅在错误或存在问题时输出（供钩子调用）")
     parser.add_argument("--limit", type=int, default=0, help="只显示前 N 条问题（0 = 全部）")
     args = parser.parse_args(argv)
+    if (args.coverage and args.export) or (not args.coverage and (args.jp_root or args.book)):
+        parser.error("--coverage 与 --export 分开执行；--jp-root 和 --book 仅用于 --coverage")
 
     if not args.rulings.is_file():
         print(f"缺少译名裁定总表：{args.rulings}", file=sys.stderr)
         return 2
 
     try:
+        if args.coverage:
+            from speech_occurrences import read_ledger, verified_positions
+            from sync_core import japanese_reference
+
+            docs = args.rulings.parent
+            jp = args.jp_root or japanese_reference(args.rulings.resolve().parents[1])
+            index = read_ledger(docs)
+            notes = []
+            checked = verified_positions(docs, jp, set(args.book or []), notes, audit=True, index=index)
+            if notes:
+                raise ValueError("、".join(notes))
+            print("作品号\t已核锚点\t日文位置数")
+            for work, scopes in checked.items():
+                approved = " ".join(sorted(index.reviewed.get(work, ()))) or "未启用"
+                total = sum(len(group) for scope in scopes.values() for group in scope.values())
+                print(f"{work}\t{approved}\t{total}")
+            return 0
         if args.export:
             wrote, count, problems = export_csv(args.rulings, args.out)
         else:
             problems, count = check(args.rulings)
             wrote = False
-    except (ValueError, OSError) as exc:
+    except (ValueError, OSError, csv.Error) as exc:
         print(f"[错误] {exc}", file=sys.stderr)
         return 2
 
