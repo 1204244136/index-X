@@ -537,6 +537,14 @@ class AfterwordsRubyTests(unittest.TestCase):
     def test_afterwords_clean_ruby_not_flagged(self):
         self.assertEqual(cts.check_ruby('<p><ruby>鬼熊<rt>Oniguma</rt></ruby>。</p>', "after"), [])
 
+    def test_p27_warning_skipped_when_errors_only(self):
+        line = "<p>呈匚字形排列。</p>"
+        full_hits = [h for h in cts.audit_line(line, "content", errors_only=False) if h[0] == "P27"]
+        err_hits = [h for h in cts.audit_line(line, "content", errors_only=True) if h[0] == "P27"]
+        self.assertEqual(len(full_hits), 1)
+        self.assertEqual(full_hits[0][1], "warning")
+        self.assertEqual(err_hits, [])
+
 
 if __name__ == "__main__":
     unittest.main()

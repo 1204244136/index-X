@@ -15,6 +15,7 @@ else:
 from alignment_rules import pairing_header_of
 from edit_safety import (EditSafetyError, add_content_roots, add_edit_mode,
                          content_roots, require_edit_target)
+from file_transaction import atomic_write_bytes, rollback_paths
 from merge_bw_pages import add_class_pb
 from xhtml_structure import PB_RE, iter_content_pairs, pair_structure_problems
 
@@ -99,12 +100,13 @@ def main() -> int:
             print(f"[拒绝] {issue}", file=sys.stderr)
         print("预检未通过；没有写入任何文件。", file=sys.stderr)
         return 1
-    if args.apply:
-        for path, raw, lines in plans:
-            sep = "\r\n" if b"\r\n" in raw else "\n"
-            text = sep.join(lines) + (sep if raw.endswith(b"\n") else "")
-            bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
-            path.write_bytes(bom + text.encode("utf-8"))
+    if args.apply and plans:
+        with rollback_paths([path for path, _, _ in plans]):
+            for path, raw, lines in plans:
+                sep = "\r\n" if b"\r\n" in raw else "\n"
+                text = sep.join(lines) + (sep if raw.endswith(b"\n") else "")
+                bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
+                atomic_write_bytes(path, bom + text.encode("utf-8"))
     print(f"{'已写盘' if args.apply else '预览'}：已有 pb {existing}；补全 {added}；文件 {len(plans)}")
     return 0
 

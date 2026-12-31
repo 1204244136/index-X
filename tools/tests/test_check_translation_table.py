@@ -925,10 +925,7 @@ class SettledAnchorTests(unittest.TestCase):
         self.assertEqual(recs[0]["status"], "settled")
 
     def test_repo_settled_registers_known_anchors(self):
-        try:
-            from alignment_rules import SETTLED_ANCHORS
-        except ImportError:  # pragma: no cover
-            self.skipTest("无法导入 alignment_rules")
+        from alignment_rules import SETTLED_ANCHORS
         for anchor in ("昼間", "ラベンダー", "ヘイヘイ"):
             self.assertIn(anchor, SETTLED_ANCHORS)
 

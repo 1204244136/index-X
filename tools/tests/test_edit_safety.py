@@ -188,23 +188,26 @@ class EditTargetTests(unittest.TestCase):
             with self.assertRaises(edit_safety.EditSafetyError):
                 edit_safety.require_edit_target(cloud / "book", staging=True)
 
+    def _make_dir_link(self, alias: Path, target: Path) -> None:
+        try:
+            alias.symlink_to(target, target_is_directory=True)
+        except OSError:
+            if sys.platform != "win32":
+                self.skipTest("平台不允许创建 symlink")
+            import _winapi
+            _winapi.CreateJunction(str(target), str(alias))
+
     def test_archive_symlink_cannot_escape_boundary(self):
         alias = self.epub / "alias"
         outside = Path(self.tmp.name) / "external"
         outside.mkdir()
-        try:
-            alias.symlink_to(outside, target_is_directory=True)
-        except OSError:
-            self.skipTest("平台不允许创建 symlink")
+        self._make_dir_link(alias, outside)
         with self.assertRaises(edit_safety.EditSafetyError):
             edit_safety.require_edit_target(alias / "book")
 
     def test_staging_symlink_to_cache_is_always_rejected(self):
         alias = Path(self.tmp.name) / "cache-alias"
-        try:
-            alias.symlink_to(self.cache, target_is_directory=True)
-        except OSError:
-            self.skipTest("平台不允许创建 symlink")
+        self._make_dir_link(alias, self.cache)
         with self.assertRaises(edit_safety.EditSafetyError):
             edit_safety.require_edit_target(alias / "book", staging=True)
 

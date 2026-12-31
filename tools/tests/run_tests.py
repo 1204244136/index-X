@@ -26,18 +26,24 @@ from cli_output import configure_output  # noqa: E402
 
 # 高耗时测试模块优先调度，压低并发尾延迟；其中支持方法级独立运行的模块按方法展开并发。
 HEAVY_MODULES = (
+    "test_prerelease",
     "test_pull",
     "test_publish_auto",
     "test_sync_lock",
     "test_proofread_session",
     "test_proofread_results",
+    "test_publish_preflight",
+    "test_check_illustration_mapping",
+    "test_normalize_paired_scope",
     "test_cli_output",
 )
 SHARD_MODULES = frozenset({
+    "test_prerelease",
     "test_pull",
     "test_publish_auto",
     "test_sync_lock",
     "test_proofread_session",
+    "test_publish_preflight",
 })
 
 

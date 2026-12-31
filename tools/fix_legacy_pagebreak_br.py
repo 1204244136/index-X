@@ -23,6 +23,7 @@ else:
     from cli_output import configure_output
 from edit_safety import (EditSafetyError, add_content_roots, add_edit_mode,
                          content_roots, require_edit_target)
+from file_transaction import atomic_write_bytes, rollback_paths
 from xhtml_slots import LINE_BODY_FIRST
 from xhtml_structure import BR_ONLY, BLANK, PB_RE as PB, body_start, iter_content_pairs, line_kind
 
@@ -114,6 +115,7 @@ def main() -> int:
         ap.error(str(exc))
     total = sum(len(x[5]) for x in items)
     refused = 0
+    pending_writes: list[tuple[Path, bytes]] = []
     print(f"候选 {len(items)} 个配对文件，共 {total} 行旧合页 <br/>")
     for cn_id, header, cn_p, jl, cl, doomed in items:
         gap = len(jl) - len(cl)
@@ -153,7 +155,11 @@ def main() -> int:
         if raw.endswith("\n"):
             new_text += sep
         bom = b"\xef\xbb\xbf" if original.startswith(b"\xef\xbb\xbf") else b""
-        cn_p.write_bytes(bom + new_text.encode("utf-8"))
+        pending_writes.append((cn_p, bom + new_text.encode("utf-8")))
+    if args.apply and pending_writes:
+        with rollback_paths([path for path, _ in pending_writes]):
+            for path, payload in pending_writes:
+                atomic_write_bytes(path, payload)
     if not args.apply:
         print("\n（预览模式，未写盘；加 --apply 执行）")
     return 1 if refused and args.apply else 0

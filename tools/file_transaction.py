@@ -122,13 +122,15 @@ def rollback_paths(paths):
     or a lock against concurrent writers.
     """
     targets = list(dict.fromkeys(Path(p).absolute() for p in paths))
-    for index, path in enumerate(targets):
+    resolved_targets: list[Path] = []
+    for path in targets:
         if path.is_symlink():
             raise OSError(f"Transaction target must not be a symlink: {path}")
-        if any(path.resolve().is_relative_to(other.resolve())
-               or other.resolve().is_relative_to(path.resolve())
-               for other in targets[:index]):
+        resolved = path.resolve()
+        if any(resolved.is_relative_to(other) or other.is_relative_to(resolved)
+               for other in resolved_targets):
             raise OSError(f"Overlapping transaction targets: {path}")
+        resolved_targets.append(resolved)
     snapshots = []
     try:
         for path in targets:

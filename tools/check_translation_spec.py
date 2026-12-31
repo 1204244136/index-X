@@ -461,6 +461,17 @@ _NOTE_WORK_ID_RE = re.compile(r"【S\d+_[0-9A-Za-z_.]*】")
 _NOTE_RARE_BRACKET_RE = re.compile(r"[【】〈〉［］]")
 
 _CHECK_TEXT_ERROR = tuple(item for item in CHECK_TEXT if item[2] == "error")
+_ERROR_ITEM_TRIGGERS = {
+    "P2": "~",
+    "P3": "！",
+    "P4": "。。",
+    "P5": "…",
+    "P14": None,
+}
+_CHECK_TEXT_ERROR_GUARDED = tuple(
+    (item, _ERROR_ITEM_TRIGGERS.get(item[1]))
+    for item in _CHECK_TEXT_ERROR
+)
 _CHECK_TEXT_WARN = tuple(item for item in CHECK_TEXT if item[2] != "error" and item[1] != "P16")
 _P16_ITEM = next(item for item in CHECK_TEXT if item[1] == "P16")
 _ERROR_TEXT_TRIGGER = re.compile(r"[,;.?!:~“”‘’]|！？|。。|…[。・.]|[〇零一二三四五六七八九][.．・·]")
@@ -620,7 +631,9 @@ def _check_text_from_stripped(text, line, fkind, *, errors_only=False, has_kana=
     has_err = _ERROR_TEXT_TRIGGER.search(text) is not None
     if errors_only:
         if has_err:
-            for rx, cat, sev, msg in _CHECK_TEXT_ERROR:
+            for (rx, cat, sev, msg), trig in _CHECK_TEXT_ERROR_GUARDED:
+                if trig is not None and trig not in text:
+                    continue
                 _append_regex_hits(hits, text, rx, cat, sev, msg)
     else:
         has_warn = _WARN_INFO_TRIGGER.search(text) is not None
@@ -634,7 +647,9 @@ def _check_text_from_stripped(text, line, fkind, *, errors_only=False, has_kana=
                     continue
                 _append_regex_hits(hits, text, rx, cat, sev, msg)
         elif has_err:
-            for rx, cat, sev, msg in _CHECK_TEXT_ERROR:
+            for (rx, cat, sev, msg), trig in _CHECK_TEXT_ERROR_GUARDED:
+                if trig is not None and trig not in text:
+                    continue
                 _append_regex_hits(hits, text, rx, cat, sev, msg)
             if fkind == "content" and not P16_SET.isdisjoint(text) and not get_has_kana():
                 _append_regex_hits(hits, text, *_P16_ITEM)
@@ -659,7 +674,7 @@ def _check_text_from_stripped(text, line, fkind, *, errors_only=False, has_kana=
                 continue
             _append_regex_hits(hits, text, rx, "P26", sev, msg)
     # P27：注音符号／生僻古字作形状符（仅正文内容文件；日文引用行豁免）
-    if fkind == "content" and not get_has_kana():
+    if not errors_only and fkind == "content" and not get_has_kana():
         _append_regex_hits(
             hits, text, P27_SHAPE_RE, "P27", "warning",
             "正文用注音符号或生僻古字作形状符，应改用日文字形符"
@@ -727,7 +742,13 @@ def audit_line(line: str, fkind: str, *, errors_only=False) -> list[tuple[str, s
     return hits
 
 
-def audit_book(text_dir, *, errors_only=False) -> list[tuple[str, int, str, str, str, str]]:
+def audit_book(
+    text_dir,
+    *,
+    errors_only=False,
+    text_by_name: dict[str, str] | None = None,
+    middot_counter: list[int] | None = None,
+) -> list[tuple[str, int, str, str, str, str]]:
     """检查一本书的 `OEBPS/Text/` 目录，返回全部命中；只读，不写任何文件。
 
     返回 (file, line, category, severity, message, example) 列表，供本文件的
@@ -735,14 +756,25 @@ def audit_book(text_dir, *, errors_only=False) -> list[tuple[str, int, str, str,
     "error"` 的项作阻断，warning／info 仍只报告（见 `tools/README.md` 的门禁列）。
     """
     findings: list[tuple[str, int, str, str, str, str]] = []
-    for fn in sorted(os.listdir(text_dir)):
-        if not fn.endswith(".xhtml"):
-            continue
+    if text_by_name is not None:
+        items = [(fn, None) for fn in sorted(text_by_name) if fn.endswith(".xhtml")]
+    else:
+        items = [
+            (fn, os.path.join(text_dir, fn))
+            for fn in sorted(os.listdir(text_dir))
+            if fn.endswith(".xhtml")
+        ]
+    for fn, path in items:
         fkind = classify(fn)
-        path = os.path.join(text_dir, fn)
-        with open(path, encoding="utf-8-sig") as f:
-            lines = f.read().splitlines()
-        for ln, line in enumerate(lines, 1):
+        if text_by_name is not None:
+            raw = text_by_name[fn]
+        else:
+            assert path is not None
+            with open(path, encoding="utf-8-sig") as f:
+                raw = f.read()
+        if middot_counter is not None and "·" in raw:
+            middot_counter[0] += strip_tags(html.unescape(raw)).count("·")
+        for ln, line in enumerate(raw.splitlines(), 1):
             for cat, sev, msg, ex in audit_line(line, fkind, errors_only=errors_only):
                 findings.append((fn, ln, cat, sev, msg, ex))
     return findings
@@ -782,6 +814,7 @@ def _run():
         per_book[book][fn].setdefault(cat, []).append((ln, sev, msg, ex))
 
     pattern_rx = compile_book_pattern(args.pattern) if args.pattern else None
+    middot_by_book: dict[str, int] = {}
     for book in sorted(os.listdir(root)):
         text_dir = os.path.join(root, book, "OEBPS", "Text")
         if not os.path.isdir(text_dir) or not any(fn.endswith(".xhtml") for fn in os.listdir(text_dir)):
@@ -790,9 +823,11 @@ def _run():
             continue
         books_checked.add(book)
         per_book[book] = OrderedDict()
-        for fn, ln, cat, sev, msg, ex in audit_book(text_dir):
+        mc = [0]
+        for fn, ln, cat, sev, msg, ex in audit_book(text_dir, middot_counter=mc):
             per_book[book].setdefault(fn, OrderedDict())
             emit(book, fn, ln, cat, sev, msg, ex)
+        middot_by_book[book] = mc[0]
 
     if not books_checked:
         print("[错误] 没有匹配的中文书籍/正文文件，未执行翻译规范检查", file=sys.stderr)
@@ -883,17 +918,7 @@ def _run():
         if cat == "P7":
             nakaguro[book] = nakaguro.get(book, 0) + 1
     if nakaguro:
-        middot = {}
-        for book in books_checked:
-            text_dir = os.path.join(root, book, "OEBPS", "Text")
-            cnt = 0
-            for fn in os.listdir(text_dir):
-                if not fn.endswith(".xhtml"):
-                    continue
-                with open(os.path.join(text_dir, fn), encoding="utf-8-sig") as f:
-                    t = f.read()
-                cnt += strip_tags(html.unescape(t)).count("·")
-            middot[book] = cnt
+        middot = {book: middot_by_book.get(book, 0) for book in books_checked}
         lines.append("| 书 | ・ 出现 | · 出现 |")
         lines.append("| --- | --- | --- |")
         for b in sorted(set(nakaguro) | set(middot)):
