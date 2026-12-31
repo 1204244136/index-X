@@ -1,6 +1,6 @@
-# EPUB 维护工具
+# 维护工具合同
 
-文档职责与入口见 [文档索引](../docs/README.md)。本文件是 `tools/` 的**命令合同**：每个工具的入口、参数、读写范围、门禁与失败边界、测试与所属簇。规范与边界（写成什么样、什么不许做）以 [AGENTS.md](../AGENTS.md) 与版式规范四份文档（[EPUB 命名规范](../docs/epub-naming-spec.md)、[EPUB 结构规范](../docs/epub-structure-spec.md)、[EPUB 排版规范](../docs/epub-css-layout-spec.md)、[EPUB 成品构成规范](../docs/epub-artifact-spec.md)）为准，本文件只留指针、不复述条文；成品语言规范以 [翻译规范](../docs/translation-spec.md) 为准；共用流程以文档索引登记的 `docs/agents/` 正文为准，专门任务走 `.agents/skills/`。历史验收与修改统计只在提交信息中保存；修改脚本说明时执行 [脚本说明软门禁](../AGENTS.md#脚本说明软门禁)。
+文档职责与入口见 [文档索引](../docs/README.md)。本文件是 `tools/` 的**命令合同**：每个工具的入口、参数、读写范围、门禁与失败边界、测试与所属簇。规范与边界（写成什么样、什么不许做）以 [AGENTS.md](../AGENTS.md) 与版式规范四份文档（[EPUB 命名规范](../docs/epub-naming-spec.md)、[EPUB 结构规范](../docs/epub-structure-spec.md)、[EPUB 排版规范](../docs/epub-css-layout-spec.md)、[EPUB 成品构成规范](../docs/epub-artifact-spec.md)）为准，本文件只留指针、不复述条文；成品语言规范以 [翻译规范](../docs/translation-spec.md) 为准；共用流程以文档索引登记的 `docs/agents/` 正文为准，专门任务走 `.agents/skills/`。历史验收与修改统计只在提交信息中保存；修改脚本说明时执行 [脚本说明软门禁](../docs/agents/tool-maintenance.md#脚本说明软门禁)。
 
 ## 三层职责
 
@@ -25,114 +25,11 @@
 
 ## 克隆后的运行环境
 
-本节供智能体选择工具、配置输入并判断实际执行覆盖。面向使用者的资料定位、恢复和受阻说明按 [智能体资料访问流程](../docs/agents/reference-access.md) 执行；使用者／维护者的上游资料清单也由该文维护。普通中文查询与打包无需外部内容，原文工作源及缓存是生成物，按任务准备后再调用对应入口。
+轻量化克隆、Python 3.12 `.venv`／`.venv-vector` 安装、`.githooks` 启用、AMD ROCm／CUDA 多 GPU 验证、外部软件与无日文参考起步命令已迁至 [克隆与运行环境配置](../docs/agents/environment-setup.md)；资料定位、恢复与受阻说明见 [智能体资料访问与受阻说明](../docs/agents/reference-access.md)。
 
-若不需要完整提交历史或仅需运行文本侧工具，可按需求选择浅克隆或免图片稀疏检出（打包 EPUB 或图片校验仍需完整检出 `EPUB/**/Images/*`）：
+中文成品检查默认读取 `EPUB/`；文本分析工具 `search_text.py` 按作品优先读取有效中文缓存，未缓存的作品读取归档，同一作品只使用一份副本。各工具在无日文参考时的精确行为与退出码见下表各簇成员表；`check_environment.py` 参数合同见 C4 [环境核验](#环境核验)。
 
-```bash
-# 仅获取最新快照（含完整图片，可正常打包与体检）
-git clone --depth 1 https://github.com/1204244136/index-X.git
-
-# 仅查正文／跑文本工具（跳过图片资源）
-git clone --filter=blob:none --no-checkout https://github.com/1204244136/index-X.git
-cd index-X
-git sparse-checkout set --no-cone '/*' '!/EPUB/**/Images/*'
-git checkout
-```
-
-软件按入口准备：表格读取使用 openpyxl、图片工具使用 Pillow，相应转换与补充校验使用 calibre；L2 语义检查需要 PyTorch、SentenceTransformers 及对应模型。BetweenLines 本身不是本仓库基础运行前提，只有使用其 AI 校对流程时才另行部署并配置实际采用的档案、预设和接口。外部分发与现有工作状态的初始化／保全按 C1 合同执行。
-
-### 创建与核验独立环境
-
-以 CI 使用的 Python 3.12 为验证基线。基础检查、打包和 `unittest` 使用标准库；图片与表格功能按需安装根目录的 `requirements.txt`，L2 依赖在 `requirements-vector.txt` 单独维护。依赖清单约束直接依赖的兼容范围，不是跨平台锁文件；GPU 构建与模型缓存另外准备。
-
-Windows PowerShell 从仓库根目录执行：
-
-```powershell
-py -3.12 -m venv .venv
-./.venv/Scripts/Activate.ps1
-python tools/check_environment.py --profile core
-# 需要图片、Excel 工具时安装；基础检查可跳过此步
-python -m pip install -r requirements.txt
-python tools/check_environment.py --profile maintenance
-python tools/tests/run_tests.py
-# 启用版本化本地 Git 钩子（切分支、拉取、提交后自动刷新 .cache/character-speech-habits.csv）：
-git config core.hooksPath .githooks
-# 需要按标准库单进程发现器逐一运行全部测试时：
-python -m unittest discover -s tools/tests -p "test_*.py"
-```
-
-Linux／macOS 用 `python3.12 -m venv .venv` 创建，再用 `source .venv/bin/activate` 激活；后续 `python` 命令相同。未激活时可用 `.venv/Scripts/python.exe`（POSIX 为 `.venv/bin/python`）显式运行。同步入口的 PowerShell 子进程按 PATH 查找 `python`，因此运行同步前应激活环境，或把该环境的 `Scripts`／`bin` 临时前置到本进程 PATH。
-
-L2 使用单独环境。以下为可移植的 CPU 安装例；GPU 按 [PyTorch 官方安装入口](https://pytorch.org/get-started/locally/) 或下方 AMD 说明选择硬件适用的构建，替换第一条安装命令，再安装同一份 L2 清单：
-
-```powershell
-py -3.12 -m venv .venv-vector
-./.venv-vector/Scripts/python.exe -m pip install "torch>=2.2,<3" --index-url https://download.pytorch.org/whl/cpu
-./.venv-vector/Scripts/python.exe -m pip install -r requirements-vector.txt
-./.venv-vector/Scripts/python.exe tools/check_environment.py --profile vector
-# 显式准备模型；模型从 Hugging Face 下载到其正常缓存，供后续离线核验
-./.venv-vector/Scripts/python.exe -c "import sys; sys.path.insert(0, 'tools'); from check_semantic_alignment import get_embedding_model; raise SystemExit(0 if get_embedding_model() is not None else 2)"
-./.venv-vector/Scripts/python.exe tools/check_environment.py --profile vector --model
-```
-
-也可在输入材料齐备后直接运行一次显式 L2 检查，由检查器加载模型。POSIX 将上述解释器路径替换为 `.venv-vector/bin/python`。模型准备可能联网；环境核验本身只读取本地缓存，不下载模型。模型 ID 由 `check_semantic_alignment.py` 的 `EMBEDDING_MODEL_NAME` 维护。只完成包导入核验时不能宣布模型或 GPU 已验收。
-
-AMD GPU 按 [TheRock 发布文档](https://github.com/ROCm/TheRock/blob/main/RELEASES.md#installing-multi-arch-pytorch-python-packages) 从 [AMD release 多架构索引](https://repo.amd.com/rocm/whl-multi-arch/) 选择与本机 Python、系统和 GPU 架构匹配的 torch、ROCm 与设备包，安装到 `.venv-vector`，再安装通用 L2 清单。具体硬件版本组合保存在本地，不作为项目通用依赖。安装后强制验证 GPU：
-
-```powershell
-./.venv-vector/Scripts/python.exe tools/check_environment.py --profile vector --model --device cuda --json
-```
-
-`cuda` 是 PyTorch 对 ROCm GPU 也使用的设备入口；报告以 `backend=rocm`、HIP 版本和显卡名识别 AMD。文本模型使用 eager attention，所需 ROCm DLL 由安装包初始化；本项目环境可直接启动，无需借用外部仓库。遇到系统同时存在核显与独显（多 GPU）且本地仅安装了特定目标架构的 `amd-torch-device-*` / `rocm-sdk-device-*` 包时，`check_environment.py` 与 `check_semantic_alignment.py` 会按 `gcnArchName` 自动过滤缺少本地设备包的显卡并按计算单元（SM）数量优先选择受支持的 GPU，避免错误分发到无本地内核包的核显引发访问冲突；`--device cuda` 下全部可见 GPU 均不匹配时直接报错且不回退 CPU，`--device auto` 与 L2 检查在无兼容 GPU 时回退 CPU。该流程不安装文本编码用不到的 torchvision／torchaudio。
-
-`check_environment.py` 检查当前解释器，不安装包、不切换环境、不读取书籍。`--profile core` 只报告 Python 与外部命令可见性；`maintenance` 实际导入 Pillow／openpyxl；`vector` 实际导入 NumPy／PyTorch／SentenceTransformers，并报告依赖版本。`--model` 仅与 `vector` 合用，额外加载本地模型并编码样例；不带该参数时明确列为未核验。`--device cpu` 是模型核验默认值；`--device cuda` 强制 GPU，验证模型及编码结果均驻留 GPU，并同步检查异步执行错误；`--device auto` 在 GPU 可用时选择 GPU，否则使用 CPU。显式 `--device` 须与 `--model --profile vector` 合用。`--json` 将完整报告写到 stdout，失败诊断写 stderr；成功为 0，所选依赖、设备或模型不可用为 2，强制 GPU 检查不回退 CPU。报告保留请求／实际设备、后端、HIP／CUDA 版本与显卡名。外部命令的 PATH 可见性与 ImageHash 可选增强只作信息，不影响退出码。
-
-外部软件按任务准备：Git 用于复核差异；PowerShell 用于拉取与同步；calibre 的 `ebook-convert` 用于 EPUB → DOCX，`calibre-debug` 用于补充合法性检查，未在 PATH 中的安装仍可由相应工具的显式参数定位。ImageHash 可选增强图片感知哈希，可在维护环境运行 `python -m pip install ImageHash`；缺失时保留 Pillow 指标。BetweenLines 的服务、档案与预设只在实际使用其校对工作流时配置。
-
-### 各工具的可用范围
-
-中文成品检查默认读取 `EPUB/`；文本分析工具 `search_text.py` 按作品优先读取有效中文缓存，未缓存的作品读取归档，同一作品只使用一份副本。显式指定输入路径时使用该路径，路径缺失直接报告，不悄悄换源。报告写入 `.cache/epub-work/` 不表示输入必须来自缓存。
-
-| 能力 | 工具 | 无日文参考时 |
-| --- | --- | --- |
-| 中文成品与文字规范 | `check_epub_health.py`、`check_translation_spec.py`、`check_note_order.py`、`text_norm.py`、`normalize_single.py` | 可独立运行；检查器空选书报前置错误，无译注页说明不适用；写工具按各自显式范围预览 |
-| 打包与篇幅统计 | `package_cache_epubs.py`、`epub_char_count.py`、`epub_composition_metrics.py` | 可对归档或显式输入独立运行 |
-| 发布前检查 | `publish_preflight.py` | 缺省只做中文单侧；CLI 显式提供日文参考时要求所选适用范围完整覆盖 |
-| 模板与对齐 | `check_alignment.py` | 继续单侧模板检查并列出未配对范围；要求双语覆盖时加 `--require-jp` |
-| 全文检索 | `search_text.py` | 可搜中文；双侧检索缺日文时说明部分范围，单搜日文缺源为前置错误 |
-| 差异与语义对齐 | `diff_paired_lines.py`、`check_semantic_alignment.py` | 需要参考；零配对报前置错误，部分覆盖在报告列明并由 strict 阻断 |
-| 图片对照 | `compare_epub_images.py` | 需要参考；可使用归档与独立日文根，零配对或某侧无图片说明未完成 |
-| 术语锚点与译名落地 | `check_term_anchors.py`、`check_translation_table.py` | 需要参考；strict 不接受显式所选范围未核验，译名表默认全库交集与两侧独有作品分别报告 |
-| 对照完整性与注音覆盖 | `check_paired_text.py` | 需要参考；截断判据命中即阻断，注音覆盖比值只进报告、不阻断 |
-| 呼应与惯例候选 | `check_echo.py` | 需要可靠配对；零配对报前置错误，有配对而零候选／零模式命中属于正常结果 |
-| 原文定位与插图映射 | `japanese_lookup.py`、`check_illustration_mapping.py` | 原文定位缺日文源明确失败；插图映射默认校验中文 `EPUB/` 与可用日文参考（无日文参考时自动跳过日文侧并单列提示），`--require-jp`／显式 `--jp-root` 缺失时失败 |
-| 校对改动分级 | `proofread_review.py` | 可降级分级，始终列出原文覆盖；`--no-jp` 明确仅分级、未核验日文 |
-| 复核取证包 | `proofread_session.py prepare` | 缺参考阻断，不能形成可验收的语义取证包 |
-| 配对规范化与结构修复 | `normalize_paired.py`、`fix_legacy_pagebreak_br.py`、`restore_cn_scene_breaks.py`、`sync_pb_tags.py`、`wrap_cn_image_lines.py` | 配对修复与删除图片容器结构行前需要参考；已登记结构例外另列，单侧模板用 `normalize_single.py`，仅包裸图用 `--wrap-only` |
-| 导入与外部分发 | C2 材料导入、C1 拉取／同步／上传 | 各自需要显式材料或已配置的外部源；不作为普通克隆的运行前提 |
-
-无参考环境的起步命令：
-
-```powershell
-python tools/check_epub_health.py --strict
-python tools/check_translation_spec.py
-python tools/check_note_order.py
-python tools/publish_preflight.py --source EPUB
-python tools/package_cache_epubs.py --source EPUB --output output/epubs
-```
-
-原文核对先按 [资料访问流程](../docs/agents/reference-access.md) 选择直接取证或生成工作源；需要同行工具时，完整 BW 原始提取包按 [日文源导入流程](../.agents/skills/bw-source-import/SKILL.md) 处理并核对。现成工作源是可选的便捷入口：已解包且符合表头与固定行模板的目录可通过各工具的 `--jp-root`、`--jp-dir` 或 `--jp-base` 直接作为只读参考；已持有工作源 `.epub` 时，可用下列命令预览并建立参考缓存，无需使用维护者的 OneDrive 目录：
-
-```powershell
-./tools/pull.ps1 -Side japanese -JapaneseSourceDirectory "<日文工作源epub目录>" -WhatIf
-./tools/pull.ps1 -Side japanese -JapaneseSourceDirectory "<同一日文工作源epub目录>"
-python tools/check_alignment.py --jp-root .cache/epub-work/japanese-text --require-jp --strict
-```
-
-未经整理的 BW 分页源不能直接当作同行参考。参考目录存在不代表对应作品、正文文件或物理行已覆盖；结果分别说明已检查、未核验和已登记例外。使用时结合退出码与覆盖范围：零命中只说明已检查部分未发现问题。
-
-普通克隆的本地内容修改与提交分支见 [AGENTS.md 维护流程](../AGENTS.md#维护流程)；缺原文时仅完成单侧检查，语义复核仍需补源。CI 同样只承担其实际可执行的单侧检查；日文核验明确跳过，不能据 CI 绿色宣布双语验收。
+普通克隆的本地内容修改与提交分支见 [EPUB 内容维护流程](../docs/agents/content-maintenance.md)；CI 同样只承担其实际可执行的单侧检查，不能据 CI 绿色宣布双语验收。
 
 ## 路由
 
@@ -193,14 +90,14 @@ python tools/check_alignment.py --jp-root .cache/epub-work/japanese-text --requi
 
 | 工具 | 入口命令 | 读写范围 | 门禁与失败边界 | 测试 |
 | --- | --- | --- | --- | --- |
-| `publish_auto.py` | `python tools/publish_auto.py [--dry-run] [--from-git]` | `--dry-run` 只预览；执行时进程内调度 B／C 或子进程调用 A 写缓存、归档与 OneDrive | 完整计划、冲突与范围保护；失败非零，预览不发布【P1】 | `test_publish_auto.py` |
+| `publish_auto.py` | `python tools/publish_auto.py [--dry-run] [--from-git]` | `--dry-run` 只预览；执行时进程内调度 B／C 或子进程调用 A 写缓存、归档与 OneDrive | 完整计划、冲突与范围保护；失败非零，预览不发布【P1】【P6】【P7】 | `test_publish_auto.py` |
 | `pull.ps1` | `./tools/pull.ps1 [-WhatIf] [-Side …] [-OnlyBooks …] [-SyncToEpub]` | 仅处理筛选书；写缓存，`-SyncToEpub` 时写归档 | 写前整批检测选中书的未发布缓存／归档变化，冲突非零且不解包；增量更新基线【P1】 | `test_pull.py`、`test_sync_lock.py`；共享能力：`test_sync_and_rename.py`／`test_path_safety.py` |
-| `publish.py` | `python tools/publish.py [--dry-run] [--sync-only]` | 流程 B：缓存 → 归档中文＋打包上传 | 共享发布前检查、基线缺失与冲突阻断【P2】 | `test_sync_and_rename.py`、`test_publish_preflight.py` |
-| `publish_epub.py` | `python tools/publish_epub.py [--dry-run]` | 流程 C：归档中文 → 打包上传＋缓存增量镜像；日文只读 | 共享发布前检查、容器／XML／资源【P3】 | `test_sync_and_rename.py`、`test_publish_auto.py` |
+| `publish.py` | `python tools/publish.py [--dry-run] [--sync-only]` | 流程 B：缓存 → 归档中文＋打包上传 | 共享发布前检查、基线缺失与冲突阻断【P2】【P6】 | `test_sync_and_rename.py`、`test_publish_preflight.py` |
+| `publish_epub.py` | `python tools/publish_epub.py [--dry-run]` | 流程 C：归档中文 → 打包上传＋缓存增量镜像；日文只读 | 共享发布前检查、容器／XML／资源【P3】【P6】 | `test_sync_and_rename.py`、`test_publish_auto.py` |
 | `package_cache_epubs.py` | `python tools/package_cache_epubs.py --source … --output …` | 只读输入；写显式构建目录 | 容器、XML、资源引用；`mimetype` 首项不压缩，已压缩位图资源直存【无】 | `test_package_cache_epubs.py` |
 | `manifest.py` | `python tools/manifest.py --update-books chinese-text/某书目录` | 写 `manifest.json` 基线；与同步入口共用缓存锁 | 只按已确认状态更新，不得掩盖未发布变化【P2】 | `test_publish_auto.py`、`test_sync_and_rename.py`、`test_sync_lock.py` |
-| `sync_lock.py` | `python tools/sync_lock.py --cache <缓存根> -- <命令及参数...>` | 缓存级互斥；包装子命令，受控继承同一锁 | 锁忙时退出 1；退出后自动释放；不判断内容取舍【无】 | `test_sync_lock.py` |
-| `publish_preflight.py` | `python tools/publish_preflight.py --from-git` / `--source EPUB [--jp-root …]` | 只读；自动识别 Git 分档（`G0`–`G3`）或校验显式范围，写显式报告 | 任一硬错误非零，不推进该书发布与基线；**含 `text_norm` 0 命中、`check_translation_spec.audit_book` 的 error 级**（P1–P27）与 `check_epub_health` 的 `note-structure`【P3】 | `test_publish_preflight.py` |
+| `sync_lock.py` | `python tools/sync_lock.py --cache <缓存根> -- <命令及参数...>` | 缓存级互斥；包装子命令，受控继承同一锁（另含 `--check-held` 与 `--join-participant <ID>` 供事务协调） | 锁忙时退出 1；退出后自动释放；不判断内容取舍【无】 | `test_sync_lock.py` |
+| `publish_preflight.py` | `python tools/publish_preflight.py --from-git` / `--source EPUB [--jp-root …]` | 只读；自动识别 Git 分档（`G0`–`G3`）或校验显式范围，写显式报告 | 任一硬错误非零，不推进该书发布与基线；**含 `text_norm` 0 命中、`check_translation_spec.audit_book` 的 error 级**（P1–P27）与 `check_epub_health` 的 `note-structure`【P3】 | `test_publish_preflight.py`、`test_clone_without_references.py` |
 | `prerelease.py` | `python tools/prerelease.py status` | `status`/`guard`/`check`/`pull-scope` 只读守门；`rebase` 显式变基预发布 worktree（不建分支、不改书目、不推送、不上传） | 预发布分支只能含本卷 `EPUB/`；归档、站点书目与作品对照表失配即阻断；变基遇脏工作区、越界碰撞或冲突即报诊断并回滚【P3】 | `test_prerelease.py` |
 
 ### 单卷预发布
@@ -302,11 +199,7 @@ python tools/package_cache_epubs.py --source EPUB --output output/epubs --patter
 
 `--source` 直接指定书目录集合；省略时使用 `--cache` 与 `--side` 选择缓存。`--pattern` 按书目录名筛选，`--output` 指定构建目录，`--jobs` 控制多书打包并发进程数（`0` 为自动并发，`1` 为单进程）。打包验证容器、XML 和书内资源（上游 `validate_publication` 刚通过时 `publish.py`／`publish_epub.py` 通过内部 `skip_validate=True` 跳过重复 XML 解析），ZIP 的 `mimetype` 必须首项且未压缩；已压缩位图格式（`.jpg`／`.jpeg`／`.png`／`.gif`／`.webp`／`.avif`）以 `ZIP_STORED` 直存，其余文本／XML／CSS 等条目使用 `ZIP_DEFLATED`；产物保留书目录名。输入不修改，输出不进入书籍内部或版本化档案。
 
-发布工作流 `.github/workflows/build-epub-release.yml` 每日北京时间 23:00（UTC 15:00，`0 15 * * *`）在默认分支定时运行，也支持 `workflow_dispatch` 手动运行（可选传 `release_date` 与 `force_release`）；提交推送不触发发布。tag 与发布名称按最近一次计划发布日（UTC 15:00／北京时间 23:00 所在日期 `YYYY.MM.DD`）推算，不受定时任务延迟跨日影响；当前提交已带日期 tag 时默认跳过重复发布，同日新提交补充发布或强制重跑时逐项替换资产并更新 tag。GitHub 定时任务可能排队延迟，实际发布完成时间取决于调度与构建耗时。
-
-发布 CI 先运行并发工具测试（`run_tests.py`）与文档合同检查（`check_project_docs.py`），再执行共享发布预检（`publish_preflight.py --source EPUB`，覆盖单侧体检与容器／XML／资源）后打包；没有日文源的 CI 明确只做单侧检查。calibre 是本地补充合法性校验，不是云端必需运行时。自动规范化 CI 的提交与工作站回流边界见 AGENTS（预案 P7）。
-
-发布资产按同一份系列表生成合集和单行本下载说明。全量合集包含 S0，番外合集包含 S5、S6。合集内保留完整书名，独立下载使用作品号短名。短名重复或被既有文件占用时，工作流在生成合集和改名前停止。
+发布工作流见 `.github/workflows/build-epub-release.yml`（支持定时与 `workflow_dispatch` 手动触发，含 `release_date`／`force_release` 参数）。CI 依次运行 `run_tests.py`、`check_project_docs.py`、`check_speech_habits.py`、`prerelease.py guard` 与 `publish_preflight.py --source EPUB`（单侧检查）后打包发布；自动规范化 CI 的回流预案见 P7。
 
 ## C2 导入与交稿往返
 
@@ -508,7 +401,7 @@ python tools/reorder_notes.py --root EPUB --pattern "*S1_01*"
 python tools/reorder_notes.py --root EPUB --pattern "*S1_01*" --apply --no-backup
 ```
 
-写入前先检查条目可解析、ID 无重复且条目与正文引用完整对应，再按正文首次引用顺序计划 Note 列表的物理排列；只移动已有 `<li>`，不重写条目内容、`id`、`href` 或正文。缺号或数字顺序不同不触发修改；稳定标识与新增 ID 分配规则见 [EPUB 结构规范](../docs/epub-structure-spec.md) 四。报告保留兼容字段：`mapping` 中每个旧 ID 映射到自身，`ref_rewrites` 恒为 0，`files_touched` 只列实际改动的 Note 文件。默认预览，备份默认 `.cache/reorder-backup/`，它是工作产物而非正文编辑目标；可用 `--backup` 指定，`--no-backup` 用于已由 Git 保存的归档或 CI。`--pattern` 限定书籍。参数中的 `--cache` 是读源兼容入口，不能用于写缓存。顺序判定本身在 C4 的 `check_note_order.py`。
+写入前先检查条目可解析、ID 无重复且条目与正文引用完整对应，再按正文首次引用顺序计划 Note 列表的物理排列；只移动已有 `<li>`，不重写条目内容、`id`、`href` 或正文。缺号或数字顺序不同不触发修改；稳定标识与新增 ID 分配规则见 [EPUB 结构规范 §4](../docs/epub-structure-spec.md#4-译注页note结构规约)。报告保留兼容字段：`mapping` 中每个旧 ID 映射到自身，`ref_rewrites` 恒为 0，`files_touched` 只列实际改动的 Note 文件。默认预览，备份默认 `.cache/reorder-backup/`，它是工作产物而非正文编辑目标；可用 `--backup` 指定，`--no-backup` 用于已由 Git 保存的归档或 CI。`--pattern` 限定书籍。参数中的 `--cache` 是读源兼容入口，不能用于写缓存。顺序判定本身在 C4 的 `check_note_order.py`。
 
 ## C4 门禁与体检
 
@@ -519,10 +412,10 @@ python tools/reorder_notes.py --root EPUB --pattern "*S1_01*" --apply --no-backu
 | `check_alignment.py` | `python tools/check_alignment.py --root EPUB --jp-root .cache/epub-work/japanese-text --strict` | 只读；写 `--output` 报告 | 模板、原子块、完整表头、行数与 h1/h2/图片/br/pb 位置；strict 非零【P4】 | `test_alignment.py` |
 | `diff_paired_lines.py` | `python tools/diff_paired_lines.py --work S3_01 --tsv 显式报告.tsv` | 只读；写 TSV／HTML 诊断 | 行号对齐；不等长时序列诊断，不修正文【无】 | `test_diff_paired_lines.py` |
 | `check_semantic_alignment.py` | `python tools/check_semantic_alignment.py --work S3_01 --strict` | 只读；写语义诊断报告；L2 模型运行时只读 | strict 全范围 L2；环境失败及未通过结果非零【P4】 | `test_check_semantic_alignment.py`、`test_diff_paired_lines.py` |
-| `check_note_order.py` | `python tools/check_note_order.py --root EPUB` | 只读；写 TSV／JSON／Markdown | 未定义／重复／未引用与阅读顺序问题【无】 | `test_check_note_order.py`；共享规则：`test_docx_and_notes.py` |
+| `check_note_order.py` | `python tools/check_note_order.py --root EPUB [--output …] [--pattern …]` | 只读；写 TSV／JSON／Markdown | 未定义／重复／未引用与阅读顺序问题【无】 | `test_check_note_order.py`；共享规则：`test_docx_and_notes.py` |
 | `check_epub_health.py` | `python tools/check_epub_health.py --root EPUB --strict` | 只读；写显式 TSV／JSON | 单侧项目规约；strict 遇 error 非零【P4】 | `test_check_epub_health.py`（每项含负例） |
 | `check_translation_spec.py` | `python tools/check_translation_spec.py --root EPUB --output 显式报告目录` | 只读；写 TSV／JSON／Markdown | P1–P27 规则报告；**error 级由 `publish_preflight.py` 接入发布阻断**【P3】，warning／info 不自动当缺陷 | `test_translation_spec.py` |
-| `check_translation_table.py` | `python tools/check_translation_table.py --table 显式译名表.xlsx --strict` | 只读外部 xlsx＋日文缓存＋中文归档＋译名裁定总表；写本地核对报告 | 折叠 → 同形例外 → 裁定表（含注音判定）→ 译名表；strict 存在待判未落地项非零【无】 | `test_check_translation_table.py` |
+| `check_translation_table.py` | `python tools/check_translation_table.py --table 显式译名表.xlsx --strict` | 只读外部 xlsx＋日文缓存＋中文归档＋译名裁定总表；写本地核对报告 | 折叠 → 同形例外 → 裁定表（含注音判定）→ 译名表；strict 存在待判未落地项非零【无】 | `test_check_translation_table.py`、`test_title_translation_scope.py` |
 | `check_term_anchors.py` | `python tools/check_term_anchors.py --strict`／`--book S5_01_02` | 只读中文归档＋日文缓存＋译名裁定总表；写 `--out` TSV | 日文裁定锚点出现、中文却用裁定表登记的误形时命中；塔罗牌名等语境例外；strict 命中非零【P3】 | `test_check_term_anchors.py` |
 | `check_paired_text.py` | `python tools/check_paired_text.py --book S5_01_02 --strict` | 只读中文归档＋日文缓存；写 `--out` TSV | 对话行「中文只剩短语、日文是完整长句」判整句截断，strict 命中非零【P3】；注音覆盖比值只进报告、不阻断 | `test_paired_text.py` |
 | `compare_epub_images.py` | `python tools/compare_epub_images.py --root EPUB --jp-root 日文参考目录 --pattern "*S3_*" --output 显式报告目录` | 只读；写图片核对报告 | 字节／像素相同与感知候选分开；缺参考或零图片覆盖非零，候选需视觉确认【P5】 | `test_compare_epub_images.py` |
@@ -533,7 +426,11 @@ python tools/reorder_notes.py --root EPUB --pattern "*S1_01*" --apply --no-backu
 | `check_illustration_mapping.py` | `python tools/check_illustration_mapping.py [--doc …] [--tsv …] [--cn-root …] [--jp-root …] [--diff [REF]] [--book …] [--json]` | 只读 `docs/illustration-text-mapping.md`／`.tsv`、中文 `EPUB/` 与日文缓存（可选执行 Git 差异影响扫描）；写 `--json` 显式报告 | 双向核对物理行号、正文原句、图片存在性与重嵌清单自洽；拦截 `.md` 与 `.tsv` 双写；不一致或触发联动即非零并输出 `【插图文本联动提醒】`；`--diff` 报告改动命中的插图行／目录彩图标题／插图资源；显式缓存／输入缺失或 Git 失败为 2（已接入 CI 与发布检查）【P3】 | `test_check_illustration_mapping.py`、`test_publish_preflight.py` |
 | `check_speech_habits.py` | `python tools/check_speech_habits.py [--export] [--out …] [--quiet]` | 只读 `docs/translation-name-rulings.md` §6；`--export` 原子写出本地 `.cache/character-speech-habits.csv` | 7 列表头与列序、非空表、`角色`/`日文锚点`/`裁定` 非空、`(角色, 日文锚点)` 唯一、`判定` 与 `机检` 取值合法；有问题非零，输入缺失或结构异常为 2（已接入 CI 与发布检查）【无】 | `test_check_speech_habits.py` |
 
-- **依赖**：`compare_epub_images.py` 与 `image_signature.py` 需要可选的 Pillow，安装见 [独立环境配置](#创建与核验独立环境)；ImageHash 只补充感知哈希。CI 保留标准库运行方式，缺 Pillow 的用例跳过；维护环境安装依赖后实际运行这些用例。
+- **依赖**：`compare_epub_images.py` 与 `image_signature.py` 需要可选的 Pillow，安装见 [克隆与运行环境配置](../docs/agents/environment-setup.md)；ImageHash 只补充感知哈希。CI 保留标准库运行方式，缺 Pillow 的用例跳过；维护环境安装依赖后实际运行这些用例。
+
+### 环境核验
+
+`check_environment.py` 检查当前解释器，不安装包、不切换环境、不读取书籍。`--profile core` 只报告 Python 与外部命令可见性；`maintenance` 实际导入 Pillow／openpyxl；`vector` 实际导入 NumPy／PyTorch／SentenceTransformers，并报告依赖版本。`--model` 仅与 `vector` 合用，额外加载本地模型并编码样例；`--device cpu|cuda|auto` 须与 `--model --profile vector` 合用（`cuda` 强制 GPU 且不回退 CPU）；`--json` 将完整报告写到 stdout，失败诊断写 stderr；成功为 0，所选依赖、设备或模型不可用为 2。安装步骤见 [克隆与运行环境配置 §2](../docs/agents/environment-setup.md#2-创建与核验独立环境)。
 
 ### 呼应检查
 
@@ -553,6 +450,8 @@ python tools/check_echo.py --book S2_19 --cross-books S2_18        # 限定跨�
 配对使用 `xhtml_structure.py` 的共享表头索引，排除包装页；`alignment_rules.py` 已登记的非同一形态作品、人工对齐、文本化图片与特殊配对单元不做通用逐行比较，逐项说明跳过原因。普通单元缺对照、行数不等或行类型错位时跳过该单元；同侧重复表头时跳过整部作品，均不猜测偏移或把不可靠记录送入候选／惯例统计。
 
 候选模式和惯例模式均要求至少有可靠配对行；根目录缺失、请求作品无可用配对或全部配对被拒绝时返回 2。部分覆盖仍可生成诊断报告，并在终端、作品报告及汇总保留未核验原因；有可靠配对而没有候选或模式命中时返回 0。
+
+可调阈值参数：`--min-frag`（片段多译最短日文字数，默认 12）、`--min-quote`（引述回指最短引文字数，默认 8）、`--pair-threshold`（同源复现相似度阈值，默认 0.5）、`--term-window`（术语多译搜索半窗比例，默认 0.35）；各模式细则参数见 `--help` 与 `check_echo.py` docstring。
 
 相似行召回使用覆盖全部起点的 n-gram 倒排索引，单字插入／删除造成的位移不会因奇偶起点不同而丢失全部公共键；相似度阈值和高频片段降噪仍单独生效。全位置桶超过 40 行时回退原有偶数起点桶，该桶仍超过 40 行则忽略，避免扩充索引反而滤掉原先由稀疏桶召回的句对。
 
@@ -623,7 +522,7 @@ strict 先执行结构前检，再对所选作品／表头范围执行 L2 完整
 
 L2 环境按以下顺序选择：命令行 `--vector-python` 或兼容入口 `--betweenlines-dir`（二者互斥）优先于环境变量；无命令行配置时依次取 `INDEX_X_VECTOR_PYTHON`、兼容变量 `BETWEENLINES_PYTHON`、`BETWEENLINES_DIR`。Python 配置指向解释器，BetweenLines 目录配置只取其 `.venv`。显式配置无效直接失败，不改用其它环境。
 
-无显式配置时，当前解释器具备依赖就直接运行；否则依次寻找本仓库 `.venv-vector`、`.venv` 的 Windows／POSIX Python，不再自动探测相邻仓库。找到环境后重启同一检查器并传回退出码，候选环境缺包时明确失败。安装及只读核验见 [创建与核验独立环境](#创建与核验独立环境)。记录实际 Python、依赖版本、模型与设备；模型结果仍需结合原文判断。
+无显式配置时，当前解释器具备依赖就直接运行；否则依次寻找本仓库 `.venv-vector`、`.venv` 的 Windows／POSIX Python，不再自动探测相邻仓库。找到环境后重启同一检查器并传回退出码，候选环境缺包时明确失败。安装及只读核验见 [克隆与运行环境配置 §2](../docs/agents/environment-setup.md#2-创建与核验独立环境)。记录实际 Python、依赖版本、模型与设备；模型结果仍需结合原文判断。
 
 ### Note 顺序检查
 
@@ -648,7 +547,7 @@ python tools/check_epub_health.py --only css-layout --tsv 显式报告.tsv
 
 成品构成项（规范见 [EPUB 成品构成规范](../docs/epub-artifact-spec.md)）：`dir-name`（书目录名的 `【作品号】` 前缀）、`metadata-title`（`dc:title` 逐字节等于书目录名）、`packaging-required`（`content.opf`／`nav.xhtml`／`toc.ncx` 与封面、制作信息页存在，且两张包装页已被 manifest 声明、已在 spine 中）、`nav-structure`（`nav.xhtml` 的 `<html>` 只含 `head`／`body`、`<head>` 只含元数据类元素且 `<title>` 非空）、`ncx-doctitle`（`docTitle` 等于 `dc:title`）、`toc-entry`（首条目为制作信息、封面不入目录）、`ncx-uid`（`toc.ncx` 的 `dtb:uid` 等于包文档 `unique-identifier`）、`identifier-unique`（跨书 `unique-identifier` 唯一）为 **error 级，接入发布预检**。`identifier-unique` 需跨书汇总：`check_epub_health` 在 `main()` 层计算，`publish_preflight` 在库级复核同一实现；豁免按「作品 + 检查项」登记在 `alignment_rules.HEALTH_EXEMPT_WORK_IDS`（当前仅 `S0_00` 的 `toc-entry` 一项）。
 
-`title-style` 检查中文默认标题样式、分层角色／字号与引用 CSS、序终章间距（标题须写作「序　章／终　章」，非标题叙述／包装文本不得混入该排版空格，散字排版除外）、彩页及特典集合标题；`title-catalog` 检查 nav/NCX 的纯文本标签与 h1/h2/h3 投影及两套目录的目标／标签／顺序一致性。未知结构／样式与目录差异为 error，并通过共享 `audit_book` 进入本地发布和 CI 预检；不自动修复、不推断层数，非标题目标只由资源／锚点检查验证跳转。规范正文见 [结构规范](../docs/epub-structure-spec.md) 三和 [成品构成规范](../docs/epub-artifact-spec.md) 四。
+`title-style` 检查中文默认标题样式、分层角色／字号与引用 CSS、序终章间距（标题须写作「序　章／终　章」，非标题叙述／包装文本不得混入该排版空格，散字排版除外）、彩页及特典集合标题；`title-catalog` 检查 nav/NCX 的纯文本标签与 h1/h2/h3 投影及两套目录的目标／标签／顺序一致性。未知结构／样式与目录差异为 error，并通过共享 `audit_book` 进入本地发布和 CI 预检；不自动修复、不推断层数，非标题目标只由资源／锚点检查验证跳转。规范正文见 [结构规范 §3](../docs/epub-structure-spec.md#3-标题结构) 和 [成品构成规范 §4](../docs/epub-artifact-spec.md#4-目录条目口径)。
 
 `note-structure` 只对 `*-Note.xhtml` 判定，覆盖外壳（XML 声明引号、`<head>` 与 `<link>` 间距、空 `<title>`）、L4 固定 h1、L5 容器必须是 `<ul>`、`<li>` 属性顺序与完整性（含 `noteN` ID 格式）、同文件重复条目正文检测、缩进、行内标签白名单，规范见 [EPUB 结构规范](../docs/epub-structure-spec.md)「译注页（Note）结构规约」。ID 唯一性、引用完整性及条目物理顺序由 `check_note_order.py` 检查；数字连续性和数值排序均不要求。`S0_00-Note.xhtml` 第 7 行的说明型条目是登记在案的唯一豁免。
 
@@ -682,13 +581,13 @@ python tools/check_illustration_mapping.py --diff HEAD
 python tools/check_translation_spec.py --cache EPUB --output 显式报告目录
 ```
 
-P1–P27 与规范条款的完整对应表唯一维护于 [翻译规范](../docs/translation-spec.md) 七。检查器只发现可机械形状，warning／info 与例外须人工判断，不自动改正文。`--pattern` 限定书名，`--top` 只控制样例显示；输出 TSV／JSON／Markdown。
+P1–P27 与规范条款的完整对应表唯一维护于 [翻译规范 §7](../docs/translation-spec.md#7-机器检查项对照)。检查器只发现可机械形状，warning／info 与例外须人工判断，不自动改正文。`--pattern` 限定书名，`--top` 只控制样例显示；输出 TSV／JSON／Markdown。
 
 默认检查 `EPUB/`；`--root` 与兼容参数 `--cache` 可指定中文输入，二者互斥。根目录不存在、XHTML 文件不可读或解码失败、选书没有 XHTML 输入或报告写入失败返回 2；正常产生规范报告仍返回 0，error 级是否阻断由发布预检统一判断。
 
 `audit_book(text_dir)` 是 `main()` 与 `publish_preflight.py` 共用的入口，返回 `(file, line, category, severity, message, example)`；发布预检只取 `severity == "error"`。**注意两处计数粒度不同**：`main()` 的 `emit` 按「行×类别」去重，`audit_book` 不去重、按命中逐条返回——引用计数时须注明粒度。
 
-**P17–P25 只对 `*-Note.xhtml` 判定**（口径见 [翻译规范](../docs/translation-spec.md) 3.2）。其中只有 **`P17`（中文语境半角括号）与 `P20`（括号不配对）是 error 级**并接入发布阻断——这两条在 Note 页回测为零误报。其余七项为 warning／info：`P23`（译注语体缺陷与机械套壳病句）与 `P24`（纯冗余谓语词收敛）因涉及语境判断与逐批维护，仍留在报告级而不接入发布阻断。**`P26`（日期写法与数字域）**对故事体（正文、`Afterwords`、无内容序短篇与特典）四位汉字年份混用「零」、阿拉伯年份／年代／世纪／月日／单月以及全域数字＋空格＋时间单位按 error 级接入发布阻断，故事体单写阿拉伯纯日期以 warning 级报告。
+**P17–P25 只对 `*-Note.xhtml` 判定**（口径见 [翻译规范 §3.2](../docs/translation-spec.md#3-注音译注与换页成品表现)）。其中只有 **`P17`（中文语境半角括号）与 `P20`（括号不配对）是 error 级**并接入发布阻断。其余七项为 warning／info：`P23`（译注语体缺陷与机械套壳病句）与 `P24`（纯冗余谓语词收敛）因涉及语境判断与逐批维护，仍留在报告级而不接入发布阻断。**`P26`（日期写法与数字域）**对故事体（正文、`Afterwords`、无内容序短篇与特典）四位汉字年份混用「零」、阿拉伯年份／年代／世纪／月日／单月以及全域数字＋空格＋时间单位按 error 级接入发布阻断，故事体单写阿拉伯纯日期以 warning 级报告。
 
 词表与判据常量的唯一来源都在本文件：`P9_EVENT_SUFFIXES`（赛事项目名例外）、`P16_TRADITIONAL`（繁体字表，由 OpenCC `TSCharacters` 生成）、`NOTE_LANG_LABELS`（译注语言标签，取规范译名而非库内多数派）、`NOTE_PREDICATE_CONVERGENCE`（译注纯冗余谓语词收敛）、`NOTE_PREDICATE_GUARD`（词表里的复合词陷阱豁免）、`NOTE_STYLE_BAD_PATTERNS`／`NOTE_REDUNDANT_DEICTIC_LEAD`／`NOTE_ANTIPATTERN_RULES`（P23 语体缺陷、界说冗余指示语与套壳反模式）、`NOTE_EXPLANATORY_ENTRY`（说明型条目豁免）、`NOTE_INVIS_BAD`／`NOTE_INVIS_KEEP`（不可见字符）。只改集合不复制到文档；改变规则语义才更新规范与合同，并运行 `test_translation_spec.py`。
 
@@ -746,9 +645,9 @@ python tools/check_epub_validity.py --list-categories
 python tools/check_project_docs.py
 ```
 
-只读核验：本地链接与标题锚点；非归档 `docs/**/*.md` 在 [文档索引](../docs/README.md) 的登记；活跃文档开头回指索引的入口（前 20 行内的相对链接；`docs/agents/` 子目录与冻结归档不逐项要求）；`tools/*.py`、`*.ps1`、`*.json` 的说明覆盖；**工具簇归属**。缺项非零，供 CI 和后续文档整改复跑。接入点：CI `check-epub-health` 工作流的 `tool-tests` 作业、`build-epub-release` 发布工作流，以及 `translation-term-unification` §S6（改裁定表／说话习惯表后必跑）。
+只读核验：全部活跃 `.md`（根文档、`tools/README.md`、非归档 `docs/**/*.md`、`.agents/**/*.md`、`typeset/**/*.md`）的本地链接与标题锚点、开头前 20 行回指 [文档索引](../docs/README.md)（索引本身除外）、UTF-8 无 BOM 与 LF 行尾；非归档 `docs/**/*.md` 在文档索引的登记；`tools/*.py`、`*.ps1`、`*.json` 的说明覆盖；**工具簇归属**与测试登记；单一来源检查。缺项非零，供 CI 和文档维护复跑。接入点：CI `check-epub-health` 工作流的 `tool-tests` 作业、`build-epub-release` 发布工作流，以及 `translation-term-unification` §S6（改裁定表／说话习惯表后必跑）。
 
-**工具簇归属**（本文件必须满足的结构合同）：①每个 `tools/` 顶层文件在**恰好一个**簇成员表里出现且只出现一次，成员表的列固定为「工具｜入口命令｜读写范围｜门禁与失败边界｜测试」；②`## 簇索引` 必须覆盖全部簇，且每簇登记的入口数与成员表行数一致；③C1–C6 的行必须给出反引号入口命令，C0 的行必须写「无 CLI」；④「门禁与失败边界」列必须以 `【P<n>】` 指向 [阻塞与恢复](#阻塞与恢复) 的预案或写 `【无】`；⑤`## 路由` 中出现的工具名必须存在于某个成员表；⑥找不到 `## 簇索引` 或任何簇节时报错，不静默跳过。**单一来源检查**（同一规则只在一处写正文，其余处只留指针）：①裁定表主表内「同一锚点 + 相同义项标识」不得重复登记——同行多个反引号锚点与 `<ruby>` 锚点均展开纳入（同行仅括号／引号异写的正字法变体按归一化去重不自撞）；分层与同词异译以不同义项标识并列属合法；锚点列只写锚点时，义项标识回落到「备注」列（原「理由」列）；②翻译规范与译名选取规范正文不得出现裁定表锚点的取值，同行带 `→`／`＝`／「译作」等映射标记即视为复述，指针行（含裁定表链接）与带 `<!-- single-source-ok -->` 白名单标记的行除外；③规范不得复制 `check_translation_spec.py` 的词表（命中 `P9_EVENT_SUFFIXES` 过半即报）；④`translation-spec.md`、`translation-name-selection-spec.md`、`translation-name-rulings.md` 内 `§X` 引用按同行指明的目标文档校验（未指明跨文件目标时按**本文件自身**小节校验），全部活跃文档中显式指明「裁定表／`translation-name-rulings.md` `§X`」的引用均须指向真实存在的小节。它检查可机械覆盖的合同，不替代对文档语义之间是否重复或冲突的判断。
+**工具簇归属**（本文件必须满足的结构合同）：①每个 `tools/` 顶层文件在**恰好一个**簇成员表里出现且只出现一次，成员表的列固定为「工具｜入口命令｜读写范围｜门禁与失败边界｜测试」；②`## 簇索引` 必须覆盖全部簇，且每簇登记的入口数与成员表行数一致；③C1–C6 的行必须给出反引号入口命令（有真实 AST `if __name__ == "__main__":` 的 `.py` 不得入 C0，无则必入 C0），C0 的行必须写「无 CLI」；④「门禁与失败边界」列必须以 `【P<n>】` 指向 [阻塞与恢复](#阻塞与恢复) 的预案或写 `【无】`，且已定义预案不得孤立无引用；⑤`## 路由` 中出现的工具名必须存在于某个成员表且其第 2 列声明的簇号须与实际归属簇一致；⑥第 5 列「测试」引用的 `test_*.py` 必须真实存在于 `tools/tests/`，且 `tools/tests/test_*.py` 均须在本文件登记；⑦找不到 `## 簇索引` 或任何簇节时报错，不静默跳过。**单一来源检查**（同一规则只在一处写正文，其余处只留指针）：①裁定表主表内「同一锚点 + 相同义项标识」不得重复登记——同行多个反引号锚点与 `<ruby>` 锚点均展开纳入（同行仅括号／引号异写的正字法变体按归一化去重不自撞）；分层与同词异译以不同义项标识并列属合法；锚点列只写锚点时，义项标识回落到「备注」列（原「理由」列）；②翻译规范与译名选取规范正文不得出现裁定表锚点的取值，同行带 `→`／`＝`／「译作」等映射标记即视为复述，指针行（含裁定表链接）与带 `<!-- single-source-ok -->` 白名单标记的行除外；③规范不得复制 `check_translation_spec.py` 的词表（命中 `P9_EVENT_SUFFIXES` 过半即报）；④`translation-spec.md`、`translation-name-selection-spec.md`、`translation-name-rulings.md` 内 `§X` 引用按同行指明的目标文档校验（未指明跨文件目标时按**本文件自身**小节校验），全部活跃文档中显式指明「裁定表／`translation-name-rulings.md` `§X`」的引用均须指向真实存在的小节，并禁止中文数字或中阿混用节号。它检查可机械覆盖的合同，不替代对文档语义之间是否重复或冲突的判断。
 
 ### 说话习惯表一致性检查
 
@@ -768,7 +667,7 @@ python tools/check_speech_habits.py --export
 | `text_norm.py` | `python tools/text_norm.py --root EPUB --pattern "*S1_01*" [--apply] [--report 显式报告.md]` | 预览默认；字符级改写成品行内文字，不增删物理行 | 确定性规则、XML 与行数不变；规则实现唯一在本文件【无】 | `test_text_norm.py`、`test_edit_safety.py` |
 | `proofread_review.py` | `python tools/proofread_review.py --worktree` | 只读 Git 改动与日文参考；写分级 TSV／聚类 | 精确行级配对；分级和风险提示不等于裁定【无】 | `test_proofread_review.py` |
 | `proofread_session.py` | `python tools/proofread_session.py --help` | 只读清单、中日源与判定；默认预览，`--apply` 只写独立复核报告目录 | ID 对账、冻结来源、引句及报告结构；机械通过不等于语义验收【无】 | `test_proofread_session.py`、`test_proofread_packets.py`、`test_proofread_results.py`、`test_proofread_echo.py`、`test_proofread_planning.py` |
-| `japanese_lookup.py` | `python tools/japanese_lookup.py S3_03 04 55 --mode markup` | 只读日文缓存 | 只定位原文，不作语义判定【无】 | `test_japanese_lookup.py` |
+| `japanese_lookup.py` | `python tools/japanese_lookup.py S3_03 04 55 --mode markup`（另支持 `--strip` 等价 `--mode strip`） | 只读日文缓存 | 只定位原文，不作语义判定【无】 | `test_japanese_lookup.py` |
 | `audit_risk.py` | `python tools/audit_risk.py --old "旧句" --new "新句" --jp "日文"` | 只读；终端／JSON | 仅启发式风险提示，不是裁定【无】 | `test_audit_risk.py` |
 
 ### 字符级规范化
@@ -782,11 +681,11 @@ python tools/text_norm.py --root EPUB --pattern "*S1_01*" --apply --report 显�
 
 规则必须**幂等**：同一份文本反复运行结果必须稳定。跨多个标记的连段要整段重排，不能只换相邻一对——`！[？?]` → `？！` 对 `！！！？？？` 既不收敛、产出的交错形态也不满足「问号始终在感叹号左边」，问叹顺序按整段「？在前、！在后」重排（`test_text_norm.py` 有幂等性反例）。
 
-译注页相关规则两条，依据 [翻译规范](../docs/translation-spec.md) 3.2：
+译注页相关规则，依据 [翻译规范 §3.2](../docs/translation-spec.md#3-注音译注与换页成品表现)：
 
-- `nbsp-to-ideographic-space`：`U+00A0` → `U+3000`。日文原版以**全角空格**做散字排版（`S3_06-02.xhtml:58` 用 17 个 `U+3000`），中文侧误用 `U+00A0`——后者在 CJK 字体中宽度随字体浮动，多列分页下散开程度会因设备而异。全库 161 处已逐条核对（159 处散字排版或署名分隔，2 处在 `<h2>` 标题内、由存量修复删除）。
-- `tortoise-bracket-aside`：`〔〕` → `（）`。全库仅 `S1_05-Note.xhtml:21` 两处共 4 个字符。**刻意不纳入 `【】`／`〈〉`／`［］`**——`【】` 另有标题式标记的合法用途（`S0_00-Information.xhtml:5` 的「【汉化组招新】」即属此类，改写会破坏语义），`〈〉` 是国标单书名号；这三类由 `P18` 报告、人工判断，不得自动改写。
-- `xref-prev-text` / `xref-next-text`：`前文` → `上文`、`后文` → `下文`，依据 `docs/translation-spec.md` 3.2「互参」；`前后文` 是复合词、不指涉，用负向后视 `(?<!前)` 豁免。替换值唯一确定、零歧义。
+- `nbsp-to-ideographic-space`：`U+00A0` → `U+3000`（防止 CJK 字体中宽度漂移）。
+- `tortoise-bracket-aside`：`〔〕` → `（）`。**刻意不纳入 `【】`／`〈〉`／`［］`**（各有合法用途，由 `P18` 报告人工判断）。
+- `xref-prev-text` / `xref-next-text`：`前文` → `上文`、`后文` → `下文`（`前后文` 用负向后视 `(?<!前)` 豁免）。
 
 ### 提交级校对复核
 
@@ -874,7 +773,7 @@ python tools/search_text.py "カリキュラム" --format markdown
   - 搜中文行时，自动关联展示日文对应文件的同一行原文及其注音（`= [JP] Lxx: ...`）；
   - 搜日文行时，自动关联展示中文对应文件的成品译文（`= [CN] Lxx: ...`）；
   - 用于术语定位与对齐核验；若无需联动可传 `--no-pair`。
-- **作用域过滤与上下文**：`-w` / `--work` 按作品号通配过滤（如 `"S1_*"`, `"S3_01"`）；`-s` / `--side` 指定检索侧（`both` / `cn` / `jp`）；`-C N`（或 `--context N`）显示前后 N 行上下文；`-m N` 限制最大匹配数（默认 50）；`-f` 输出为 `text`（高亮终端）、`markdown`、`json` 或 `tsv`。
+- **作用域过滤与上下文**：`-w` / `--work` 按作品号通配过滤（如 `"S1_*"`, `"S3_01"`）；`-s` / `--side` 指定检索侧（`both` / `cn` / `jp`）；`-C N`（或 `--context N`）显示前后 N 行上下文；`-m` / `--max-matches N` 限制最大匹配数（默认 50，传 0 不限）；`--exact` 启用严格精确匹配（禁用折算且区分大小写）；`-r` / `--regex` 将 query 视为正则；`-f` 输出为 `text`（高亮终端）、`markdown`、`json` 或 `tsv`；`-o` / `--out` 输出到文件。
 
 ### Excel 解析与预览（只读）
 
@@ -886,7 +785,7 @@ python tools/read_xlsx.py <file.xlsx> [-q <KEYWORD>] [--head <N>] [--format <mar
 用于快速查看、过滤、提取并转换 `.xlsx` 格式文件（如术语表、人名对照表、校对任务表）为模型友好或易读的格式，避免在对话交互中重复临时编写一次性解析脚本。只读，不修改原始文件。
 
 - **依赖**：需要 `openpyxl`（`python -m pip install openpyxl`）。该库是**可选依赖**：未安装时本工具只有在实际调用相关函数时才报错并提示安装命令，不影响 `tools/` 其余工具的导入与运行；对应的 `tools/tests/test_read_xlsx.py` 在未安装该库的环境中整组跳过，维护环境安装依赖后实际运行这些用例。
-- **工作表查看与选择**：`--list-sheets`（`-l`）列出所有 Sheet 及其行/列规模；`-s` / `--sheet` 按名称或 0-based 序号指定 Sheet（默认读取首个 Sheet）。
+- **工作表查看与选择**：`--list-sheets`（`-l`）列出所有 Sheet 及其行/列规模；`-s` / `--sheet` 按名称或 0-based 序号指定 Sheet（默认读取首个 Sheet）；`--header-row N` 指定表头行（1-based，默认 1，传 0 表示无表头）。
 - **格式转换**：`--format markdown`（默认，精美 Markdown 表格，自动转义内部竖线与换行符）、`tsv`、`csv`、`json`（支持 `--json-mode records` 字典列表或 `rows` 二维数组）。
 - **上下文截取与分页**：`--head N`（`-n N`）取前 N 行；`--tail N` 取后 N 行；`--offset N --limit M` 分页切片，防止大表格撑爆大模型上下文。
 - **列提取**：`--cols`（或 `-c`）仅提取指定列，支持逗号分隔的列名（如 `"Base_Ori,Base_Trans,Type"`）、列字母（如 `"A,B,D"`）或 1-based 数字（如 `"1,2,4"`）。
@@ -969,7 +868,7 @@ python tools/tests/run_tests.py
 | `xhtml_structure.py` | 无 CLI（共享模块） | 物理行类型、保守配对与页边界修复前提 | 【无】 | `test_xhtml_structure.py` |
 | `xhtml_template.py` | 无 CLI（共享模块） | 固定模板纯重建 | 【无】 | `test_xhtml_and_merge.py` |
 | `xhtml_text.py` | 无 CLI（共享模块） | XHTML → 纯文本的唯一口径（保留注音／去注音／可见文本三种） | 【无】 | `test_xhtml_text.py`；另有调用方测试 |
-| `title_rules.py` | 无 CLI（共享模块） | 中文标题样式／层级／目录投影与非标题序终章间距的只读合同，及正文／标题文本分流 | 未覆盖结构、标题投影差异与非标题误用排版空格由调用方阻断【无】 | `test_title_rules.py`、`test_publish_preflight.py` |
+| `title_rules.py` | 无 CLI（共享模块） | 中文标题样式／层级／目录投影与非标题序终章间距的只读合同，及正文／标题文本分流 | 未覆盖结构、标题投影差异与非标题误用排版空格由调用方阻断【无】 | `test_title_rules.py`、`test_title_translation_scope.py`、`test_publish_preflight.py` |
 
 ### 负责与不负责
 
@@ -995,10 +894,4 @@ python tools/tests/run_tests.py
 | `file_transaction.py` | 异常安全的文件系统写入（临时文件／目录 + 回滚） | 发布策略与冲突取舍 |
 | `title_rules.py` | 中文标题样式／层级／目录投影与非标题序终章间距的只读合同；正文与标题文本分流 | 译法裁定、分层推断、自动修复及逐标题预期清单 |
 
-`tools/README.md` 自身的说明覆盖、簇归属与单一来源合同由 C4 的 `check_project_docs.py` 检查；改本文件的结构后先跑它。
-
-资源引用采集不检查目标存在性，也不提前解析 URL。`xml_references(root, attribute_case=...)` 接收已解析的 XML，调用方必须明确选择 `lower`（体检）或 `casefold`（入库合同）；保留元素与属性顺序、重复引用及 `full-path` 的根相对标记。`css_references(data)` 在原始字节上去注释后先返回全部 `url()`、再返回引号形式的 `@import`，保留重复项并严格 UTF-8 解码。`ResourceReference` 只含原始 `value` 与 `root_relative`；采集不吞掉解码异常。体检先收齐引用再判定，入库／打包逐文件判定；两侧保留各自的后缀范围、XML 错误处理与诊断顺序。
-
-`opf_relations(root, scope=..., tag_case=...)` 接收已解析 XML，返回 `OpfRelations.items`／`itemrefs`：每条 manifest 声明保留 `id`、`href`、`media_type`，每条 spine 声明保留 `idref`；缺值以空字符串表示，保留文档顺序与全部重复项，不预先折叠 ID。`scope="direct"` 只取首个直接 manifest/spine 的直接条目，`"descendants"` 取全树条目；`tag_case="exact"|"casefold"` 在去元素命名空间后控制标签匹配。非法选项抛 `ValueError`，不转成 EPUB 诊断。
-
-容器合同使用 direct/exact，保留最后一条重复 ID 的媒体类型；入库合同使用 descendants/casefold，所有重复声明的资源目标都参与图片声明检查。体检的 `opf_spine_hrefs` 使用 XML 读取与 descendants/exact，按精确属性名读取，支持单引号、命名空间前缀、实体解码与属性间空白，忽略注释／CDATA；最后一个非空 ID/href 生效，空 idref 忽略，未知 idref 返回空 href。非法 OPF 返回空 spine，容器／入库入口继续按原合同报告 XML 错误；体检继续检查必备包装页。其他包装页存在性、manifest 声明判定与诊断口径保留在原调用方。
+`tools/README.md` 自身的说明覆盖、簇归属与单一来源合同由 C4 的 `check_project_docs.py` 检查；改本文件的结构后先跑它。底层函数（`xml_references`、`css_references`、`opf_relations`、`opf_spine_hrefs`）的参数契约与异常边界以 `tools/epub_structure.py` 的 docstring 为准。

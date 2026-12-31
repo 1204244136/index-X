@@ -78,7 +78,7 @@ git sparse-checkout set --no-cone '/*' '!/EPUB/**/Images/*'
 git checkout
 ```
 
-智能体的处理流程和按角色准备资料的清单见 [资料访问与受阻说明](docs/agents/reference-access.md)，工具参数与执行边界见 [工具合同](tools/README.md#克隆后的运行环境)。
+智能体的处理流程和按角色准备资料的清单见 [智能体资料访问与受阻说明](docs/agents/reference-access.md)，运行环境与克隆说明见 [克隆与运行环境配置](docs/agents/environment-setup.md)，工具参数与执行边界见 [工具合同](tools/README.md)。
 
 ## 支持
 

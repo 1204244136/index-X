@@ -8,7 +8,7 @@
 
 ## 交互与能力检查
 
-除阅读成品外，请求由对话智能体承接。遇到原文核对、外部证据／材料缺失或工具环境受阻时，先读 [资料访问与受阻说明](docs/agents/reference-access.md)，完成定位、必要恢复和覆盖核对后再答复；缺工作源不等于缺原始资料，未执行不等于检查通过。智能体负责向使用者说明实际可核范围与最小补充需求。
+除阅读成品外，请求由对话智能体承接。遇到原文核对、外部证据／材料缺失或工具环境受阻时，先读 [智能体资料访问与受阻说明](docs/agents/reference-access.md)，完成定位、必要恢复和覆盖核对后再答复；缺工作源不等于缺原始资料，未执行不等于检查通过。智能体负责向使用者说明实际可核范围与最小补充需求。
 
 ## 目录约定
 
@@ -18,11 +18,11 @@
 - `typeset/`：可选的彩插排版与同步模块（台词/译名同步修图 + 无字底图自动嵌字，运行态产物统一写入 `.cache/typeset/`，规范见 `docs/agents/typeset-maintenance.md`）；普通文本维护与 CI 不依赖本模块。
 - `.github/workflows/`：发布和自动化流程。
 - `site/`：GitHub Pages 静态项目主页源文件（由 `.github/workflows/deploy-pages.yml` 自动部署，面向读者展示版本对比、排版体验、收录进度与阅读指南，不替代 `docs/` 维护规范）。
-- `.agents/skills/`：项目级任务流程与配套模板，属于项目规约、应提交。当前日文源导入、新书成品生成、术语统一与校对复核的流程在各 skill 维护；语言／取舍规范按文档索引定位。
+- `.agents/skills/`：项目级任务流程与配套模板，属于项目规约、应提交；完整清单与触发场景见 [文档索引](docs/README.md#1-按角色分类)。
 - `.cache/`：本地参考副本与分析产物，不提交；书籍内容写入限制、同步器权限与报告目录按「数据流与编辑边界」执行。
-- `.venv/`、`.venv-vector/`、`.venv-typeset/`：本项目本地工具、L2 语义检查与彩插 CV/OCR 环境，不提交；安装与核验按 `tools/README.md`「克隆后的运行环境」及 `typeset/README.md` 执行。
+- `.venv/`、`.venv-vector/`、`.venv-typeset/`：本项目本地工具、L2 语义检查与彩插 CV/OCR 环境，不提交；安装与核验按 [克隆与运行环境配置](docs/agents/environment-setup.md) 及 [`typeset/README.md`](typeset/README.md) 执行。
 
-工作树分工见[预发布维护](docs/agents/prerelease.md)。凡未限定单卷的文本查询、排查与统计，先按[全库检查范围](docs/agents/prerelease.md#全库检查范围)一并核对其他工作树新增或变更卷（不重复扫正式卷副本）。
+工作树分工见 [预发布维护](docs/agents/prerelease.md)。凡未限定单卷的文本查询、排查与统计，先按 [全库检查范围](docs/agents/prerelease.md#全库检查范围) 核对各工作树。
 
 ## 系列编号
 
@@ -46,7 +46,7 @@
 - 数字内容序从 `-01` 开始，`-00` 非法。
 - 中文文件名用 `<表头>_<语义后缀>.xhtml` 或 `<作品号>-<包装后缀>.xhtml`；语义后缀保留原有拼写，不为格式化批量改名。
 - 图片资源必须带完整作品号前缀，格式为 `<作品号>-<原稳定图片名>.<扩展名>`；重命名后同步 XHTML、OPF、NCX、nav、CSS 与 SVG 引用。
-- 书目录名形如 `【作品号】<标题>`，定界符必须用**全角** `【】`（它不是文件系统、PowerShell／bash 通配、glob 或正则的元字符），`dc:title` 必须逐字节等于它（`file-as`、`toc.ncx` 的 `docTitle` 同值）；成品部件与必备性、目录条目口径见 [EPUB 成品构成规范](docs/epub-artifact-spec.md)。
+- 书目录名形如 `【作品号】<标题>`，定界符必须用**全角** `【】`（它不是文件系统、PowerShell／bash 通配、glob 或正则的元字符），`dc:title` 必须逐字节等于它（`file-as` 若存在同值，`toc.ncx` 的 `docTitle` 同值）；成品部件与必备性、目录条目口径见 [EPUB 成品构成规范](docs/epub-artifact-spec.md)。
 - 中日配对文件两侧总行数一致，L1–L6 固定行模板不随内容有无偏移。
 
 | 主题 | 规范正文 | 什么时候读 |
@@ -85,18 +85,17 @@
 
 处理外部目录时使用显式路径，并避免把 OneDrive、临时目录或个人环境信息写入仓库文件。
 
-**CI 例外**：自动规范化 workflow 只修改、验证和提交版本化成品，不连接 OneDrive，也不宣称完成工作站三副本同步。工作站拉取该提交后运行 `publish_auto.py` 回流。CI 无日文参考时只执行单侧门禁，不能据此宣布中日配对已通过。
+**CI 例外**：自动规范化 workflow 只执行单侧检查并提交版本化成品，不连接 OneDrive，也不代表双语或三副本已同步；工作站回流按 [工具合同 P7](tools/README.md#阻塞与恢复) 执行。
 
 ## 版本控制边界
 
 - 应提交：可重复使用的维护脚本、工具说明、项目规约、项目主页源文件（`site/`），以及确认过的档案内容修改。
 - 编写、检查或重写 commit 信息前必读 [提交规范](docs/commit-spec.md)；标题、正文与提交核验以该文件为唯一来源，各 skill 只保留业务前提和入口。
-- 不应提交：`.cache/`、临时 `scan_*` 脚本、一次性术语修复工具及其映射表、一次性诊断输出、机器本地路径、中间报告、本地打包的 `*.epub` 与 `output/` 目录。
-- 正式卷触发的译名裁定随成品同批提交。预发布卷已确认的裁定和关联资料可提前在 `master` 独立提交，注明适用作品和依据。新建裁定表或整体整理也可单独提交。
-- `docs/changelog.md` 已冻结并归档为 `docs/archive/legacy-changelog.md`；两者均禁止继续编辑。
+- 不应提交：`.cache/`、一次性脚本及其映射表（边界见 [工具与记录的边界](docs/agents/tool-maintenance.md#工具与记录的边界)）、一次性诊断输出、机器本地路径、中间报告、本地打包的 `*.epub` 与 `output/` 目录。含本机绝对路径的 `file:///` 链接仅用于对话回复、工作报告或 Artifact，严禁写入版本化文档或提交信息。
+- 裁定提交归属与预发布分工见 [预发布维护](docs/agents/prerelease.md#职责分工) 与 [提交规范](docs/commit-spec.md#1-提交单元)。
+- 冻结归档见 [文档索引](docs/README.md#4-归档与冻结)，禁止继续编辑。
 - 不要为了格式化而批量改写 EPUB；保持文件名、目录结构、编码和换行行为稳定。
-- 文本入库、检出和编辑器保存默认用 LF（`.gitattributes`、`.editorconfig`）。脚本生成文本时显式使用 LF，修改已有文本时仅写入有实质变化的文件，避免用 Windows 默认换行重写未改内容。原样同步和二进制复制仍按字节执行。校对和行数对齐兼容 CRLF/LF，不为此检查、告警或批量改写文件。
-- 收尾时若本次写入的文件在 `git status` 显示未暂存修改但 `git diff` 为空，可能是索引仍记录旧文件大小。仅在该路径无并发写入、暂存、冲突或模式变化，且 `git hash-object --path=<路径> -- <路径>` 与索引对象一致时，把 `git --literal-pathspecs ls-files --stage -z -- <路径>` 的原始字节交给 `git update-index -z --index-info`，再用 `git status` 刷新并核实暂存内容未变。禁止为此覆盖工作文件或重新暂存整库。
+- 文本入库、检出和编辑器保存默认用 LF（`.gitattributes`、`.editorconfig`）。脚本生成文本时显式使用 LF，修改已有文本时仅写入有实质变化的文件，避免用 Windows 默认换行重写未改内容。原样同步和二进制复制仍按字节执行。校对和行数对齐兼容 CRLF/LF，不为此检查、告警或批量改写文件。收尾若遇索引大小陈旧导致 `git status` 显示修改而 `git diff` 为空，按 [提交规范](docs/commit-spec.md#4-提交执行与核验) 刷新。
 
 ## Agent 操作边界
 
@@ -106,33 +105,9 @@
 - 读写目标与暂存、CI 例外按「数据流与编辑边界」执行；工具不得通过默认缓存路径绕过该边界。
 - 缓存区内相对应的中文与日文 XHTML 应保持行数对齐，以便按行定位内容；检查发现不对齐时，必须明确报告涉及文件及其行数差异。可用 `python tools/check_alignment.py` 检查，判定细则与固定行模板见 [EPUB 结构规范](docs/epub-structure-spec.md)。
 - 译名／术语统一执行 `.agents/skills/translation-term-unification/SKILL.md`；成品语言与证据边界以 `docs/translation-spec.md` 为准，已决取舍以 `docs/translation-name-rulings.md` 为准。
-- **插图文本联动门禁与额外提醒**：凡涉及 `EPUB/` 正文、章节标题或插图页／图片资源的修改，写盘后必须通过 `python tools/publish_preflight.py --from-git` 完成验证（已集成中文 `EPUB/`、可用日文参考与清单的双向阻断核对，以及 `--diff HEAD` 改动影响扫描；专项排查时仍可单跑 `check_illustration_mapping.py`）；若命中彩图对应正文行、带目录彩图卷的章节标题（`<h1>`/`<h2>`）或彩图资源本身，须同步更新 `docs/illustration-text-mapping.tsv` 对应正文行号与正文原句（涉及待重嵌状态或清单时同步 `docs/illustration-text-mapping.md`），并在最终回复末尾向用户额外突出提醒受影响的中文插图文件名与图上现行文本（文本校对本身不直接渲染图片；需同步重嵌时另按 `.agents/skills/typeset-text-sync/SKILL.md` 执行）。**未命中清单任何内容时，最终回复中不得以任何措辞提及插图检查的结论或理由**，包括但不限于“无需改图”“未涉及插图”“该文件不在映射表中”“未命中联动清单”；检查命令照常运行，通过与否只在验证摘要里与其他门禁一并简记，不解释命中判断。
-- 代码结构问题取用 CodeGraph：符号在哪定义、谁调用它、改动会波及什么、相关测试在哪。MCP 面当前可用 `codegraph_explore`，另挂了 `codegraph_impact`、`codegraph_status`；CLI 等价入口为 `codegraph explore|impact|status|query|callers|callees`。索引覆盖 `tools/*.py` 的符号与 `EPUB/` 的 XHTML 文件节点。
-- 正文文本检索一律用 `rg` 或直读，不用 CodeGraph：日语原文、中文译法、术语出现位置、中日对照都属于字面文本，XHTML 正文不构成符号；分析源按「数据流与编辑边界」优先读 `.cache/`。
-- CodeGraph 的使用说明不在本仓库维护：`codegraph` 1.6 起 `install` 不再生成 `.cursor/rules/codegraph.mdc`，口径以 MCP server 的 initialize instructions 与 `~/.codex/AGENTS.md` 中上游维护的标记块为准，不要在仓库内重建第二份说明文件。
+- **插图文本联动门禁与额外提醒**：凡涉及 `EPUB/` 正文、章节标题或插图页／图片资源的修改，写盘后必须通过 `python tools/publish_preflight.py --from-git` 完成双向映射与 `--diff HEAD` 联动验证（执行步骤见 [EPUB 内容维护流程](docs/agents/content-maintenance.md) 第 3 步；需重嵌时另走 [`typeset-text-sync`](.agents/skills/typeset-text-sync/SKILL.md)）；命中清单时须同步更新 `docs/illustration-text-mapping.tsv`（涉及待重嵌状态或清单时同步 `.md`），并在最终回复末尾额外突出提醒受影响的中文插图文件名与图上现行文本。**未命中清单任何内容时，最终回复中不得以任何措辞提及插图检查的结论或理由**，包括但不限于“无需改图”“未涉及插图”“该文件不在映射表中”“未命中联动清单”；检查命令照常运行，通过与否只在验证摘要里与其他门禁一并简记，不解释命中判断。
+- 代码结构问题取用 CodeGraph（索引覆盖 `tools/*.py` 的符号与 `EPUB/` 的 XHTML 文件节点）；正文文本检索一律用 `rg` 或直读，不用 CodeGraph，分析源按「数据流与编辑边界」优先读 `.cache/`。不在本仓库重建 CodeGraph 说明文件（口径以 MCP initialize instructions 与上游标记块为准）。
 
 ## 变更说明
 
-修改工具、测试、CI 脚本或规范说明前，读取 [工具与文档维护流程](docs/agents/tool-maintenance.md)。命令行为写入工具合同，修改事实与历史验收按 [提交规范](docs/commit-spec.md) 写入提交信息；版式条文写入对应规范，本文件保留入口和核心边界。
-
-### 脚本说明软门禁
-
-注释、docstring、帮助文本的归位与人工验收见 [软门禁正文](docs/agents/tool-maintenance.md#脚本说明软门禁)。
-
-### 工具与记录的边界
-
-复用工具与一次性脚本／映射的保留边界见 [工具与记录正文](docs/agents/tool-maintenance.md#工具与记录的边界)。
-
-## Agent skills
-
-### Issue tracker
-
-issue 与 spec 以 GitHub Issues 承载（`1204244136/index-X`），通过 `gh` CLI 读写。详见 `docs/agents/issue-tracker.md`。
-
-### Triage labels
-
-保留默认五角色标签词汇：`needs-triage` / `needs-info` / `ready-for-agent` / `ready-for-human` / `wontfix`，标签字符串与角色同名。详见 `docs/agents/triage-labels.md`。
-
-### Domain docs
-
-单上下文（single-context）：仓库根 `CONTEXT.md` + `docs/adr/`。详见 `docs/agents/domain.md`。
+修改工具、测试、CI 脚本或规范说明前，读取 [工具与文档维护流程](docs/agents/tool-maintenance.md)（含 [脚本说明软门禁](docs/agents/tool-maintenance.md#脚本说明软门禁) 与 [工具与记录的边界](docs/agents/tool-maintenance.md#工具与记录的边界)）。命令行为写入 [工具合同](tools/README.md)，修改事实与历史验收按 [提交规范](docs/commit-spec.md) 写入提交信息；版式条文写入对应规范，本文件保留入口和核心边界。

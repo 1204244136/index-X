@@ -11,16 +11,16 @@
 | [`AGENTS.md`](../AGENTS.md) | 常驻核心边界与强制入口：项目定位、交互职责、系列编号、数据流、写入与版本控制边界 | 每轮在场；按任务读取其指向的执行正文 |
 | [智能体资料访问与受阻说明](agents/reference-access.md) | 原文与外部材料的定位、可生成输入的恢复、证据覆盖及向使用者解释受阻；按角色准备资料 | 原文核对、外部证据／材料缺失或工具环境受阻时 |
 | [EPUB 内容维护流程](agents/content-maintenance.md) | 内容修改的环境分支、写前／写后同步、门禁与本地提交步骤 | 修改任何 EPUB 内容前；只读问答不触发 |
+| [克隆与运行环境配置](agents/environment-setup.md) | 轻量化克隆、`.venv`／`.venv-vector` 安装、ROCm GPU 验证与无日文参考起步 | 首次克隆、配置 Python／GPU／外部软件或准备只读日文参考前 |
 | [工具与文档维护流程](agents/tool-maintenance.md) | 工具行为说明、脚本说明软门禁及复用工具／一次性产物边界 | 修改工具、测试、CI 脚本或规范说明前 |
 | [彩插排版维护流程](agents/typeset-maintenance.md) | `typeset/` 模块职责、`.cache/typeset/` 隔离边界、视觉三栏验收与门禁 | 动 `typeset/` 模块、同步彩插文字或无字底图嵌字前 |
 | [彩图修嵌与排版规范](typeset-typography-spec.md) | 全系列 `S1`–`S6` 彩插字体、标点/注音微调、矢量框与 ExtendScript 约束 | 彩插重嵌调字、写无字底图方案或改 `typeset/jsx/` 时 |
 | [`typeset/README.md`](../typeset/README.md) | 彩插排版模块目录、环境配置与 `patch_text`/`plan_runner`/`deploy` 命令速查 | 使用或调试 `typeset/` 工具前 |
-| [issue-tracker](agents/issue-tracker.md)／[triage-labels](agents/triage-labels.md)／[domain](agents/domain.md) | 仓库级工程 skill 配置：GitHub Issues 读写约定、五角色 triage 标签映射与领域文档消费方式 | 仓库级工程 skill 交互 GitHub Issues、分配标签或探索领域文档时 |
 | [提交规范](commit-spec.md) | 提交单元、标题、正文字段、业务提交分支、执行核验与对话收尾格式 | 编写、检查或重写提交信息；各 skill 的提交格式只引用本规范 |
 | [预发布维护](agents/prerelease.md) | 单卷预发布、[全库检查范围](agents/prerelease.md#全库检查范围)、共享资料归属与转正 | 未限定单卷的文本查询／排查，或维护预发布卷时 |
 | [`tools/README.md`](../tools/README.md) | 工具入口、参数、数据流、判定口径与可验证行为 | 运行任何 `tools/` 命令前 |
 | [`translation-term-unification/SKILL.md`](../.agents/skills/translation-term-unification/SKILL.md) | 流程：译名／术语统一**怎么做** | 收敛异译、统一角色口癖与专名、裁定敬称与术语分层 |
-| [`proofread-review/SKILL.md`](../.agents/skills/proofread-review/SKILL.md) | 流程：批量译文改动**怎么复核** | 复核校对产出、判定误改并回改 |
+| [`proofread-review/SKILL.md`](../.agents/skills/proofread-review/SKILL.md) | 流程：批量译文改动**怎么复核** | 复核校对产出、判定误改并回改，完成后直接本地提交；或执行外部译本三方只读对比 |
 | [`bw-source-import/SKILL.md`](../.agents/skills/bw-source-import/SKILL.md) | 流程：**日文 BW 源怎么导入** | 把某卷日文源做成工作源、BW 预处理与分页合并、交接给成品生成 |
 | [`volume-import/SKILL.md`](../.agents/skills/volume-import/SKILL.md) | 流程：**新书成品怎么生成** | 交稿转成品、新书入库；材料核对与六步原子工具链 |
 | [`typeset-text-sync/SKILL.md`](../.agents/skills/typeset-text-sync/SKILL.md) | 流程：**台词/译名修改怎么同步到彩图** | 正文修改命中彩插对白或译名需原地重渲并回流 `EPUB/` 时 |
