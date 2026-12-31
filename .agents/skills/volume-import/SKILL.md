@@ -62,10 +62,10 @@ python tools/import_materials.py --docx 交稿.docx --images 图片素材目录 
 - **已有明确规则或裁定**：确认适用后在录入时修正，包括标点、字形、单位、译注用语和已有裁定的专名。按日文锚点核实义项，并核对正文、标题与译注中的同一用法。检查器不能自动判定全部译名和语义。
 - **需要结合语境判断**：保留合法例外，如「十公里长跑」的项目名、译注引用的日文原词。遇到证据不足、疑似漏译或需要新裁定的内容，列明位置与待确认点，避免批量替换或擅自补译。
 
-常见处理示例如下。
+常见处理示例如下（细则以规范正文为准，本节不复述）：
 
-- **重量单位**（[翻译规范 1.6](../../../docs/translation-spec.md#1-标点与字形)）：重量用「千克」，不用「公斤」。对照日文核实数量及约数，先区分 `キロ` 表示重量还是距离。
-- **译注中的出处推测**（[翻译规范 3.2](../../../docs/translation-spec.md#3-注音译注与换页成品表现)）：检查行内和独占成段的译注。将 `neta` 按所指写成「名称可能取自……」「原型可能是……」等书面表达，保留推测语气。被注词与正文用字要一致。注内另有全角圆括号时，外层用 `【*译注：…】`，避免注释在内层右括号处被截断。
+- **重量单位**：见 [翻译规范 §1.6](../../../docs/translation-spec.md#1-标点与字形)（先区分 `キロ` 表示重量还是距离）。
+- **译注中的出处推测**：见 [翻译规范 §3.2](../../../docs/translation-spec.md#3-注音译注与换页成品表现)；注内另有全角圆括号时，外层用 `【*译注：…】`，避免注释在内层右括号处被截断。
 
 ```powershell
 python tools/import_docx_outline.py 交稿.docx --check
@@ -114,8 +114,7 @@ python tools/import_build_text.py .cache/epub-work/import/plan.json `
     --out "EPUB/【S4_04】某暗部的少女共栖 4" --apply
 ```
 
-写盘前逐章比对物理行数：**任何一章与日文不符就整批不写**，非零退出。段落首尾的 ASCII 空格
-与不换行空格会被清掉（交稿排版噪声）；段内的全角空格是排版意图（分字、对齐），原样保留。
+写盘前逐章比对物理行数：**任何一章与日文不符就整批不写**，非零退出；段首尾空格清理与段内 `U+3000` 保留规则见 [工具合同 C2](../../../tools/README.md#c2-导入与交稿往返)。
 
 计划章节 `fname` 填单个 `.xhtml` 文件名，大小写变体也须唯一。正文与显式报告先核对全部目标，报告避开输入材料及书籍目录；路径冲突时修正计划或报告位置后重跑，保留原材料。
 
@@ -142,9 +141,7 @@ python tools/import_build_wrappers.py .cache/epub-work/import/plan.json `
 `content.opf`、`mimetype`、`META-INF/container.xml`、`OEBPS/Styles/style.css`。
 前置是正文与图片都已就位，缺一即阻断不写盘。`--info`／`--intro` 是页面 **L4 起**的内容行
 （第 1 行 h1、第 2 行空行占位），由用户素材决定，工具不内置署名或简介。
-`--calibre-id` 是可选的 calibre 库号，会写成 OPF 里的 `<dc:identifier>calibre:<号></dc:identifier>`；
-**由智能体生成成品时默认不写这一行**（不传 `--calibre-id`，不照抄模板书的号，也不自行编造或索取），
-仅在用户明确指定写入某个 calibre 库号时才传入。
+`--calibre-id` 默认省略不写（规则见 [EPUB 成品构成规范 §3](../../../docs/epub-artifact-spec.md#3-书目录名与元数据对齐) 与 [工具合同 C2](../../../tools/README.md#c2-导入与交稿往返)）。
 
 ### 2.6 规范化与门禁（`G3` 重改动）
 
@@ -176,16 +173,11 @@ python tools/publish_auto.py --only-books "chinese-text/【S4_04】某暗部的�
    其中「居中。上下各空三行。」这类是**制作指示**，确认后 `drop`。
 2. **插图前后的空段**：交稿常在 `【*插图】` 前后留空段，日文没有对应行 → `drop`。
 3. **章末空段**：下一章标题之前的尾随空段 → `drop`。
-4. **`<b>` 段内标点**：渲染后跑 `text_norm.py`，加粗段里的标点会被移到加粗外；
-   不要为了好看在渲染期手改标签，否则 `check_epub_health` 的 `bold-punct` 会阻断发布。
-5. **OPF 的 id 冲突**：manifest 的 item id 不要用 `id-1`／`id-2`（metadata 已占用），
-   否则 calibre 报 `DuplicateId`。包装页工具统一用 `id-t{n}`。
-6. **引号与注脚**：注脚引用必须是 `<a class="nodeco" epub:type="noteref" href="S4_04-Note.xhtml#noteN">`，
-   Note 页条目按正文首次引用顺序排列，已有 id 保持不变；具体规则见 [EPUB 结构规范](../../../docs/epub-structure-spec.md)，`check_note_order.py` 会核对。
-7. **全角空格**：段内的 `U+3000` 可能是对齐或分字效果，不要「顺手清理」。
-8. **对齐工具不是语义判据**：`import_align_plan.py` 用「汉字重叠＋长度比」替代外部对齐工具的
-   多语言向量打分，只为离线可用；语义级复核使用 `check_semantic_alignment.py --strict`，环境按 [工具合同](../../../tools/README.md#克隆后的运行环境) 配置。
-9. **插图文件名正确但引用位置互换**：行对齐与单侧健康检查只看图片行存在性，不比较画面内容；
-   导入或复核后须用 `compare_epub_images.py` 或视觉对照日文同位置原图确认一一对应（历史先例：`S1_19`、`S3_04` 第三章两张插图曾互换）。
+4. **`<b>` 段内标点**：渲染后跑 `text_norm.py` 处理（加粗口径见 [翻译规范 §1.8](../../../docs/translation-spec.md#1-标点与字形)）。
+5. **OPF 的 id 冲突**：包装页工具统一用 `id-t{n}`，勿手改成 `id-1`／`id-2`（见 [工具合同 C2](../../../tools/README.md#c2-导入与交稿往返)）。
+6. **引号与注脚**：Note 页属性与阅读顺序见 [EPUB 结构规范 §4](../../../docs/epub-structure-spec.md#4-译注页note结构规约)，`check_note_order.py` 会核对。
+7. **全角空格**：段内 `U+3000` 可能是对齐或分字效果，勿顺手清理。
+8. **对齐工具不是语义判据**：`import_align_plan.py` 仅做离线初对齐；语义级复核用 `check_semantic_alignment.py --strict`，环境按 [克隆与运行环境配置](../../../docs/agents/environment-setup.md) 配置。
+9. **插图文件名正确但引用位置互换**：导入或复核后须用 `compare_epub_images.py` 或视觉对照确认（见 [EPUB 结构规范 §6](../../../docs/epub-structure-spec.md#6-图片行篇首插图与纯图册)）。
 10. **交稿上下标与模板 `nav` 残余**：交稿中的化学式等上下标（如 `HNO<sub>3</sub>`／`H<sub>2</sub>O`）
     渲染后须核验完整保留；生成或复用模板的 `nav.xhtml` 时不得带入杂散裸 `<br/>`（`check_epub_health` 的 `nav-structure` 会阻断）。
