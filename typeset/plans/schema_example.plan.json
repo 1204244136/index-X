@@ -5,13 +5,24 @@
   "base_image": "inbox/S1_XX-Illustrations1.jpg",
   "jp_ref": "",
   "target_dpi": 72,
+  "export_mode": "psd_composite",
+  "jpg_quality": 10,
+  "ref_canvas": [
+    1120,
+    1600
+  ],
+  "target_w": 1120,
+  "target_h": 1600,
+  "tcy_first_tsume": 0.85,
   "root_group": "嵌字",
   "donor_clones": [
     {
       "psd_path": "$PSD_ROOT/【S1_18】某魔法的禁书目录 SS2/S1_18-Deputy_cover.psd",
       "source_layer": "某魔法的禁书目录",
+      "rename": "书名徽标",
       "group": "Logo",
       "target_w": 400,
+      "target_h": 120,
       "anchor": "center",
       "x": 560,
       "y": 240,
@@ -26,6 +37,7 @@
       "text": "「我的『未元物质（Dark Matter）』并不适用于一般常识。」",
       "font": "TTMingSongJ-W9-SemiBlack",
       "size": 24,
+      "size_unit": "px",
       "tracking": -15,
       "color": [
         0,
@@ -39,6 +51,30 @@
       "open_trk": 10,
       "close_trk": -70,
       "vertical_smart_latin": true,
+      "effects": {
+        "stroke": {
+          "size": 2,
+          "color": [
+            255,
+            255,
+            255
+          ],
+          "position": "outsetFrame",
+          "opacity": 100
+        },
+        "dropShadow": {
+          "angle": 120,
+          "distance": 2,
+          "choke": 0,
+          "blur": 4,
+          "opacity": 35,
+          "color": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
       "anchor": "top-left",
       "x": 140,
       "y": 820
@@ -90,10 +126,12 @@
   "vector_frames": [
     {
       "name": "竖排",
+      "group": "角色1",
       "bind_text_layer": "名称",
       "pad_x": 5,
       "pad_y": 10,
       "min_w": 30,
+      "min_h": 120,
       "fill_color": [
         255,
         255,
@@ -105,11 +143,10 @@
         0
       ],
       "stroke_width": 2,
+      "stroke_position": "insetFrame",
+      "stroke_opacity": 100,
       "opacity": 100
     }
   ],
-  "ref_canvas": [
-    1120,
-    1600
-  ]
+  "vector_shapes": []
 }

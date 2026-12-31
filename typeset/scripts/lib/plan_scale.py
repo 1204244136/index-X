@@ -2,9 +2,18 @@
 from __future__ import annotations
 
 import copy
+import math
 from typing import Any
 
-_COORD_PAIRS = (("x", "y"),)
+_EFFECT_NESTED_KEYS = (
+    "stroke",
+    "outerGlow",
+    "innerGlow",
+    "dropShadow",
+    "outer_glow",
+    "inner_glow",
+    "drop_shadow",
+)
 
 
 def _scale_num(val: Any, factor: float, min_val: float | None = None) -> Any:
@@ -14,6 +23,13 @@ def _scale_num(val: Any, factor: float, min_val: float | None = None) -> Any:
     if min_val is not None and out < min_val:
         out = min_val
     return round(out, 3)
+
+
+def _scale_positive_num(val: Any, factor: float, min_val: float = 1.0) -> Any:
+    """Scale strictly positive numeric values, leaving 0 (e.g. auto-leading) intact."""
+    if isinstance(val, bool) or not isinstance(val, (int, float)) or val <= 0:
+        return val
+    return _scale_num(val, factor, min_val)
 
 
 def _scale_bounds(bounds: Any, sx: float, sy: float, tx: float = 0.0, ty: float = 0.0) -> Any:
@@ -34,7 +50,7 @@ def _scale_effects(obj: Any, s: float) -> Any:
     for key in ("size", "spread", "distance", "choke", "blur"):
         if key in out and isinstance(out[key], (int, float)) and not isinstance(out[key], bool):
             out[key] = round(float(out[key]) * s, 2)
-    for nested in ("stroke", "outer_glow", "inner_glow", "drop_shadow"):
+    for nested in _EFFECT_NESTED_KEYS:
         if isinstance(out.get(nested), dict):
             out[nested] = _scale_effects(out[nested], s)
     return out
@@ -91,12 +107,29 @@ def scale_plan_to_canvas(
             ly["box_w"] = _scale_num(ly["box_w"], sx, 1.0)
         if "box_h" in ly:
             ly["box_h"] = _scale_num(ly["box_h"], sy, 1.0)
+        if "area_w" in ly:
+            ly["area_w"] = _scale_num(ly["area_w"], sx, 1.0)
+        if "area_h" in ly:
+            ly["area_h"] = _scale_num(ly["area_h"], sy, 1.0)
         if "size" in ly:
             ly["size"] = _scale_num(ly["size"], s, 1.0)
         if "leading" in ly:
-            ly["leading"] = _scale_num(ly["leading"], s, 1.0)
+            ly["leading"] = _scale_positive_num(ly["leading"], s, 1.0)
+        if "line2_prefix_size" in ly:
+            ly["line2_prefix_size"] = _scale_num(ly["line2_prefix_size"], s, 1.0)
+        if "line2_name_size" in ly:
+            ly["line2_name_size"] = _scale_num(ly["line2_name_size"], s, 1.0)
+        if "line2_leading" in ly:
+            ly["line2_leading"] = _scale_positive_num(ly["line2_leading"], s, 1.0)
         if "gloss_size" in ly:
             ly["gloss_size"] = _scale_num(ly["gloss_size"], s, 1.0)
+        for sp in ly.get("spans", []):
+            if not isinstance(sp, dict):
+                continue
+            if "size" in sp:
+                sp["size"] = _scale_num(sp["size"], s, 1.0)
+            if "leading" in sp:
+                sp["leading"] = _scale_positive_num(sp["leading"], s, 1.0)
         if isinstance(ly.get("ruby"), dict):
             rb = ly["ruby"]
             if "size" in rb:
@@ -105,7 +138,7 @@ def scale_plan_to_canvas(
                 rb["gap"] = _scale_num(rb["gap"], s)
         if isinstance(ly.get("effects"), dict):
             ly["effects"] = _scale_effects(ly["effects"], s)
-        for fx_key in ("stroke", "outer_glow", "drop_shadow"):
+        for fx_key in _EFFECT_NESTED_KEYS:
             if isinstance(ly.get(fx_key), dict):
                 ly[fx_key] = _scale_effects(ly[fx_key], s)
 
@@ -122,16 +155,23 @@ def scale_plan_to_canvas(
             vf["w"] = _scale_num(vf["w"], sx, 1.0)
         if "h" in vf:
             vf["h"] = _scale_num(vf["h"], sy, 1.0)
+        if "min_w" in vf:
+            vf["min_w"] = _scale_num(vf["min_w"], sx, 0.0)
+        if "min_h" in vf:
+            vf["min_h"] = _scale_num(vf["min_h"], sy, 0.0)
         if "pad_x" in vf:
             vf["pad_x"] = _scale_num(vf["pad_x"], sx, 0.0)
         if "pad_y" in vf:
             vf["pad_y"] = _scale_num(vf["pad_y"], sy, 0.0)
         if "radius" in vf:
             vf["radius"] = _scale_num(vf["radius"], s, 0.0)
+        if "stroke_width" in vf:
+            vf["stroke_width"] = _scale_num(vf["stroke_width"], s, 0.0)
         if isinstance(vf.get("effects"), dict):
             vf["effects"] = _scale_effects(vf["effects"], s)
-        if isinstance(vf.get("stroke"), dict):
-            vf["stroke"] = _scale_effects(vf["stroke"], s)
+        for fx_key in _EFFECT_NESTED_KEYS:
+            if isinstance(vf.get(fx_key), dict):
+                vf[fx_key] = _scale_effects(vf[fx_key], s)
 
     for sh in (*out.get("shapes", []), *out.get("vector_shapes", [])):
         if not isinstance(sh, dict):
@@ -140,12 +180,27 @@ def scale_plan_to_canvas(
             sh["bounds"] = _scale_bounds(sh["bounds"], sx, sy, tx, ty)
         if isinstance(sh.get("ellipse"), dict):
             el = sh["ellipse"]
+            if "cx" in el:
+                el["cx"] = round(float(el["cx"]) * sx + tx, 2)
+            if "cy" in el:
+                el["cy"] = round(float(el["cy"]) * sy + ty, 2)
+            if "rx" in el or "ry" in el:
+                rot_val = el.get("rotation", 0.0)
+                theta = math.radians(float(rot_val) if not isinstance(rot_val, bool) and isinstance(rot_val, (int, float)) else 0.0)
+                r_sx = math.hypot(sx * math.cos(theta), sy * math.sin(theta))
+                r_sy = math.hypot(sx * math.sin(theta), sy * math.cos(theta))
+                if "rx" in el:
+                    el["rx"] = _scale_num(el["rx"], r_sx, 0.0)
+                if "ry" in el:
+                    el["ry"] = _scale_num(el["ry"], r_sy, 0.0)
+                if "width" in el:
+                    el["width"] = _scale_num(el["width"], s, 0.0)
+            elif "width" in el:
+                el["width"] = _scale_num(el["width"], sx, 0.0)
             if "x" in el:
                 el["x"] = round(float(el["x"]) * sx + tx, 2)
             if "y" in el:
                 el["y"] = round(float(el["y"]) * sy + ty, 2)
-            if "width" in el:
-                el["width"] = _scale_num(el["width"], sx, 0.0)
             if "height" in el:
                 el["height"] = _scale_num(el["height"], sy, 0.0)
         if isinstance(sh.get("points"), list):
@@ -163,10 +218,11 @@ def scale_plan_to_canvas(
                     if isinstance(pt, list) and len(pt) >= 2 else pt
                     for pt in sh[sub_key]
                 ]
-        if isinstance(sh.get("stroke"), dict):
-            sh["stroke"] = _scale_effects(sh["stroke"], s)
         if isinstance(sh.get("effects"), dict):
             sh["effects"] = _scale_effects(sh["effects"], s)
+        for fx_key in _EFFECT_NESTED_KEYS:
+            if isinstance(sh.get(fx_key), dict):
+                sh[fx_key] = _scale_effects(sh[fx_key], s)
 
     for dc in out.get("donor_clones", []):
         if not isinstance(dc, dict):
@@ -179,6 +235,8 @@ def scale_plan_to_canvas(
             dc["target_w"] = _scale_num(dc["target_w"], sx, 1.0)
         if "target_h" in dc:
             dc["target_h"] = _scale_num(dc["target_h"], sy, 1.0)
+        if "scale" in dc and not dc.get("target_w") and not dc.get("target_h"):
+            dc["scale"] = _scale_positive_num(dc["scale"], s, 0.001)
         if "bounds" in dc:
             dc["bounds"] = _scale_bounds(dc["bounds"], sx, sy, tx, ty)
 

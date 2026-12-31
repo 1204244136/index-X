@@ -148,6 +148,160 @@ class TypesetCoreTests(unittest.TestCase):
         self.assertEqual(scaled["text_layers"][0]["y"], 290.0)
         self.assertEqual(scaled["text_layers"][0]["size"], 45.0)
 
+    def test_scale_plan_camel_case_effects_and_compose_schema_fields(self) -> None:
+        import math
+
+        sample = {
+            "ref_canvas": [1000, 2000],
+            "target_w": 1120,
+            "target_h": 1600,
+            "target_dpi": 72,
+            "jpg_quality": 10,
+            "tcy_first_tsume": 0.85,
+            "text_layers": [
+                {
+                    "name": "段落",
+                    "area_w": 300,
+                    "area_h": 400,
+                    "size": 20,
+                    "leading": 0,
+                    "spans": [
+                        {"from": 0, "to": 2, "size": 18, "leading": 24, "tracking": 45, "mojiZume": 0.5},
+                        {"from": 2, "to": 4, "size": 16, "leading": 0},
+                    ],
+                    "effects": {
+                        "stroke": {"size": 3, "opacity": 80},
+                        "outerGlow": {"blur": 10, "choke": 2, "opacity": 75, "range": 50},
+                        "dropShadow": {"distance": 4, "choke": 1, "blur": 6, "angle": 120, "opacity": 90},
+                        "gradientOverlay": {"angle": 90, "scale": 100, "offsetY": -10, "stops": [{"position": 0, "color": [0, 0, 0]}]},
+                    },
+                },
+                {
+                    "name": "作者",
+                    "flush_author": True,
+                    "size": 56,
+                    "line2_prefix_size": 29,
+                    "line2_name_size": 34,
+                    "line2_leading": 40,
+                    "line2_tracking": 400,
+                },
+            ],
+            "vector_frames": [
+                {
+                    "min_w": 90,
+                    "min_h": 150,
+                    "stroke_width": 3,
+                    "stroke_opacity": 100,
+                    "opacity": 85,
+                    "dropShadow": {"distance": 2, "choke": 3, "blur": 11, "opacity": 96},
+                }
+            ],
+            "vector_shapes": [
+                {
+                    "name": "圆环",
+                    "ellipse": {"cx": 300, "cy": 400, "rx": 100, "ry": 200, "rotation": 30, "width": 6},
+                    "effects": {"outerGlow": {"blur": 8, "choke": 1, "opacity": 70}},
+                },
+                {
+                    "name": "历史椭圆",
+                    "ellipse": {"x": 10, "y": 20, "width": 100, "height": 50},
+                },
+            ],
+            "donor_clones": [
+                {"x": 100, "y": 200, "scale": 0.5},
+                {
+                    "x": 100,
+                    "y": 200,
+                    "target_h": 500,
+                    "scale": 0.5,
+                    "group_gradient": {"angle": -90, "scale": 32, "offsetY": -31, "stops": [{"position": 48, "color": [1, 0, 5]}]},
+                },
+            ],
+        }
+        # 非等比缩放：sx=2.0, sy=0.5, s=1.25
+        scaled = scale_plan_to_canvas(sample, 2000, 1000)
+        # 顶层输出尺寸与参数不缩放
+        self.assertEqual(scaled["target_w"], 1120)
+        self.assertEqual(scaled["target_h"], 1600)
+        self.assertEqual(scaled["target_dpi"], 72)
+        self.assertEqual(scaled["jpg_quality"], 10)
+        self.assertEqual(scaled["tcy_first_tsume"], 0.85)
+        # text_layers
+        ly0 = scaled["text_layers"][0]
+        self.assertEqual(ly0["area_w"], 600.0)
+        self.assertEqual(ly0["area_h"], 200.0)
+        self.assertEqual(ly0["leading"], 0)
+        self.assertEqual(ly0["spans"][0]["size"], 22.5)
+        self.assertEqual(ly0["spans"][0]["leading"], 30.0)
+        self.assertEqual(ly0["spans"][0]["tracking"], 45)
+        self.assertEqual(ly0["spans"][0]["mojiZume"], 0.5)
+        self.assertEqual(ly0["spans"][1]["leading"], 0)
+        self.assertEqual(ly0["effects"]["stroke"], {"size": 3.75, "opacity": 80})
+        self.assertEqual(ly0["effects"]["outerGlow"], {"blur": 12.5, "choke": 2.5, "opacity": 75, "range": 50})
+        self.assertEqual(ly0["effects"]["dropShadow"], {"distance": 5.0, "choke": 1.25, "blur": 7.5, "angle": 120, "opacity": 90})
+        self.assertEqual(ly0["effects"]["gradientOverlay"], sample["text_layers"][0]["effects"]["gradientOverlay"])
+        ly1 = scaled["text_layers"][1]
+        self.assertEqual(ly1["line2_prefix_size"], 36.25)
+        self.assertEqual(ly1["line2_name_size"], 42.5)
+        self.assertEqual(ly1["line2_leading"], 50.0)
+        self.assertEqual(ly1["line2_tracking"], 400)
+        # vector_frames
+        vf0 = scaled["vector_frames"][0]
+        self.assertEqual(vf0["min_w"], 180.0)
+        self.assertEqual(vf0["min_h"], 75.0)
+        self.assertEqual(vf0["stroke_width"], 3.75)
+        self.assertEqual(vf0["stroke_opacity"], 100)
+        self.assertEqual(vf0["opacity"], 85)
+        self.assertEqual(vf0["dropShadow"], {"distance": 2.5, "choke": 3.75, "blur": 13.75, "opacity": 96})
+        # vector_shapes: 旋转椭圆与历史椭圆
+        el0 = scaled["vector_shapes"][0]["ellipse"]
+        theta = math.radians(30)
+        self.assertEqual(el0["cx"], 600.0)
+        self.assertEqual(el0["cy"], 200.0)
+        self.assertEqual(el0["rx"], round(100 * math.hypot(2.0 * math.cos(theta), 0.5 * math.sin(theta)), 3))
+        self.assertEqual(el0["ry"], round(200 * math.hypot(2.0 * math.sin(theta), 0.5 * math.cos(theta)), 3))
+        self.assertEqual(el0["rotation"], 30)
+        self.assertEqual(el0["width"], 7.5)
+        self.assertEqual(scaled["vector_shapes"][0]["effects"]["outerGlow"], {"blur": 10.0, "choke": 1.25, "opacity": 70})
+        el1 = scaled["vector_shapes"][1]["ellipse"]
+        self.assertEqual(el1, {"x": 20.0, "y": 10.0, "width": 200.0, "height": 25.0})
+        # donor_clones
+        self.assertEqual(scaled["donor_clones"][0]["scale"], 0.625)
+        self.assertEqual(scaled["donor_clones"][1]["target_h"], 250.0)
+        self.assertEqual(scaled["donor_clones"][1]["scale"], 0.5)
+        self.assertEqual(scaled["donor_clones"][1]["group_gradient"], sample["donor_clones"][1]["group_gradient"])
+
+    def test_scale_real_plans_s3_16_and_s4_07(self) -> None:
+        s3_raw = json.loads((TYPESET_ROOT / "plans" / "S3_16-Illustrations1.plan.json").read_text(encoding="utf-8"))
+        s3_orig = json.dumps(s3_raw, sort_keys=True)
+        rw, rh = s3_raw["ref_canvas"]
+        s3_scaled = scale_plan_to_canvas(s3_raw, rw * 2, rh * 2)
+        self.assertEqual(json.dumps(s3_raw, sort_keys=True), s3_orig)
+        self.assertEqual(s3_scaled["vector_frames"][1]["min_w"], s3_raw["vector_frames"][1]["min_w"] * 2)
+        self.assertEqual(s3_scaled["vector_frames"][1]["stroke_width"], s3_raw["vector_frames"][1]["stroke_width"] * 2)
+        self.assertEqual(s3_scaled["vector_frames"][1]["dropShadow"]["blur"], s3_raw["vector_frames"][1]["dropShadow"]["blur"] * 2)
+        self.assertEqual(s3_scaled["vector_frames"][1]["dropShadow"]["choke"], s3_raw["vector_frames"][1]["dropShadow"]["choke"] * 2)
+
+        s4_raw = json.loads((TYPESET_ROOT / "plans" / "S4_07-Cover.plan.json").read_text(encoding="utf-8"))
+        s4_orig = json.dumps(s4_raw, sort_keys=True)
+        rw4, rh4 = s4_raw["ref_canvas"]
+        s4_scaled = scale_plan_to_canvas(s4_raw, rw4 * 2, rh4 * 2, align_transform={"scale": 1.5, "tx": 10, "ty": -20})
+        self.assertEqual(json.dumps(s4_raw, sort_keys=True), s4_orig)
+        orig_el = s4_raw["vector_shapes"][0]["ellipse"]
+        new_el = s4_scaled["vector_shapes"][0]["ellipse"]
+        self.assertEqual(new_el["cx"], round(orig_el["cx"] * 1.5 + 10, 2))
+        self.assertEqual(new_el["cy"], round(orig_el["cy"] * 1.5 - 20, 2))
+        self.assertEqual(new_el["rx"], round(orig_el["rx"] * 1.5, 3))
+        self.assertEqual(new_el["ry"], round(orig_el["ry"] * 1.5, 3))
+        self.assertEqual(new_el["width"], round(orig_el["width"] * 1.5, 3))
+        self.assertEqual(new_el["rotation"], orig_el["rotation"])
+        orig_pt = s4_raw["vector_shapes"][1]["points"][0]
+        self.assertEqual(
+            s4_scaled["vector_shapes"][1]["points"][0],
+            [round(orig_pt[0] * 1.5 + 10, 2), round(orig_pt[1] * 1.5 - 20, 2)],
+        )
+        self.assertEqual(s4_scaled["donor_clones"][0]["group_gradient"], s4_raw["donor_clones"][0]["group_gradient"])
+
     def test_psd_locate_missing_root_graceful(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             missing_dir = Path(td) / "nonexistent"
