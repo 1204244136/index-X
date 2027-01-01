@@ -193,7 +193,7 @@
     </navPoint>
     <navPoint id="num_31" playOrder="31">
       <navLabel>
-        <text>第三章 ？？？ Agiate_Halation.</text>
+        <text>第三章 ？？？ Agitate_Halation.</text>
       </navLabel>
       <content src="OEBPS/Text/S2_07-06_Chapter3.xhtml"/>
       <navPoint id="num_32" playOrder="32">

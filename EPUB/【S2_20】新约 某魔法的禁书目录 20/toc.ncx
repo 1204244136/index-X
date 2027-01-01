@@ -37,7 +37,7 @@
     </navPoint>
     <navPoint id="num_5" playOrder="5">
       <navLabel>
-        <text>第一章 巍然魔法大国与变态 Welcome_Home, A.C！！</text>
+        <text>第一章 巍然魔法大国与变态 Welcome_Home, A.C!!</text>
       </navLabel>
       <content src="OEBPS/Text/S2_20-02_Chapter1.xhtml"/>
       <navPoint id="num_6" playOrder="6">

@@ -163,7 +163,7 @@
     </navPoint>
     <navPoint id="num_26" playOrder="26">
       <navLabel>
-        <text>第三章 立场反转 Wingerd_Lizard.</text>
+        <text>第三章 立场反转 Winged_Lizard.</text>
       </navLabel>
       <content src="OEBPS/Text/S2_23-06_Chapter3.xhtml"/>
       <navPoint id="num_27" playOrder="27">

@@ -499,7 +499,7 @@
     </navPoint>
     <navPoint id="num_82" playOrder="82">
       <navLabel>
-        <text>第二十章 V.S.「？？？」 Round_12 (secret).</text>
+        <text>第二十章 V.S.「？？？」 Round_12（Secret）.</text>
       </navLabel>
       <content src="OEBPS/Text/S2_10-13_Chapter20.xhtml"/>
       <navPoint id="num_83" playOrder="83">

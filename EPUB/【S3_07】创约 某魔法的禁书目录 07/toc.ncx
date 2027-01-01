@@ -31,7 +31,7 @@
     </navPoint>
     <navPoint id="num_4" playOrder="4">
       <navLabel>
-        <text>序　章 拴好强力的魔女 Happy?New_Year!!</text>
+        <text>序　章 拴好强力的魔女 Happy? New_Year!!</text>
       </navLabel>
       <content src="OEBPS/Text/S3_07-01_Prologue.xhtml"/>
     </navPoint>
@@ -265,7 +265,7 @@
     </navPoint>
     <navPoint id="num_43" playOrder="43">
       <navLabel>
-        <text>终　章 他的救赎不分善恶 Join_to……?</text>
+        <text>终　章 他的救赎不分善恶 Join_to ……?</text>
       </navLabel>
       <content src="OEBPS/Text/S3_07-10_Epilogue.xhtml"/>
     </navPoint>
