@@ -37,7 +37,7 @@
     </navPoint>
     <navPoint id="num_5" playOrder="5">
       <navLabel>
-        <text>第一章 理所当然的反面 Hell, Hades, and Gehenna.</text>
+        <text>第一章 理所当然的反面 Hell,Hades,and_Gehenna.</text>
       </navLabel>
       <content src="OEBPS/Text/S3_11-02_Chapter1.xhtml"/>
       <navPoint id="num_6" playOrder="6">
@@ -67,7 +67,7 @@
     </navPoint>
     <navPoint id="num_10" playOrder="10">
       <navLabel>
-        <text>第二章 旅途 What's That Adventure's Party?</text>
+        <text>第二章 旅途 What's_That_Adventurer's_Party?</text>
       </navLabel>
       <content src="OEBPS/Text/S3_11-03_Chapter2.xhtml"/>
       <navPoint id="num_11" playOrder="11">
@@ -157,7 +157,7 @@
     </navPoint>
     <navPoint id="num_25" playOrder="25">
       <navLabel>
-        <text>第四章 想与你共行此事 Duel_and_Struggle,XXX_Revenge.</text>
+        <text>第四章 想与你共行此事 Duel_and_Struggle,XXX.Revenge.</text>
       </navLabel>
       <content src="OEBPS/Text/S3_11-05_Chapter4.xhtml"/>
       <navPoint id="num_26" playOrder="26">

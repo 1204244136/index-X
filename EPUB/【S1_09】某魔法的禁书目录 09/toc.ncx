@@ -103,7 +103,7 @@
     </navPoint>
     <navPoint id="num_16" playOrder="16">
       <navLabel>
-        <text>第二章 魔法师与能力者的赛场 「Stab_Sword.」</text>
+        <text>第二章 魔法师与能力者的赛场 "Stab_Sword."</text>
       </navLabel>
       <content src="OEBPS/Text/S1_09-04_Chapter2.xhtml"/>
       <navPoint id="num_17" playOrder="17">

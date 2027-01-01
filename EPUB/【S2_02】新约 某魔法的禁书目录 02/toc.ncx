@@ -235,7 +235,7 @@
     </navPoint>
     <navPoint id="num_38" playOrder="38">
       <navLabel>
-        <text>第四章 一纸请柬，而其名为 Lecture_Four（and_More）.</text>
+        <text>第四章 一纸请柬，而其名为 Lecture_Four(and_More).</text>
       </navLabel>
       <content src="OEBPS/Text/S2_02-08_Chapter4.xhtml"/>
       <navPoint id="num_39" playOrder="39">

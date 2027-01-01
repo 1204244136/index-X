@@ -37,7 +37,7 @@
     </navPoint>
     <navPoint id="num_5" playOrder="5">
       <navLabel>
-        <text>第一章 LEVEL5_VS._LITTLE_HONEY_QUEEN</text>
+        <text>第一章 LEVEL5_VS._LITTLE_HONEY_QUEEN.</text>
       </navLabel>
       <content src="OEBPS/Text/S4_02-04_Chapter1.xhtml"/>
       <navPoint id="num_6" playOrder="6">
@@ -91,7 +91,7 @@
     </navPoint>
     <navPoint id="num_14" playOrder="14">
       <navLabel>
-        <text>第二章 &gt;&gt;风暴将近</text>
+        <text>第二章 风暴将近</text>
       </navLabel>
       <content src="OEBPS/Text/S4_02-06_Chapter2.xhtml"/>
       <navPoint id="num_15" playOrder="15">
