@@ -5,7 +5,9 @@ import re
 import sys
 import unicodedata
 from collections import Counter
+from collections.abc import Iterator, Sequence
 from pathlib import Path
+from typing import NamedTuple
 
 from config import INDEX_X_TOOLS, OUT_ROOT
 from lib.psd_binary import parse_psd_detailed
@@ -125,16 +127,21 @@ def match_layers(quote: str, texts: dict[str, str]) -> list[str]:
     return list(next(iter(candidates))) if len(candidates) == 1 else []
 
 
-def layer_record(parsed: dict, rows: list[dict[str, str]]) -> dict:
-    layers = visible_text_layers(parsed)
-    counts = Counter(ly.get("layer_id") for ly in layers)
-    records, texts = {}, {}
-    for layer in layers:
+def identified_layers(parsed: dict) -> Iterator[tuple[dict, str, str]]:
+    """Only a unique, nonzero PSD layer ID survives a change in layer order."""
+    counts = Counter(ly.get("layer_id") for ly in parsed.get("layers", []))
+    for layer in visible_text_layers(parsed):
         lid = layer.get("layer_id")
-        known = lid and counts[lid] == 1
-        # Never treat an ordinal as a persistent id in another revision.
-        ref = f"L{lid}" if known else f"?{layer['idx']}"
-        records[ref] = [layer["idx"], native_flags(layer) if known else "?"]
+        if lid and counts[lid] == 1:
+            yield layer, f"L{lid}", native_flags(layer)
+        else:
+            yield layer, f"?{layer['idx']}", "?"
+
+
+def layer_record(parsed: dict, rows: list[dict[str, str]]) -> dict:
+    records, texts = {}, {}
+    for layer, ref, flags in identified_layers(parsed):
+        records[ref] = [layer["idx"], flags]
         texts[ref] = layer["text"]
     links = {}
     for row in rows:
@@ -161,40 +168,75 @@ def layer_record(parsed: dict, rows: list[dict[str, str]]) -> dict:
     return {"layers": records, "links": links}
 
 
-def select_source(image: Path, products: list[Path], psd_root: Path | None = None) -> tuple[Path | None, bool]:
-    """Only an exact rendered JPG paired with its PSD may outrank an external project."""
-    for root in [*products, OUT_ROOT]:
-        candidates = [root / image.with_suffix(".psd").name, root / image.name.split("_")[0] / image.with_suffix(".psd").name]
-        for psd in candidates:
+class Source(NamedTuple):
+    path: Path
+    psd: str
+    jpg: str | None
+    rendered: bool = False
+
+    def matches(self, record: dict) -> bool:
+        return bool(self.jpg and self.jpg == record.get("jpg") and self.psd == record.get("psd"))
+
+
+def _paired_projects(image: Path, roots: Sequence[Path]) -> Iterator[Path]:
+    """A newly rendered PSD must have its own up-to-date, byte-identical companion."""
+    filename = image.with_suffix(".psd").name
+    series = image.name.split("_")[0]
+    for root in roots:
+        for psd in (root / filename, root / series / filename):
             jpg = psd.with_suffix(image.suffix)
             if (psd.is_file() and jpg.is_file() and psd.stat().st_mtime_ns <= jpg.stat().st_mtime_ns
                     and jpg.read_bytes() == image.read_bytes()):
-                return psd, True
-    source = resolve_psd(image.name, psd_root=psd_root)
-    override = PSD_OVERRIDE.get(image.name.lower())
-    if source and override and source.name.lower() != override.lower():
-        return None, False
-    return source, False
+                yield psd
+
+
+def select_source(name: str, image: Path | None, record: dict, *, explicit: Path | None = None,
+                  products: Sequence[Path] = (), psd_root: Path | None = None,
+                  confirm_original: bool = False) -> Source | None:
+    """Use one version decision for scan, locate, patch and sync-diff."""
+    jpg = hosts.fingerprint(image) if image else None
+    if explicit is not None:
+        return Source(explicit, hosts.fingerprint(explicit), jpg) if explicit.is_file() else None
+
+    if image and products:
+        # Only a scan may supply approved products to establish a new pair.
+        candidates = {hosts.fingerprint(p): p for p in _paired_projects(image, products)}
+        if candidates:
+            if jpg == record.get("jpg") and record.get("psd") in candidates:
+                digest = record["psd"]
+            elif len(candidates) == 1:
+                digest = next(iter(candidates))
+            else:
+                raise ValueError(f"{name} 匹配多个不同的 PSD，请只指定一个已确认的终稿")
+            return Source(candidates[digest], digest, jpg, True)
+
+    if image and not confirm_original and jpg == record.get("jpg"):
+        for path in _paired_projects(image, [OUT_ROOT]):
+            candidate = Source(path, hosts.fingerprint(path), jpg, True)
+            if candidate.matches(record):
+                return candidate
+
+    path = resolve_psd(name, psd_root=psd_root)
+    override = PSD_OVERRIDE.get(name.lower())
+    if not path or not path.is_file() or (override and path.name.lower() != override.lower()):
+        return None
+    return Source(path, hosts.fingerprint(path), jpg)
 
 
 def scan_image(image: Path, rows: list[dict[str, str]], previous: dict,
                products: list[Path], psd_root: Path | None = None, *, confirmed: bool = False) -> tuple[dict, str]:
-    source, rendered = select_source(image, products, psd_root)
+    source = select_source(image.name, image, previous, products=products, psd_root=psd_root,
+                           confirm_original=confirmed)
     if source is None:
         return {}, "缺工程"
-    jpg_hash, psd_hash = hosts.fingerprint(image), hosts.fingerprint(source)
-    same_pair = previous.get("psd") == psd_hash and previous.get("jpg") == jpg_hash
-    supplied = any(source.resolve().is_relative_to(root.resolve()) for root in products)
-    if rendered and not (supplied or confirmed or same_pair):
-        # A file left in batch_out is not by itself an approved revision.
-        return {}, "本地候选未确认，请显式指定已核准的终稿目录"
-    if not (rendered or confirmed or same_pair):
+    same_pair = source.matches(previous)
+    if not (source.rendered or confirmed or same_pair):
         return {}, "工程与成图版本未经核对"
-    parsed = parse_psd_detailed(source, use_cache=False)
+    parsed = parse_psd_detailed(source.path, use_cache=False)
     if parsed.get("error"):
         return {}, "解析失败"
     result = layer_record(parsed, rows)
-    result.update(jpg=jpg_hash, psd=psd_hash)
+    result.update(jpg=source.jpg, psd=source.psd)
     if same_pair:
         for lid, data in result["layers"].items():
             old = previous.get("layers", {}).get(lid)
@@ -202,4 +244,4 @@ def scan_image(image: Path, rows: list[dict[str, str]], previous: dict,
                 extra = [flag for flag in old[1].split("+") if flag in hosts.MANUAL]
                 if extra:
                     data[1] = "+".join([flag for flag in data[1].split("+") if flag != "ok"] + extra)
-    return result, "终稿" if rendered else "工程"
+    return result, "终稿" if source.rendered else "工程"

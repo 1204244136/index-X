@@ -19,7 +19,6 @@ from config import (  # noqa: E402
     INDEX_X_ROOT,
     INDEX_X_TOOLS,
     LAYOUTS_DIR,
-    MAPPING_DOC,
     OUT_ROOT,
     PSD_ROOT,
     RENDER_REPORTS_DIR,
@@ -27,9 +26,8 @@ from config import (  # noqa: E402
     TYPESET_ROOT,
 )
 from lib.es3_literal import to_es3_literal as _to_es3_literal  # noqa: E402
-from lib.layer_hosts import hosts, native_flags, target_advice, visible_text_layers  # noqa: E402
+from lib.layer_hosts import Source, hosts, identified_layers, select_source, target_advice  # noqa: E402
 from lib.psd_binary import parse_psd_detailed  # noqa: E402
-from lib.psd_locate import resolve_psd  # noqa: E402
 from lib.rules import JPG_EXPORT_DEFAULTS, UTF8_BOM  # noqa: E402
 
 
@@ -66,15 +64,15 @@ def _norm_nl(text: str) -> str:
 def _extract_layers_from_psd(psd_path: Path) -> list[dict[str, Any]]:
     parsed = parse_psd_detailed(psd_path)
     layers: list[dict[str, Any]] = []
-    for pos, ly in enumerate(visible_text_layers(parsed)):
+    for ly, lid, flags in identified_layers(parsed):
         runs = ly.get("runs") or []
         eff_sz = next((r.get("eff_size") for r in runs if isinstance(r, dict) and r.get("eff_size")), None)
         raw_ori = str(ly.get("orientation") or "H").upper()
         ori = "vertical" if raw_ori.startswith("V") else "horizontal"
         layers.append({
-            "index": ly.get("idx", pos),
-            "lid": f"L{ly['layer_id']}" if ly.get("layer_id") else "?",
-            "flags": native_flags(ly),
+            "index": ly["idx"],
+            "lid": lid,
+            "flags": flags,
             "name": ly.get("name", ""),
             "group": "/".join(ly.get("group_path") or []),
             "orient": ori,
@@ -86,28 +84,31 @@ def _extract_layers_from_psd(psd_path: Path) -> list[dict[str, Any]]:
     return layers
 
 
-def _source_status(img_name: str, path: Path | None, record: dict) -> bool:
-    if not path or not path.is_file() or not record or hosts.fingerprint(path) != record.get("psd"):
-        return False
-    image = next(EPUB_DIR.glob(f"【{img_name.split('-')[0]}】*/OEBPS/Images/{img_name}"), None)
-    return bool(image and hosts.fingerprint(image) == record.get("jpg"))
+def _image_name(value: str) -> str:
+    if not value or re.search(r'[\\/:*?"<>|\[\]]', value):
+        raise argparse.ArgumentTypeError("--img 只接受图片文件名，不能包含路径或通配符")
+    # S6 work IDs themselves contain periods.
+    return value if "." in value.partition("-")[2] else value + ".jpg"
+
+
+def _project(name: str, catalog: dict, explicit: str | None = None) -> tuple[str, dict, Source | None]:
+    """Use the registered spelling before locating files or computing output paths."""
+    name = next((key for key in catalog if key.casefold() == name.casefold()), name)
+    record = catalog.get(name, {})
+    image = next(EPUB_DIR.glob(f"【{name.split('-')[0]}】*/OEBPS/Images/{name}"), None)
+    source = select_source(name, image, record, explicit=Path(explicit).resolve() if explicit else None)
+    return name, record, source
 
 
 def cmd_locate(args: argparse.Namespace) -> int:
-    img_name = args.img
-    psd_path: Path | None = Path(args.psd).resolve() if args.psd else resolve_psd(img_name)
-    record = hosts.load_catalog().get(img_name, {})
-    if record and not args.psd:
-        rendered = OUT_ROOT / _infer_series(img_name) / (Path(img_name).stem + ".psd")
-        if _source_status(img_name, rendered, record):
-            psd_path = rendered
-    verified = _source_status(img_name, psd_path, record)
+    img_name, record, source = _project(args.img, hosts.load_catalog(), args.psd)
+    verified = source and source.matches(record)
     source_desc = ""
     layers: list[dict[str, Any]] = []
 
-    if psd_path and psd_path.is_file():
-        source_desc = f"PSD: {psd_path}"
-        layers = _extract_layers_from_psd(psd_path)
+    if source:
+        source_desc = f"PSD: {source.path}"
+        layers = _extract_layers_from_psd(source.path)
     else:
         layout_file, entry = _load_layout_layers(img_name)
         if not entry:
@@ -187,12 +188,19 @@ def _load_edits_spec(args: argparse.Namespace) -> list[dict[str, Any]]:
 
 
 def cmd_prepare(args: argparse.Namespace) -> int:
-    img_name = args.img
+    img_name, record, source = _project(args.img, hosts.load_catalog(), args.psd)
     series = _infer_series(img_name)
     stem = Path(img_name).stem
-    psd_path = Path(args.psd).resolve() if args.psd else resolve_psd(img_name)
-    if not psd_path or not psd_path.is_file():
+    if source is None:
         print(f"找不到 {img_name} 对应的源 PSD（可通过 --psd 显式传入，或设置 INDEX_X_PSD_ROOT）。", file=sys.stderr)
+        return 2
+    if record and not source.matches(record):
+        print("预检失败：工程与登记版本不符或缺少当前成图，请核对后指定对应 PSD。", file=sys.stderr)
+        return 2
+    psd_path = source.path
+    out_psd = OUT_ROOT / series / f"{stem}.psd"
+    if out_psd.exists() and out_psd.samefile(psd_path):
+        print("预检失败：源 PSD 与输出是同一文件，请用 --psd 指定独立的输入副本。", file=sys.stderr)
         return 2
 
     edits = _load_edits_spec(args)
@@ -228,7 +236,6 @@ def cmd_prepare(args: argparse.Namespace) -> int:
             return 2
         print(f"  编辑 #{ei + 1}：{target_advice(ed['old'], ed['new'], fit_frame=ed['fit_frame'])}")
 
-    out_psd = (OUT_ROOT / series / f"{stem}.psd").as_posix()
     out_lossless = (STAGING_LOSSLESS_DIR / series / f"{stem}.tif").as_posix()
     out_jpg = (OUT_ROOT / series / img_name).as_posix()
     report_path = (RENDER_REPORTS_DIR / f"{stem}.patch_report.txt").as_posix()
@@ -240,7 +247,7 @@ def cmd_prepare(args: argparse.Namespace) -> int:
         "out_stem": stem,
         "series": series,
         "psd_path": psd_path.as_posix(),
-        "out_psd": out_psd,
+        "out_psd": out_psd.as_posix(),
         "out_lossless": out_lossless,
         "out_jpg": out_jpg,
         "export_mode": export_mode,
@@ -289,8 +296,8 @@ def cmd_sync_from_diff(args: argparse.Namespace) -> int:
         print("\n=== 待同步修嵌图片与源 PSD 状态 ===")
         catalog = hosts.load_catalog()
         for im in imgs:
-            psd = resolve_psd(im)
-            st = f"已核对源 PSD: {psd}" if _source_status(im, psd, catalog.get(im, {})) else "待核：缺源或源版本未匹配"
+            im, record, source = _project(im, catalog)
+            st = f"已核对源 PSD: {source.path}" if source and source.matches(record) else "待核：缺源或源版本未匹配"
             print(f"  - {im} | {st} | 逐层查询：workflow.py hosts --img {im}")
     return res.returncode
 
@@ -300,13 +307,13 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True)
 
     pl = sub.add_parser("locate", help="List visible text layers from source PSD or static layout index")
-    pl.add_argument("--img", required=True, help="Target image filename, e.g. S1_01-Illustrations1.jpg")
+    pl.add_argument("--img", required=True, type=_image_name, help="Target image filename, e.g. S1_01-Illustrations1.jpg")
     pl.add_argument("--psd", help="Optional explicit PSD file path")
     pl.add_argument("--text", help="Optional substring filter on layer text or name")
     pl.add_argument("--new-text", help="Preview layout implications of replacing --text, without writing a patch")
 
     pp = sub.add_parser("prepare", help="Pre-validate text edits and generate .cache/typeset/active_patch.jsx")
-    pp.add_argument("--img", required=True, help="Target image filename")
+    pp.add_argument("--img", required=True, type=_image_name, help="Target image filename")
     pp.add_argument("--psd", help="Optional explicit PSD file path")
     pp.add_argument("--replace", nargs=2, action="append", metavar=("OLD", "NEW"), help="Text replacement pair")
     pp.add_argument("--patch-json", help="Optional JSON file containing edits list [{old, new, layer?, exact?, fit_frame?}]")

@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import audit_layer_hosts as audit
+import patch_text
 from lib import layer_hosts as layers
 from lib.layer_hosts import hosts
 
@@ -45,6 +46,20 @@ class LayerHostTests(unittest.TestCase):
         self.assertEqual(rec["layers"]["L5"][1], "?")
         self.assertNotIn("L6", rec["layers"])
 
+    def test_locate_and_catalog_share_unreliable_layer_ids(self):
+        parsed = {"layers": [
+            dict(layer(7, "甲"), idx=1), dict(layer(7, "乙", tsume=.5), idx=2),
+            dict(layer(0, "丙"), idx=3), layer(9, "丁", baseline_dir=3),
+            dict(layer(11, "戊"), idx=4), dict(layer(11, "隐藏"), visible=False),
+            dict(layer(12, "己"), idx=5), dict(layer(12, "背景"), is_text=False),
+        ]}
+        with patch.object(patch_text, "parse_psd_detailed", return_value=parsed):
+            shown = patch_text._extract_layers_from_psd(Path("example.psd"))
+        expected = {f"?{i}": [i, "?"] for i in range(1, 6)}
+        expected["L9"] = [10, "tcy"]
+        self.assertEqual({ly["lid"]: [ly["index"], ly["flags"]] for ly in shown}, expected)
+        self.assertEqual(layers.layer_record(parsed, [])["layers"], expected)
+
     def test_exact_partitions_and_ruby_reject_competing_matches(self):
         match = layers.match_layers
         self.assertEqual(match("「甲」", {"A": "「甲」", "B": "「甲」\r「乙」"}), [])
@@ -76,7 +91,9 @@ class LayerHostTests(unittest.TestCase):
             peer.write_bytes(b"stale")
             with patch.object(layers, "OUT_ROOT", root / "cache"), \
                     patch.object(layers, "parse_psd_detailed", return_value={"layers": [layer(6, "甲")]}):
-                self.assertEqual(layers.select_source(image, [products], root), (original, False))
+                source = layers.select_source(image.name, image, {}, products=[products], psd_root=root)
+                self.assertEqual(source.path, original)
+                self.assertFalse(source.rendered)
                 self.assertEqual(layers.scan_image(image, [], {}, [products], root)[0], {})
                 peer.write_bytes(b"release")
                 rec, _ = layers.scan_image(image, [], {}, [products], root)
@@ -88,6 +105,37 @@ class LayerHostTests(unittest.TestCase):
                 peer.write_bytes(b"release")
                 updated, _ = layers.scan_image(image, [], rec, [products], root)
                 self.assertEqual(updated["layers"]["L6"][1], "ok")
+
+    def test_product_conflicts_and_implicit_cache_cannot_replace_a_verified_pair(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            image = root / "S1_12-Illustrations1.jpg"
+            image.write_bytes(b"published")
+            products = [root / "a", root / "b"]
+            for base in products:
+                base.mkdir()
+                (base / image.with_suffix(".psd").name).write_bytes(base.name.encode())
+                (base / image.name).write_bytes(image.read_bytes())
+
+            def select(record, roots):
+                return layers.select_source(image.name, image, record, products=roots, psd_root=root / "source")
+
+            with patch.object(layers, "OUT_ROOT", products[1]):
+                with self.assertRaisesRegex(ValueError, "多个不同"):
+                    select({}, products)
+                first = select({}, products[:1])
+                record = {"jpg": first.jpg, "psd": first.psd}
+                self.assertEqual(select(record, products[::-1]), first)
+                original = root / "source/S1_12-Illustrations2.psd"
+                original.parent.mkdir()
+                original.write_bytes(b"a")
+                (original.parent / first.path.name).write_bytes(b"wrong numbering")
+                self.assertEqual(select(record, []).path, original)
+                original.unlink()
+                self.assertIsNone(select(record, []))
+                # The same-numbered original is a different image in this book.
+                with patch.object(layers, "resolve_psd", return_value=original.parent / first.path.name):
+                    self.assertIsNone(select(record, []))
 
     def test_projection_without_source_does_not_guess_or_overwrite_history(self):
         with tempfile.TemporaryDirectory() as td:

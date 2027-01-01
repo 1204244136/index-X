@@ -188,6 +188,7 @@ class JpgCompressPureStdlibTests(unittest.TestCase):
             layers = [{"index": 0, "name": "L1", "group": "", "orient": "vertical", "bounds": [], "size": 24, "fonts": [], "text": "旧句子"}]
 
             with mock.patch.object(patch_text, "ACTIVE_PATCH_JSX", fake_active_patch), \
+                 mock.patch.object(patch_text.hosts, "load_catalog", return_value={}), \
                  mock.patch.object(patch_text, "_extract_layers_from_psd", return_value=layers):
                 args_default = patch_text.build_parser().parse_args(
                     ["prepare", "--img", "S1_01-Illustrations1.jpg", "--psd", str(fake_psd), "--replace", "旧句子", "新句子"]
