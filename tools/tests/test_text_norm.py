@@ -72,6 +72,19 @@ class TextNormTransformTests(unittest.TestCase):
             with self.subTest(plain=plain):
                 self.assertIn("ellipsis-ascii-dot", [h[0] for h in transform_line(plain, None)[1]])
 
+    def test_foreign_code_period_ignores_nonvisible_dots(self):
+        heading = ('<h1 class="heading-lines"><span class="heading-main">开端…….</span>'
+                   '<span class="heading-code">First….End…….</span></h1>')
+        for line in (heading + "<!-- …. -->", heading + "<!-- a > …. -->",
+                     heading.replace("End…….", 'End…….<i title="a > …."></i>'),
+                     heading.replace("End…….", "<ruby>End…….<rt>….</rt></ruby>"),
+                     heading.replace("End…….", "<ruby>End…….<rp>(</rp><rt>….</rt><rp>)</rp></ruby>")):
+            with self.subTest(line=line):
+                changed, hits, _ = transform_line(line, None)
+                self.assertEqual(changed, line.replace("开端…….", "开端……").replace("First….", "First…"))
+                self.assertEqual([r[0] for r in hits], ["ellipsis-ascii-dot"] * 2)
+                self.assertEqual(text_norm.audit_xhtml_text(changed), ([], None))
+
     def test_nav_period_needs_matching_code_layer_in_target(self):
         heading = ('<h1 class="heading-lines" id="chapter"><span class="heading-main">开端</span>'
                    '<span class="heading-code font06">End_of_Time…….</span></h1>')

@@ -703,7 +703,7 @@ python tools/text_norm.py --root EPUB --pattern "*S1_01*" --apply --report 显�
 
 只执行规范可确定的字符替换，XML、行数、标签、文件名与引用保持有效。加粗标点拆出遇到未闭合内层行内标签（如 `<ruby>`、`<span>`）时不切段，避免生成交叉 XML；每次改写前经 `ET.fromstring` 校验良构性，整批通过 `rollback_paths` 原子写盘并在异常时回滚。规则实现唯一在 `text_norm.py`，另导出 `audit_xhtml_text` 供 `publish_preflight.py` 做内存只读审计；不另写批量替换器。`--pattern` 限定书籍，`--summary` 供 CI 提交信息正文的「字符级规范化」一行（提交主语取实际 diff，见 `.github/workflows/normalize-epub-text.yml`），`--top` 控制报告样例。遇到不支持的结构而拒绝处理文件时，终端／Markdown／summary 都明确检查不完整，警告走 stderr 并返回 1；完整检查且零命中仍返回 0。选词需原文的事项走术语或复核 skill。任何改写行内文字的改动写盘后必须通过本工具或 `publish_preflight.py` 确认 0 命中。
 
-按[翻译规范 §5.6](../docs/translation-spec.md#5-译名与专有写法)，`text_norm.py` 与翻译检查 P5 保留分层标题末尾外文 `heading-code` 中紧跟省略号的英文句点。仅限含拉丁字母、由可打印 ASCII 和省略号组成的代码层。`nav.xhtml` 的链接须与所指标题投影逐字相同，发布预检用同一书籍快照核对。普通正文、中文章题、同一标题中的其他层及未匹配的链接照常检查。
+按[翻译规范 §5.6](../docs/translation-spec.md#5-译名与专有写法)，`text_norm.py` 与翻译检查 P5 保留分层标题末尾外文 `heading-code` 中紧跟省略号的英文句点。仅限含拉丁字母、由可打印 ASCII 和省略号组成的代码层。按可见底字确定末尾，忽略标签属性、注释、`rt` 注音和 `rp` 回退括号。`nav.xhtml` 的链接须与所指标题投影逐字相同，发布预检用同一书籍快照核对。普通正文、中文章题、同一标题中的其他层及未匹配的链接照常检查。
 
 规则必须**幂等**：同一份文本反复运行结果必须稳定。跨多个标记的连段要整段重排，不能只换相邻一对——`！[？?]` → `？！` 对 `！！！？？？` 既不收敛、产出的交错形态也不满足「问号始终在感叹号左边」，问叹顺序按整段「？在前、！在后」重排（`test_text_norm.py` 有幂等性反例）。
 

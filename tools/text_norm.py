@@ -150,9 +150,10 @@ RULES: tuple[tuple[str, re.Pattern[str], str, str, str], ...] = (
 #   引号不配对            16 文件，补在哪/删哪个需判断，非唯一替换值
 # ---------------------------------------------------------------------------
 
-TAG_SPLIT = re.compile(r"(<[^>]*>)")
-SKIP_OPEN_RE = re.compile(r"<\s*(rt|style|script)\b", re.I)
-SKIP_CLOSE_RE = re.compile(r"<\s*/\s*(rt|style|script)\s*>", re.I)
+# An XML comment or quoted attribute can contain '>' without ending the tag.
+TAG_SPLIT = re.compile(r"""(<!--.*?-->|<(?:[^>"']|"[^"]*"|'[^']*')*>)""")
+SKIP_OPEN_RE = re.compile(r"<\s*(rt|rp|style|script)\b", re.I)
+SKIP_CLOSE_RE = re.compile(r"<\s*/\s*(rt|rp|style|script)\s*>", re.I)
 _SKIP_TAG_HINT = re.compile(r"<\s*(?:rt|style|script)\b", re.I)
 _INNER_TAG_RE = re.compile(r"^<\s*(/?)\s*([A-Za-z][A-Za-z0-9:_-]*)")
 EXTRA_SEPARATORS = "\u2028\u2029\x0b\x0c\x85"
@@ -290,7 +291,7 @@ def split_bold_punct(line: str):
 
 
 def _skip_state_after(tag: str, skip: str | None) -> str | None:
-    """按标签更新「跳过内容」状态：<rt>/<style>/<script> 的内容不参与替换。"""
+    """注音、回退括号、样式与脚本中的内容不参与替换。"""
     t = tag.strip()
     if skip is not None:
         if "/" in t and SKIP_CLOSE_RE.match(t):
@@ -337,10 +338,22 @@ def _nav_code_period(lookup: NavTarget | None, tag: str, label: str) -> bool:
     return False
 
 
+def _last_visible_part(parts: list[str]) -> int | None:
+    """只在正文片段中定位标题末尾，避免属性、注释或注音里的句点抢占位置。"""
+    last = None
+    skip = None
+    for i, part in enumerate(parts):
+        if part.startswith("<"):
+            skip = _skip_state_after(part, skip)
+        elif skip is None and part.strip():
+            last = i
+    return last
+
+
 def transform_line(line: str, skip: str | None, *, nav_target: NavTarget | None = None):
     """对一行做标签感知替换，返回 (新行, 命中列表, 新 skip 状态)。
 
-    只替换标签之外的文本；标签自身（含属性里的 class/href/style）与 <rt> 注音、
+    只替换标签之外的文本；标签自身（含属性里的 class/href/style）与 <rt>/<rp> 注音、
     <style>/<script> 块内容一律原样保留——否则会改坏 XML 属性与 CSS。
     """
     if skip is None and _RULES_TRIGGER.search(line) is None and _SKIP_TAG_HINT.search(line) is None:
@@ -348,11 +361,8 @@ def transform_line(line: str, skip: str | None, *, nav_target: NavTarget | None 
     out: list[str] = []
     hits: list[tuple[str, str, str]] = []
     parts = TAG_SPLIT.split(line)
-    # 仅取走并在处理后放回外文层末尾的一个英文句点。同一行其它标点照常处理。
-    final_dot = line.rfind("….") + 1 if has_foreign_code_period(line) else -1
-    offset = 0
+    code_end = _last_visible_part(parts) if has_foreign_code_period(line) else None
     for i, part in enumerate(parts):
-        offset += len(part)
         if not part:
             continue
         if part.startswith("<"):
@@ -363,7 +373,7 @@ def transform_line(line: str, skip: str | None, *, nav_target: NavTarget | None 
             out.append(part)
             continue
         keep_dot = part.endswith("….") and (
-            offset - 1 == final_dot
+            i == code_end
             or (0 < i < len(parts) - 1 and parts[i + 1] == "</a>"
                 and _nav_code_period(nav_target, parts[i - 1], part))
         )
