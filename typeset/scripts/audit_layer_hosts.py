@@ -55,8 +55,7 @@ def annotate(record: dict, lid: str, flag: str) -> None:
     data[1] = "+".join(flags) or "ok"
 
 
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
+def parse_args(ap: argparse.ArgumentParser, argv: list[str] | None) -> argparse.Namespace:
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--scan", action="store_true", help="从已选成图和对应 PSD 重建逐层记录")
     mode.add_argument("--project", action="store_true", help="仅按已有逐层记录和成图指纹刷新映射列")
@@ -79,81 +78,114 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("--require 和 --confirm-source 只用于 --scan --img 单张核验")
     if (args.products or args.psd_root) and not args.scan:
         ap.error("指定工程或终稿需 --scan")
+    return args
+
+
+def resolve_record(
+    args: argparse.Namespace, name: str, image: Path | None, rows: list[dict],
+    catalog: dict, sources: Counter,
+) -> tuple[dict | None, str]:
+    """None skips projection and preserves history. An empty record projects as pending."""
+    previous = catalog.get(name, {})
+    if image is None:
+        if name in hosts.NO_IMAGE:
+            return {}, ""
+        sources["无成图，未重核"] += 1
+        return None, f"{name} 待核，当前未选到成图，预发布卷请传 --book-dir" if args.img else ""
+    if not args.scan:
+        if previous and previous["jpg"] != hosts.fingerprint(image):
+            return {}, ""
+        return previous, ""
+
+    try:
+        record, source = scan_image(image, rows, previous, args.products, args.psd_root,
+                                    confirmed=args.confirm_source)
+    except (OSError, ValueError) as err:
+        raise ValueError(f"{name} 读取失败：{err}") from err
+    sources[source] += 1
+    if record:
+        for option in args.require:
+            lid, _, flag = option.partition("=")
+            annotate(record, lid, flag)
+        catalog[name] = record
+        return record, ""
+    if args.require or (args.apply and previous and args.img):
+        raise ValueError(f"{name} {source}，不覆盖已有证据")
+    if previous and previous["jpg"] == hosts.fingerprint(image):
+        return None, f"{name} {source}，保留原记录，未重核"
+    return {}, ""
+
+
+def report_image(args: argparse.Namespace, name: str, record: dict, rows: list[dict], counts: Counter) -> int:
+    if args.img and record and not record["layers"]:
+        print(f"{name} 未检出可见文字层，图上如有文字需人工核对")
+    if not record and (args.img or args.only == "?") and name not in hosts.NO_IMAGE:
+        print(f"{name} 待核，未取得对应版本的工程证据")
+    for lid, (idx, flags) in record.get("layers", {}).items():
+        reason = hosts.describe(flags)
+        counts[reason] += 1
+        if args.only and args.only not in flags.split("+"):
+            continue
+        if args.img or args.only:
+            print(f"{name} {lid} #{idx} {reason}")
+
+    changed = 0
+    for row in rows:
+        summary = hosts.project(row, {name: record})
+        if summary != row.get(hosts.COLUMN):
+            changed += 1
+            row[hosts.COLUMN] = summary
+        if args.img:
+            ids = record.get("links", {}).get(hosts.row_key(row), [])
+            print(f"  映射第 {row['_doc_line']} 行 {'/'.join(ids)} {summary}")
+    return changed
+
+
+def persist(args: argparse.Namespace, catalog: dict, rows: list[dict], changed: int) -> None:
+    if not args.apply:
+        return
+    if args.scan:
+        write_catalog(catalog, hosts.CATALOG)
+    if changed:
+        cim.write_tsv_rows(MAPPING_TSV, rows)
+
+
+def run(args: argparse.Namespace) -> None:
     catalog = hosts.load_catalog()
     if args.apply and hosts.CATALOG.exists() and not catalog:
-        ap.error("已有索引为空、损坏或版本不兼容，未覆盖")
+        raise ValueError("已有索引为空、损坏或版本不兼容，未覆盖")
     rows, errors = cim.read_tsv_rows(MAPPING_TSV)
     if errors:
-        ap.error("\n".join(errors))
+        raise ValueError("\n".join(errors))
     by_image = defaultdict(list)
     for row in rows:
         by_image[row["中文图片"]].append(row)
-    try:
-        images = inventory(args.book_dir)
-    except ValueError as err:
-        ap.error(str(err))
+
+    images = inventory(args.book_dir)
     selected = set(args.img) or (set(images) if args.scan else set(catalog) | set(by_image))
-    if args.scan and set(args.img) - images.keys():
-        ap.error("未找到成图：" + "、".join(sorted(set(args.img) - images.keys())))
+    if args.scan and (missing := selected - images.keys()):
+        raise ValueError("未找到成图：" + "、".join(sorted(missing)))
     counts, sources = Counter(), Counter()
     changed = 0
     for name in sorted(selected):
-        image = images.get(name)
-        previous = catalog.get(name, {})
-        record = previous
-        if args.scan:
-            try:
-                record, source = scan_image(image, by_image[name], previous, args.products, args.psd_root,
-                                            confirmed=args.confirm_source)
-            except (OSError, ValueError) as err:
-                ap.error(f"{name} 读取失败：{err}")
-            sources[source] += 1
-            if record:
-                for option in args.require:
-                    lid, _, flag = option.partition("=")
-                    try:
-                        annotate(record, lid, flag)
-                    except ValueError as err:
-                        ap.error(str(err))
-                catalog[name] = record
-            elif args.require or (args.apply and previous and args.img):
-                ap.error(f"{name} {source}，不覆盖已有证据")
-            elif previous and previous["jpg"] == hosts.fingerprint(image):
-                print(f"{name} {source}，保留原记录，未重核")
-                continue
-        if not image and name not in hosts.NO_IMAGE:
-            if args.img:
-                print(f"{name} 待核，当前未选到成图，预发布卷请传 --book-dir")
-            sources["无成图，未重核"] += 1
-            continue
-        if record and not args.scan and record["jpg"] != hosts.fingerprint(image):
-            record = {}
-        if args.img and record and not record["layers"]:
-            print(f"{name} 未检出可见文字层，图上如有文字需人工核对")
-        if not record and (args.img or args.only == "?") and name not in hosts.NO_IMAGE:
-            print(f"{name} 待核，未取得对应版本的工程证据")
-        for lid, (idx, flags) in record.get("layers", {}).items():
-            counts[hosts.describe(flags)] += 1
-            if args.only and args.only not in flags.split("+"):
-                continue
-            if args.img or args.only:
-                print(f"{name} {lid} #{idx} {hosts.describe(flags)}")
-        for row in by_image[name]:
-            summary = hosts.project(row, {name: record})
-            if summary != row.get(hosts.COLUMN):
-                changed += 1
-                row[hosts.COLUMN] = summary
-            if args.img:
-                ids = record.get("links", {}).get(hosts.row_key(row), [])
-                print(f"  映射第 {row['_doc_line']} 行 {'/'.join(ids)} {summary}")
-    if args.apply:
-        if args.scan:
-            write_catalog(catalog, hosts.CATALOG)
-        if changed:
-            cim.write_tsv_rows(MAPPING_TSV, rows)
+        record, notice = resolve_record(args, name, images.get(name), by_image[name], catalog, sources)
+        if notice:
+            print(notice)
+        if record is not None:
+            changed += report_image(args, name, record, by_image[name], counts)
+    persist(args, catalog, rows, changed)
     print(f"索引 {len(catalog)} 张，本次 {sum(counts.values())} 个可见文字层，"
           f"映射列{'已更新' if args.apply else '差异'} {changed} 行")
     print(dict(counts), dict(sources))
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    args = parse_args(ap, argv)
+    try:
+        run(args)
+    except ValueError as err:
+        ap.error(str(err))
     return 0
 
 
