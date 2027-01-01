@@ -35,6 +35,7 @@ from lib.psd_locate import PSD_OVERRIDE, resolve_onedrive_psd, resolve_psd  # no
 if str(INDEX_X_TOOLS) not in sys.path:
     sys.path.insert(0, str(INDEX_X_TOOLS))
 import check_illustration_mapping as cim  # noqa: E402
+import illustration_hosts as hosts  # noqa: E402
 import edit_safety  # noqa: E402
 from epub_ids import book_id  # noqa: E402
 
@@ -451,6 +452,7 @@ def _update_mapping_doc(
     *,
     mapping_doc: Path | None = None,
     mapping_tsv: Path | None = None,
+    changed_images: set[str] | None = None,
 ) -> tuple[bool, list[str]]:
     """Update mapping status (TSV or legacy single-MD) and Section 5/6 counts cleanly for deployed images."""
     doc_path = mapping_doc or MAPPING_DOC
@@ -469,6 +471,10 @@ def _update_mapping_doc(
             return False, tsv_errs
         for row in tsv_rows:
             vol, cn_img, state = row["卷号"], row["中文图片"], row["嵌字状态"]
+            if (vol, cn_img) in target_keys and cn_img in (changed_images or set()):
+                if row[hosts.COLUMN] != hosts.PENDING:
+                    row[hosts.COLUMN] = hosts.PENDING
+                    changed_notes.append(f"TSV {vol}/{cn_img} 重核文字层：workflow.py hosts --scan --img {cn_img}")
             if (vol, cn_img) in target_keys and state in ("待重新嵌字", "同图它处待重嵌"):
                 changed_notes.append(f"TSV {vol}/{cn_img}: {state} -> 无需重嵌")
                 row["嵌字状态"] = "无需重嵌"
@@ -498,7 +504,7 @@ def _update_mapping_doc(
 
         if not use_tsv and section == 4 and line.startswith("|") and not line.startswith("| 卷号") and not line.startswith("| ---"):
             cells = cim._split_md_row(line)
-            if len(cells) == len(cim.COLUMNS):
+            if len(cells) in (len(cim.LEGACY_COLUMNS), len(cim.COLUMNS)):
                 vol, cn_img, state = cells[0], cells[6], cells[11]
                 if (vol, cn_img) in target_keys and state in ("待重新嵌字", "同图它处待重嵌"):
                     parts = line.split("|")
@@ -658,7 +664,13 @@ def cmd_deploy(args: argparse.Namespace) -> int:
                 shutil.copy2(src, safe_dst)
 
     if args.update_mapping:
-        ok, notes = _update_mapping_doc(deployed_keys, apply_write=args.apply)
+        catalog = hosts.load_catalog()
+        changed_images = {
+            src.name for src, _, _ in plan_ops
+            if src.suffix.lower() == ".jpg"
+            and hosts.fingerprint(src) != catalog.get(src.name, {}).get("jpg")
+        }
+        ok, notes = _update_mapping_doc(deployed_keys, apply_write=args.apply, changed_images=changed_images)
         print(f"\n  [{mode_tag}] mapping preview ({MAPPING_TSV} + {MAPPING_DOC}):")
         for n in notes:
             print(f"    - {n}")

@@ -253,6 +253,7 @@ _PASSTHROUGH_TARGETS: dict[str, tuple[str, list[str], str]] = {
     "encode": ("compress_jpg.py", ["encode"], "Encode PSD composite / lossless staging directly to optimized JPG"),
     "benchmark": ("compress_jpg.py", ["benchmark"], "Compare batch_out/ new-pipeline JPGs against EPUB/"),
     "locate": ("patch_text.py", ["locate"], "Locate PSD text layers for Requirement 1"),
+    "hosts": ("audit_layer_hosts.py", [], "Inspect layer host evidence and refresh mapping hints"),
     "patch": ("patch_text.py", ["prepare"], "Prepare Requirement 1 in-place text patch payload"),
     "sync-diff": ("patch_text.py", ["sync-from-diff"], "Inspect main repo diff for impacted illustrations"),
     "probe": ("plan_runner.py", ["probe"], "Requirement 2: OCR probe on clean plate + JP reference"),

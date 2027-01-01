@@ -82,7 +82,7 @@
 | C4 门禁与体检 | 只读阻断与诊断；不修内容 | 16 | strict 非零即阻断 |
 | C5 内容质量 | 字符级与语义级的内容改动；不决定译名取舍（走 skill） | 5 | 字符级规范化 0 命中 |
 | C6 检索与统计 | 只读检索与字数／页数换算；不作语义裁定 | 4 | 无（只读诊断） |
-| C0 共享内核 | 无 CLI 的共享规则与原子写入能力；不另建工作流入口 | 25 | 由调用方承担 |
+| C0 共享内核 | 无 CLI 的共享规则与原子写入能力；不另建工作流入口 | 26 | 由调用方承担 |
 
 ## C1 同步与发布
 
@@ -580,7 +580,9 @@ python tools/check_illustration_mapping.py --cn-only
 python tools/check_illustration_mapping.py --diff HEAD
 ```
 
-核对 [插图文字映射表](../docs/illustration-text-mapping.md) 配套的 13 列映射数据 [`illustration-text-mapping.tsv`](../docs/illustration-text-mapping.tsv) 与第五节待重新嵌字清单：逐行回查**中文 `EPUB/`**（默认必查）与**日文工作源缓存**（存在时必查，缺失时自动跳过日文侧并输出提示；显式传入 `--jp-root`、`--jp-only` 或 `--require-jp` 且缺失仍返回 2），验证实体文件、物理行号（含 `a–b` 行区间）、正文原句与映射图片存在性，并核对映射待重嵌状态与第五节基线清单的自洽性（实际重嵌执行与完成进度不设于本仓库）。`--tsv` 可显式指定映射 TSV；缺省自动配对 `--doc` 同目录 `.tsv`，若 `.md` 与 `.tsv` 同时保留 13 列表头则报错防双写，未拆分历史单文件 `.md` 夹具仍兼容。
+核对 [插图文字映射表](../docs/illustration-text-mapping.md) 配套的 14 列映射数据 [`illustration-text-mapping.tsv`](../docs/illustration-text-mapping.tsv) 与第五节待重新嵌字清单：逐行回查**中文 `EPUB/`**（默认必查）与**日文工作源缓存**（存在时必查，缺失时自动跳过日文侧并输出提示；显式传入 `--jp-root`、`--jp-only` 或 `--require-jp` 且缺失仍返回 2），验证实体文件、物理行号（含 `a–b` 行区间）、正文原句与映射图片存在性，并核对映射待重嵌状态与第五节基线清单的自洽性（实际重嵌执行与完成进度不设于本仓库）。`--tsv` 可显式指定映射 TSV；缺省自动配对 `--doc` 同目录 `.tsv`，若 `.md` 与 `.tsv` 同时保留映射表头则报错防双写，未拆分历史单文件 `.md` 夹具仍兼容。
+
+历史 13 列 TSV 及单文件 Markdown 可读，写出统一使用 14 列 TSV。末列「必须PS原因」按具体文字层派生，供 `--diff`、`workflow.py sync-diff` 与人工复核使用。缺少索引、成图版本不符或图文关联失效时只提示待核，不影响原有退出码。普通克隆及 CI 无须读取工程文件。换图部署后按[逐层查询与重核](../typeset/README.md#逐层查询与重核)更新，禁止手工复制同图其他行的结论。
 
 行号不符时计为 `line_drift`（按原句同文件就近优先、再跨文件重定位给 `suggest_file`／`suggest`），正文原句已被改写则计为 `content_changed` 并伴随非零退出；涉及中文侧问题时同时输出 `【插图文本联动提醒】` 与受影响的中文插图文件名。`--book S1_01` 可按作品筛选；`--limit` 仅截断终端展示条数（0 不限，负数返回 2）；`--diff [REF]`（默认 `HEAD`）扫描 `EPUB/` 改动是否命中已映射插图正文行、含目录彩图（`*-Contents*` 及第五节目录类插图）卷的 `<h1>`/`<h2>` 标题行或插图页／图片资源，仅在命中时输出联动提醒（加 `--fail-on-diff` 时有命中即返回 1）。
 
@@ -894,6 +896,7 @@ python tools/tests/run_tests.py
 | `file_transaction.py` | 无 CLI（共享模块） | 文件原子写入、既有目标快照回滚、完整产物批量暂存后替换 | 【无】 | `test_bw_preprocess.py`、`test_split_s5_epubs.py`、`test_import_output_boundaries.py` |
 | `line_similarity.py` | 无 CLI（共享模块） | 提取单行 XHTML 特征、计算两行启发式相似度，提供 L1 匹配阈值 | 【无】 | `test_diff_paired_lines.py`、`test_check_semantic_alignment.py` |
 | `image_signature.py` | 无 CLI（共享模块） | 图片 dHash 指纹与尺寸（Pillow 可选） | 【无】 | 无专用测试；由调用方验证 |
+| `illustration_hosts.py` | 无 CLI（共享模块） | 对照成图与工程指纹，按指定映射行投影图层判据 | 【无】 | `test_check_illustration_mapping.py` |
 | `import_plan.py` | 无 CLI（共享模块） | 导入计划的结构校验与逐条改动装配 | 【无】 | `test_import_tools.py` |
 | `notes_core.py` | 无 CLI（共享模块） | Note 解析和阅读顺序 | 【无】 | `test_docx_and_notes.py` |
 | `path_safety.py` | 无 CLI（共享模块） | ZIP 路径安全、解包残留识别与显式报告目标冲突检查 | 【无】 | `test_path_safety.py` |
@@ -917,6 +920,7 @@ python tools/tests/run_tests.py
 | `docx_source.py` | 交稿 docx 段落流与行内记号（注音、译注、可信标签）的单一实现 | 章节装配、模板渲染、写盘与他人裁定 |
 | `import_plan.py` | 导入计划的结构校验与逐条改动装配 | 裁定改动对错、写盘、发布方向 |
 | `image_signature.py` | 图片 dHash 指纹与尺寸（Pillow 可选） | 判定图片语义角色、写盘 |
+| `illustration_hosts.py` | 可选逐层索引读取、版本指纹与映射行宿主提示 | 解析或编辑 PSD、替同图其他层下结论、决定发布 |
 | `bw_sp.py` | SP 排版、目录锚点、具名篇目和已确认断段的核验与转换 | 推测其他版本的分篇、修改原始 BW 包或缓存 |
 | `alignment_rules.py` | 有依据的配对、模板与语义归属例外 | 为消除错误扩大豁免 |
 | `speech_occurrences.py` | 口癖位置与前缀、后缀、发语词变化的复核证据 | 自动修改正文、裁定新口癖或批准登记覆盖范围 |

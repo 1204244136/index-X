@@ -478,6 +478,37 @@ class IllustrationMappingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             cim.write_tsv_rows(tsv, [{"卷号": "S1_01", "备注": "a\nb"}])
 
+    def test_host_column_reads_legacy_and_roundtrips_current_tsv(self):
+        tsv = self.root / "mapping.tsv"
+        old = "\t".join(cim._split_md_row(make_row(note="保持备注")))
+        tsv.write_text("\t".join(cim.LEGACY_COLUMNS) + "\n" + old + "\n", encoding="utf-8")
+        rows, errors = cim.read_tsv_rows(tsv)
+        self.assertFalse(errors)
+        self.assertEqual(rows[0]["必须PS原因"], "待核")
+        rows[0]["必须PS原因"] = "纵中横"
+        cim.write_tsv_rows(tsv, rows)
+        self.assertEqual(tsv.read_bytes().splitlines()[1].decode(), old + "\t纵中横")
+        self.assertEqual(cim.read_tsv_rows(tsv)[0][0]["必须PS原因"], "纵中横")
+        tsv.write_text("\t".join(cim.COLUMNS) + "\n" + old + "\n", encoding="utf-8")
+        self.assertIn("14", cim.read_tsv_rows(tsv)[1][0])
+
+    def test_stale_host_advice_is_non_blocking_and_does_not_edit_source(self):
+        tsv = self.root / "mapping.tsv"
+        row = dict(zip(cim.LEGACY_COLUMNS, cim._split_md_row(make_row(cn_line="3", jp_line="3"))))
+        row["必须PS原因"] = "纵中横"
+        cim.write_tsv_rows(tsv, [row])
+        original = tsv.read_bytes()
+        notes = []
+        with patch.object(cim.hosts, "load_catalog", return_value={}):
+            _n, problems, errors = cim.check(tsv, self.jp_root, cn_root=self.cn_root, check_cn=True, notes=notes)
+        self.assertFalse(problems or errors)
+        self.assertTrue(any("重核" in note for note in notes))
+        self.assertEqual(tsv.read_bytes(), original)
+
+    def test_no_image_never_reports_a_host_requirement(self):
+        self.assertEqual(cim.hosts.project({"中文图片": "—"}, {}), "不适用")
+        self.assertEqual(cim.hosts.project({"中文图片": "S1_01-test.jpg"}, {}), "待核")
+
     def test_repo_default_mapping_tsv_parses_cleanly(self):
         rows, rt_rows, errs = cim.read_doc(cim.DEFAULT_DOC)
         self.assertEqual(errs, [])

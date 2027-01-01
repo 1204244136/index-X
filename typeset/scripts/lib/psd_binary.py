@@ -23,7 +23,7 @@ if str(_SCRIPTS_DIR) not in sys.path:
 
 from config import AUDIT_DIR  # noqa: E402
 
-PSD_CACHE_VERSION = 4
+PSD_CACHE_VERSION = 5
 _PSD_CACHE_PATH = AUDIT_DIR / "psd_meta_cache.json"
 _PSD_CACHE_LOCK = threading.Lock()
 _PSD_CACHE: dict[str, dict[str, Any]] | None = None
@@ -883,6 +883,7 @@ def parse_psd_detailed(path: Path, use_cache: bool = True) -> dict[str, Any]:
             raw_orientation = None
             matrix = None
             text_index = None
+            layer_id = None
             add_keys: list[str] = []
             lsct_type = None
             lmfx_payload: bytes | None = None
@@ -905,7 +906,9 @@ def parse_psd_detailed(path: Path, use_cache: bool = True) -> dict[str, Any]:
                     dstart = p + 12
                 payload = extra[dstart : dstart + dlen]
 
-                if key == "luni" and len(payload) >= 4:
+                if key == "lyid" and len(payload) == 4:
+                    layer_id, = struct.unpack(">I", payload)
+                elif key == "luni" and len(payload) >= 4:
                     uc_len, = struct.unpack(">I", payload[:4])
                     unicode_name = payload[4 : 4 + uc_len * 2].decode("utf-16-be", errors="replace").rstrip("\x00")
                 elif key in ("lsct", "lsdk") and len(payload) >= 4:
@@ -978,6 +981,7 @@ def parse_psd_detailed(path: Path, use_cache: bool = True) -> dict[str, Any]:
             layers.append(
                 {
                     "idx": li,
+                    "layer_id": layer_id,
                     "name": unicode_name if unicode_name is not None else pascal_name,
                     "visible": not bool(flags & 2),
                     "bounds": [left, top, right, bottom],

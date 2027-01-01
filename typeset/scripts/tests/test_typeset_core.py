@@ -67,6 +67,7 @@ class TypesetCoreTests(unittest.TestCase):
     def test_json_configs_valid_and_desensitized(self) -> None:
         json_files = [
             TYPESET_ROOT / "data" / "rules_config.json",
+            TYPESET_ROOT / "data" / "layer_hosts.json",
             *sorted((TYPESET_ROOT / "data" / "layouts").glob("*.json")),
             *sorted((TYPESET_ROOT / "plans").glob("*.plan.json")),
         ]
@@ -430,11 +431,13 @@ class TypesetCoreTests(unittest.TestCase):
                     "卷号": "S4_06", "日文图片": "—", "日文图片文字": "—", "日文正文文件": "—", "日文行号": "—",
                     "日文正文原句": "—", "中文图片": "S4_06-Illustrations1.jpg", "中文图片文字": "旧",
                     "中文正文文件": "S4_06-03.xhtml", "中文行号": "1", "中文正文原句": "新", "嵌字状态": "待重新嵌字", "备注": "",
+                    "必须PS原因": "纵中横",
                 },
                 {
                     "卷号": "S5_01_03", "日文图片": "—", "日文图片文字": "—", "日文正文文件": "—", "日文行号": "—",
                     "日文正文原句": "—", "中文图片": "S5_01_03-Contents.jpg", "中文图片文字": "旧",
                     "中文正文文件": "S5_01_03-04.xhtml", "中文行号": "1", "中文正文原句": "新", "嵌字状态": "待重新嵌字", "备注": "",
+                    "必须PS原因": "已核无需",
                 },
             ])
 
@@ -449,7 +452,8 @@ class TypesetCoreTests(unittest.TestCase):
             self.assertEqual(tsv.read_text(encoding="utf-8"), orig_tsv)
 
             ok_apply, _notes = deploy._update_mapping_doc(
-                [("S4_06", "S4_06-Illustrations1.jpg")], True, mapping_doc=doc, mapping_tsv=tsv
+                [("S4_06", "S4_06-Illustrations1.jpg")], True, mapping_doc=doc, mapping_tsv=tsv,
+                changed_images={"S4_06-Illustrations1.jpg"},
             )
             self.assertTrue(ok_apply)
             updated_rows, errs = deploy.cim.read_tsv_rows(tsv)
@@ -457,6 +461,7 @@ class TypesetCoreTests(unittest.TestCase):
             by_img = {r["中文图片"]: r["嵌字状态"] for r in updated_rows}
             self.assertEqual(by_img["S4_06-Illustrations1.jpg"], "无需重嵌")
             self.assertEqual(by_img["S5_01_03-Contents.jpg"], "待重新嵌字")
+            self.assertEqual([r["必须PS原因"] for r in updated_rows], ["待核", "已核无需"])
             updated_md = doc.read_text(encoding="utf-8")
             self.assertIn("**需要重新嵌字的图片清单**（共 **1 张**）", updated_md)
             self.assertIn("现行中文彩图有 **1 张**待重新嵌字（**高 1 张**）。", updated_md)
@@ -512,6 +517,7 @@ class TypesetCoreTests(unittest.TestCase):
         extra = (
             struct.pack(">II", 0, 0)
             + name_padded
+            + b"8BIMlyid" + struct.pack(">II", 4, 137)
             + b"8BIMTySh"
             + struct.pack(">I", len(tysh_payload))
             + tysh_payload
@@ -539,6 +545,7 @@ class TypesetCoreTests(unittest.TestCase):
             p.write_bytes(psd)
             info = psd_binary.parse_psd_detailed(p, use_cache=False)
         self.assertEqual(len(info["layers"]), 1)
+        self.assertEqual(info["layers"][0]["layer_id"], 137)
         rn = info["layers"][0]["runs"][0]
         self.assertEqual(rn["font_size"], 20.0)
         self.assertEqual(rn["eff_size"], 30.0)

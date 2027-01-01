@@ -19,15 +19,18 @@ description: 台词或译名修改后的彩插原地同步工作流（EPUB 正�
    ```powershell
    python typeset/scripts/workflow.py locate --img <IMG_NAME>
    ```
-3. 对照日版截选边界与 [译名裁定总表](../../../docs/translation-name-rulings.md) 确定最终入图文本（日文原图有节选时只替换对应节选范围）。
+3. 运行 `python typeset/scripts/workflow.py hosts --img <IMG_NAME>`，按持久层号核对要改的文字层。映射表末列只汇总对应引句。未入表的姓名、目录、Phase、黑白图同样逐层查。若本机源与成图版本不符，先找回已确认的工程，不能把静态布局或旧源当成现稿。
+4. 对照日版截选边界与 [译名裁定总表](../../../docs/translation-name-rulings.md) 确定最终入图文本（日文原图有节选时只替换对应节选范围）。即使源层标作「已核无需」，也要核新文字是否新增纵中横、标点压缩、框体联动或复合矢量。
 
 ---
 
 ## 2. 预检与原地渲染（不动位置）
 
-1. **默认宿主：PhotoCraft（`photocraft-cli.exe mcp --headless`）**
+1. **普通改字用 PhotoCraft（`photocraft-cli.exe mcp --headless`）**
    - 打开只读源 PSD 执行原地改字，保存 `.psd` 至 `.cache/typeset/batch_out/<Series>/`；完整读写根隔离、逐字 `runs`、`rotateRoman`、`maximizeCompatibility` 与回读 `type.info` 等注意事项见 [彩插排版维护流程 §1](../../../docs/agents/typeset-maintenance.md#1-职责边界与数据隔离)。
-2. **回退宿主：Photoshop（`patch_text.jsx`）**
+   - 混排先试排并保存重开，对照图层结构、字体、逐字属性、行距、方向、边界、注音和实图。禁止以字距、基线或叠字模拟原生排版，禁止擅自增删拆层、栅格化或换字体。
+2. **需要原生排版时直接用 Photoshop（`patch_text.jsx`）**
+   - 目标层有 `BaselineDirection=3`、非零 `Tsume`、联动框或复合矢量，或试排不能保留版式时，从未改过的原工程副本开始。不得为了批量执行而跳过普通层的宿主判断。
    - 兜底触发条件见 [彩插排版维护流程 §1](../../../docs/agents/typeset-maintenance.md#1-职责边界与数据隔离)；执行以下命令生成补丁并在 Photoshop 运行宿主脚本：
    ```powershell
    python typeset/scripts/workflow.py patch --img <IMG_NAME> --replace "<旧文本>" "<新文本>"
@@ -57,5 +60,6 @@ description: 台词或译名修改后的彩插原地同步工作流（EPUB 正�
    ```powershell
    python typeset/scripts/workflow.py deploy <IMG_NAME> --update-mapping
    python typeset/scripts/workflow.py deploy <IMG_NAME> --update-mapping --apply --no-gate
+   python typeset/scripts/workflow.py hosts --scan --img <IMG_NAME> --products .cache/typeset/batch_out --apply
    python typeset/scripts/workflow.py gate --diff HEAD
    ```

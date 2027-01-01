@@ -20,6 +20,7 @@
 | `typeset/data/` | 单一排版规则源（`rules_config.json`）、全库轻量布局配方（`layouts/s1..s6.json`）、五芒星 SVG 资产（`assets/*.svg`） | 是 |
 | `typeset/plans/` | 无字底图排版方案示范与实盘样例（`schema_example.plan.json`、`S3_16-*.plan.json`、`S4_07-*.plan.json`） | 是 |
 | `typeset/scripts/deploy.py` | 状态查看、上下文拉取、`EPUB/` 预览部署（受 `tools/edit_safety.py` 保护）与映射门禁 | 是 |
+| `typeset/scripts/audit_layer_hosts.py`、`lib/layer_hosts.py`、`typeset/data/layer_hosts.json` | 按工程文字层查询排版要求，生成轻量索引和映射末列 | 是 |
 | `typeset/scripts/workflow.py`、`config.py` & `lib/` | 统一 CLI 调度、路径配置解析（`config.py`）、规则编译（`rules.py`）、ES3 字面量（`es3_literal.py`）、流式 PSD 解析（`psd_binary.py`）、懒定位（`psd_locate.py`）、画布缩放（`plan_scale.py`）与开源 JPG 编码（`jpg_compress.py`） | 是 |
 | `typeset/scripts/compress_jpg.py` | 原生直读 PSD 第 5 段复合图（或无损中间图）并经开源 `jpegli`/`mozjpeg`（按 `SSIMULACRA2` 阈值控质）直出最终 JPG、环境探测与体积对比 | 是 |
 | `typeset/scripts/ocr_audit.py`、`align_jp_ref.py`、`make_compare_sheets.py` | 50% 日文叠图、三栏对比图（`1.原图 | 2.改之后 | 3.改之前`）、OCR 与竖排标点像素间隙审计 | 是 |
@@ -57,6 +58,25 @@ py -3.12 -m venv .venv-typeset
 ---
 
 ## 常用命令速查
+
+### 逐层查询与重核
+
+普通改字用 PhotoCraft。混排先试排并回读。需原生纵中横、非零 `Tsume`、联动矢量框、复合矢量或试排已证实失真时直接使用 Photoshop。宿主由要改的层和新文案共同决定。不得通过字距、基线、叠字、改层结构或换字体拼出效果。执行细则见[维护流程](../docs/agents/typeset-maintenance.md)与[原地改字边界](../docs/typeset-typography-spec.md#原地改字边界)。
+
+```powershell
+python typeset/scripts/workflow.py hosts --img S2_16-Illustrations1.jpg
+python typeset/scripts/workflow.py hosts --all --only tcy
+python typeset/scripts/workflow.py locate --img S2_16-Illustrations1.jpg --psd <已核准工程>
+python typeset/scripts/workflow.py locate --img <图片名> --text "原字串" --new-text "新字串！！"
+python typeset/scripts/workflow.py hosts --scan --img S2_16-Illustrations1.jpg --products <终稿目录>
+python typeset/scripts/workflow.py hosts --project --all
+```
+
+- `hosts` 读取[逐层索引](data/layer_hosts.json)，可查未入映射的目录、姓名、阶段图或黑白图。用 `--img` 点名，可重复，用 `--only` 筛原因，`ok` 为已核无需，`?` 为待核。输出 `L` 号取 PSD 文件内持久 `lyid`，只在该工程内部有意义。`#` 为该版本 PSD 的层序号，配合 `locate` 查文字，不能当作宿主会话内的动态编号。无图、缺证据、层号缺失或不唯一时不作无需判断。
+- `--scan` 用 Python 标准库直接读 PSD，无需启动图形软件。缺省读取正式归档。用 `--book-dir` 追加一个预发布卷的完整书目录，可重复。优先查 `--products` 所列已确认终稿目录（可重复，支持直接放文件或按系列分目录），再查常规 `batch_out`，均要求成对的同名 PSD 与图片、图片不早于工程且与成品字节一致。外部工程用 `--psd-root` 或默认配置，遵循既有错位及别名表。首次登记或版本变动后不能凭同名认定源文件正确。无成对终稿时，先核对原工程合成图、文字和现行成品，再用单图 `--confirm-source` 明确确认。旧工作树、普通克隆或缺少原工程时可直接查索引，无法重核的历史记录不作本轮已核统计。
+- `--project` 只用已有证据刷新映射提示，不解析 PSD。成图或映射文字变动使原关联失效后，按图重扫。两种模式默认只读，追加 `--apply` 才写，必须带 `--img` 或 `--all`。仅审阅查询、部署后的局部更新和全库重建应分别选取实际范围。
+- 自动判据为 `tcy`、`tsume`。需要人工记录的证据用单图 `--scan --img … --require L号=原因码` 登记，支持重复参数。码值见 `hosts --help`，包括 `frame` 联动框、`vector` 复合矢量、`leading` 行距丢失、`calt` 上下文替换和边界变化、`ruby` 符号与注音错位、`weight` 字重失真、`font` 当前 PhotoCraft 不可用而原生宿主可用的字体和 `render` 其他已核实的渲染失真。`auto` 清除该层人工判据，保留自动检测结果。人工判据仅随同一对工程和成图沿用，宿主升级或字体环境变化后须重验。
+- 索引以成图文件名为键，保存工程与成图的 SHA-256 前 20 位、各层的序号和原因码，以及由图上文字和正文原句形成的关联摘要。正文与图上转录仍以映射表为准。新图发布后先更新转录，再按图重扫。映射列过期仅提示，不要求普通克隆、CI 或其他卷访问本机 PSD。
 
 ### 1. 需求 1：台词/译名修改同步图片（不动位置）
 

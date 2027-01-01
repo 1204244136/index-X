@@ -2,7 +2,7 @@
 """核对 docs/illustration-text-mapping.md/.tsv 的中日双向插图映射、重嵌清单与改动影响。
 
 功能：
-1. 校验 `docs/illustration-text-mapping.tsv`（13 列中日映射表）与 `docs/illustration-text-mapping.md` 第五节（待重新嵌字清单）格式及一致性；
+1. 校验 `docs/illustration-text-mapping.tsv` 与 `docs/illustration-text-mapping.md` 第五节（待重新嵌字清单）格式及一致性；
 2. 逐行回查中文 `EPUB/`（默认必查）与日文 `.cache/epub-work/japanese-text/`（存在且未禁用时必查）的实体文件、物理行号与原文/译文句；
 3. 检查映射表与重嵌清单中登记的中日图片文件在对应书目录内是否存在；
 4. `--diff [REF]` 检测 `EPUB/` 相对指定 Git 基线（默认 `HEAD`）的改动是否命中已映射正文行、带目录彩图卷的章节标题（`<h1>`/`<h2>`）或插图页/图片资源，并输出显著的【插图文本联动提醒】。
@@ -32,6 +32,7 @@ else:
     from cli_output import configure_output
     from epub_ids import book_id
 from sync_core import current_git_branch, japanese_reference, preview_book_ids
+import illustration_hosts as hosts
 
 REPO_ROOT = TOOLS_DIR.parent
 DEFAULT_DOC = REPO_ROOT / "docs" / "illustration-text-mapping.md"
@@ -39,7 +40,7 @@ DEFAULT_TSV = REPO_ROOT / "docs" / "illustration-text-mapping.tsv"
 DEFAULT_JP_ROOT = japanese_reference(REPO_ROOT)
 DEFAULT_CN_ROOT = REPO_ROOT / "EPUB"
 
-COLUMNS = (
+LEGACY_COLUMNS = (
     "卷号",
     "日文图片",
     "日文图片文字",
@@ -54,6 +55,7 @@ COLUMNS = (
     "嵌字状态",
     "备注",
 )
+COLUMNS = LEGACY_COLUMNS + (hosts.COLUMN,)
 RETYPESET_COLUMNS = (
     "卷号",
     "中文图片",
@@ -130,7 +132,7 @@ def parse_line_spec(spec: str) -> tuple[int, int] | None:
 
 
 def resolve_tsv_path(doc: Path, tsv: Path | None = None) -> Path | None:
-    """定位配套的 13 列映射 TSV：显式 `tsv` 优先，其次 `.tsv` 自身或同 stem 的 `.tsv`。"""
+    """定位配套映射 TSV：显式 `tsv` 优先，其次 `.tsv` 自身或同 stem 的 `.tsv`。"""
     if tsv is not None:
         return tsv
     if doc.suffix.lower() == ".tsv":
@@ -152,7 +154,7 @@ def _validate_map_item(item: dict[str, str], lineno: int, preview: str) -> list[
 
 
 def read_tsv_rows(tsv: Path) -> tuple[list[dict[str, str]], list[str]]:
-    """读取 13 列纯 Tab 分隔映射 TSV（不走 CSV 引号转义，避免台词引号歧义）。"""
+    """按实际表头读纯 Tab 分隔 TSV，兼容尚无宿主提示的 13 列数据。"""
     if not tsv.is_file():
         return [], [f"映射 TSV 不存在：{tsv}"]
     rows: list[dict[str, str]] = []
@@ -163,16 +165,17 @@ def read_tsv_rows(tsv: Path) -> tuple[list[dict[str, str]], list[str]]:
     if not lines:
         return [], [f"映射 TSV 为空：{tsv}"]
     header = tuple(lines[0].split("\t"))
-    if header != COLUMNS:
+    if header not in (COLUMNS, LEGACY_COLUMNS):
         return [], [f"{tsv.name}:L1: 映射 TSV 表头应为 {' | '.join(COLUMNS)}，实为 {' | '.join(header)}"]
     for lineno, raw in enumerate(lines[1:], 2):
         if not raw.strip():
             continue
         cells = raw.split("\t")
-        if len(cells) != len(COLUMNS):
-            errors.append(f"{tsv.name}:L{lineno}: 映射 TSV 列数应为 {len(COLUMNS)}，实为 {len(cells)}：{raw[:80]}")
+        if len(cells) != len(header):
+            errors.append(f"{tsv.name}:L{lineno}: 映射 TSV 列数应为 {len(header)}，实为 {len(cells)}：{raw[:80]}")
             continue
-        item = dict(zip(COLUMNS, cells))
+        item = dict(zip(header, cells))
+        item.setdefault(hosts.COLUMN, hosts.project(item, {}))
         item["_doc_line"] = str(lineno)
         errs = _validate_map_item(item, lineno, raw)
         errors.extend(f"{tsv.name}:{e}" for e in errs)
@@ -181,12 +184,12 @@ def read_tsv_rows(tsv: Path) -> tuple[list[dict[str, str]], list[str]]:
 
 
 def write_tsv_rows(tsv: Path, rows: Iterable[dict[str, str]]) -> None:
-    """将 13 列映射行写出为纯 Tab 分隔 TSV（UTF-8 无 BOM + LF）。"""
+    """写出 14 列纯 Tab 分隔 TSV（UTF-8 无 BOM + LF）。"""
     out_lines = ["\t".join(COLUMNS)]
     for row in rows:
         vals: list[str] = []
         for col in COLUMNS:
-            val = str(row.get(col, ""))
+            val = str(row.get(col, hosts.project(row, {}) if col == hosts.COLUMN else ""))
             if any(ch in val for ch in ("\t", "\r", "\n")):
                 raise ValueError(f"字段 {col!r} 含非法控制字符（Tab 或换行）：{val!r}")
             vals.append(val)
@@ -214,7 +217,8 @@ def _parse_md_tables(doc: Path) -> tuple[list[dict[str, str]], list[dict[str, st
 
         tup = tuple(cells)
         if mode is None:
-            if tup == COLUMNS:
+            if tup in (COLUMNS, LEGACY_COLUMNS):
+                map_columns = tup
                 mode = "map"
                 saw_map_header = True
             elif tup == RETYPESET_COLUMNS:
@@ -228,10 +232,11 @@ def _parse_md_tables(doc: Path) -> tuple[list[dict[str, str]], list[dict[str, st
             continue
 
         if mode == "map":
-            if len(cells) != len(COLUMNS):
-                errors.append(f"L{lineno}: 映射表列数应为 {len(COLUMNS)}，实为 {len(cells)}：{stripped[:80]}")
+            if len(cells) != len(map_columns):
+                errors.append(f"L{lineno}: 映射表列数应为 {len(map_columns)}，实为 {len(cells)}：{stripped[:80]}")
                 continue
-            item = dict(zip(COLUMNS, cells))
+            item = dict(zip(map_columns, cells))
+            item.setdefault(hosts.COLUMN, hosts.project(item, {}))
             item["_doc_line"] = str(lineno)
             errors.extend(_validate_map_item(item, lineno, stripped))
             rows.append(item)
@@ -272,21 +277,21 @@ def read_doc(doc: Path, tsv: Path | None = None) -> tuple[list[dict[str, str]], 
             _md_rows, retypeset_rows, saw_md_map_header, saw_retypeset_header, md_errs = _parse_md_tables(md_companion)
             errors.extend(md_errs)
             if saw_md_map_header:
-                errors.append(f"{md_companion.name}: 不得与 {doc.name} 同时保留 13 列映射表（禁止双写）")
+                errors.append(f"{md_companion.name}: 不得与 {doc.name} 同时保留映射表（禁止双写）")
     else:
         md_rows, retypeset_rows, saw_md_map_header, saw_retypeset_header, md_errs = _parse_md_tables(doc)
         errors.extend(md_errs)
         eff_tsv = resolve_tsv_path(doc, tsv)
         if eff_tsv is not None:
             if saw_md_map_header:
-                errors.append(f"{doc.name}: 不得与 {eff_tsv.name} 同时保留 13 列映射表（禁止双写）")
+                errors.append(f"{doc.name}: 不得与 {eff_tsv.name} 同时保留映射表（禁止双写）")
             else:
                 rows, tsv_errs = read_tsv_rows(eff_tsv)
                 errors.extend(tsv_errs)
         elif saw_md_map_header:
             rows = md_rows
         else:
-            errors.append(f"未找到标准 13 列映射表表头（或缺失配套 {doc.with_suffix('.tsv').name}）")
+            errors.append(f"未找到标准映射表表头（或缺失配套 {doc.with_suffix('.tsv').name}）")
 
     retypeset_imgs = {(r["卷号"], r["中文图片"]) for r in retypeset_rows}
     if saw_retypeset_header or any(r["嵌字状态"] in {"待重新嵌字", "同图它处待重嵌"} for r in rows):
@@ -605,6 +610,35 @@ def _deferred_cn_books(doc: Path, cache: _SideCache) -> set[str]:
             if branch != f"prerelease/{vol}" and cache.vol(vol) is None}
 
 
+def _refresh_host_hints(
+    rows: Iterable[dict[str, str]], cn_root: Path, notes: list[str] | None = None,
+) -> None:
+    """Invalidate stale display values in memory. Host advice never affects the exit code."""
+    catalog = hosts.load_catalog()
+    checked: set[str] = set()
+    stale = []
+    for row in rows:
+        name = row["中文图片"]
+        if name not in checked and name in catalog:
+            checked.add(name)
+            book = volume_dir(cn_root, row["卷号"])
+            folder = image_dir(book) if book else None
+            try:
+                current = hosts.fingerprint(folder / Path(name).name) if folder else None
+            except OSError:
+                current = None
+            record = catalog[name]
+            if not isinstance(record, dict) or not current or record.get("jpg") != current:
+                del catalog[name]
+        expected = hosts.project(row, catalog)
+        if row.get(hosts.COLUMN) != expected:
+            stale.append(row["_doc_line"])
+            row[hosts.COLUMN] = hosts.PENDING
+    if stale and notes is not None:
+        notes.append(f"插图宿主提示有 {len(stale)} 行需重核（L{', L'.join(stale[:8])}），"
+                     "请按对应成图运行 workflow.py hosts --scan。")
+
+
 def check(
     doc: Path,
     jp_root: Path | None = DEFAULT_JP_ROOT,
@@ -643,6 +677,8 @@ def check(
                     notes.append(f"预发布 {vol} 中文稿未覆盖（映射 {count} 条、重嵌 {pending} 条），"
                                  f"请在本卷工作树用 --book {vol} 核验")
 
+    if check_cn and cn_root and notes is not None:
+        _refresh_host_hints((r for r in target_rows if r["卷号"] not in deferred), cn_root, notes)
     checked = 0
     problems: list[dict[str, object]] = []
     seen_retypeset_imgs: set[tuple[str, str]] = set()
@@ -974,6 +1010,8 @@ def scan_git_diff(
                     "rows": matched,
                 })
 
+    if line_hits:
+        _refresh_host_hints((r for hit in line_hits for r in hit["rows"]), cn_root)
     toc_cache: dict[str, str | None] = {}
     retypeset_rows: list[dict[str, str]] | None = None
     if raw_heading_hits:
@@ -1036,7 +1074,7 @@ def main(argv: list[str] | None = None) -> int:
     configure_output()
     ap = argparse.ArgumentParser(description="核对插图文字映射表（中文/日文双向）与改动影响")
     ap.add_argument("--doc", type=Path, default=DEFAULT_DOC, help="映射文档路径（默认 docs/illustration-text-mapping.md，自动配对同目录 .tsv）")
-    ap.add_argument("--tsv", type=Path, default=None, help="显式指定 13 列映射 TSV 路径（缺省自动配对 --doc 同目录 .tsv）")
+    ap.add_argument("--tsv", type=Path, default=None, help="显式指定映射 TSV 路径（缺省自动配对 --doc 同目录 .tsv）")
     ap.add_argument("--cn-root", type=Path, default=None, help="中文 EPUB 根目录（默认 EPUB/）")
     ap.add_argument("--jp-root", type=Path, default=None, help="日文 EPUB 缓存目录（默认 .cache/epub-work/japanese-text）")
     ap.add_argument("--cn-only", action="store_true", help="仅核对中文侧（跳过日文缓存）")
@@ -1079,7 +1117,8 @@ def main(argv: list[str] | None = None) -> int:
                         reminders.append((
                             h["vol"],
                             row["中文图片"],
-                            f"{h['file']}:{h['line']}｜当前状态={row['嵌字状态']}｜图上「{row['中文图片文字']}」",
+                            f"{h['file']}:{h['line']}｜当前状态={row['嵌字状态']}｜图上「{row['中文图片文字']}」"
+                            f"｜{hosts.COLUMN}={row[hosts.COLUMN]}",
                         ))
                 for h in heading_hits:
                     reminders.append((
