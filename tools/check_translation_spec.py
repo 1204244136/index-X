@@ -52,7 +52,7 @@ if __package__:
 else:
     from cli_output import configure_output
 from epub_ids import compile_book_pattern, content_sequence
-from xhtml_text import strip_ruby_annotations
+from xhtml_text import has_foreign_code_period, strip_ruby_annotations
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_ROOT = os.path.join(REPO_ROOT, "EPUB")
@@ -608,9 +608,12 @@ def check_note(text, *, errors_only=False):
     return hits
 
 
-def _append_regex_hits(hits, text, rx, cat, sev, msg):
+def _append_regex_hits(hits, text, rx, cat, sev, msg, *, line=""):
     """按匹配收集命中条目，截取前后 12 字作样例。"""
     for m in rx.finditer(text):
+        if (cat == "P5" and m.end() == len(text.rstrip()) and m[0].endswith(".")
+                and has_foreign_code_period(line)):
+            continue
         s = max(0, m.start() - 12)
         example = text[s:m.end() + 12]
         hits.append((cat, sev, msg, short(example, 72)))
@@ -633,7 +636,7 @@ def _check_text_from_stripped(text, line, fkind, *, errors_only=False, has_kana=
             for (rx, cat, sev, msg), trig in _CHECK_TEXT_ERROR_GUARDED:
                 if trig is not None and trig not in text:
                     continue
-                _append_regex_hits(hits, text, rx, cat, sev, msg)
+                _append_regex_hits(hits, text, rx, cat, sev, msg, line=line)
     else:
         has_warn = _WARN_INFO_TRIGGER.search(text) is not None
         if has_err and has_warn:
@@ -644,12 +647,12 @@ def _check_text_from_stripped(text, line, fkind, *, errors_only=False, has_kana=
                     continue
                 if cat == "P16" and (fkind != "content" or P16_SET.isdisjoint(text) or get_has_kana()):
                     continue
-                _append_regex_hits(hits, text, rx, cat, sev, msg)
+                _append_regex_hits(hits, text, rx, cat, sev, msg, line=line)
         elif has_err:
             for (rx, cat, sev, msg), trig in _CHECK_TEXT_ERROR_GUARDED:
                 if trig is not None and trig not in text:
                     continue
-                _append_regex_hits(hits, text, rx, cat, sev, msg)
+                _append_regex_hits(hits, text, rx, cat, sev, msg, line=line)
             if fkind == "content" and not P16_SET.isdisjoint(text) and not get_has_kana():
                 _append_regex_hits(hits, text, *_P16_ITEM)
         elif has_warn:

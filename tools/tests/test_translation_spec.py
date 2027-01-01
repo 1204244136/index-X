@@ -23,6 +23,22 @@ def p9_pattern():
     return [rx for rx, cat, _sev, _msg in cts.CHECK_TEXT if cat == "P9"][0]
 
 
+class ForeignTitlePeriodTests(unittest.TestCase):
+    def test_only_final_dot_of_foreign_code_is_protected(self):
+        heading = ('<h1 class="heading-lines"><span class="heading-main">开端</span>'
+                   '<span class="heading-code font06">Final_Word…….</span></h1>')
+        for errors_only in (False, True):
+            for raw, expected in (
+                (heading, 0), (heading.replace("开端", "开端……."), 1),
+                (heading.replace("Final_Word", "中文"), 1),
+                (heading.replace("Final_Word", "Final….Word"), 1),
+                (heading.replace("….", "…。"), 1), ("<p>Final_Word…….</p>", 1),
+            ):
+                with self.subTest(raw=raw, errors_only=errors_only):
+                    hits = cts.audit_line(raw, "content", errors_only=errors_only)
+                    self.assertEqual(sum(h[0] == "P5" for h in hits), expected)
+
+
 class P9EventNameExemptionTests(unittest.TestCase):
     """P9 对「赛事项目名 + 公里」放行，但仍须抓住一般距离/时速里的「公里」「公斤」。
 

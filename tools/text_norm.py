@@ -34,21 +34,25 @@
 from __future__ import annotations
 
 import argparse
+import html
 import re
 import sys
 import xml.etree.ElementTree as ET
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 if __package__:
     from .cli_output import configure_output
     from .edit_safety import EditSafetyError, add_edit_mode, require_edit_target
     from .epub_ids import compile_book_pattern
     from .file_transaction import atomic_write_bytes, rollback_paths
+    from .xhtml_text import element_text_without_ruby, has_foreign_code_period, terminal_foreign_code
 else:
     from cli_output import configure_output
     from edit_safety import EditSafetyError, add_edit_mode, require_edit_target
     from epub_ids import compile_book_pattern
     from file_transaction import atomic_write_bytes, rollback_paths
+    from xhtml_text import element_text_without_ruby, has_foreign_code_period, terminal_foreign_code
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_ROOT = REPO_ROOT / "EPUB"
@@ -305,8 +309,36 @@ def _skip_state_after(tag: str, skip: str | None) -> str | None:
     return None
 
 
-def transform_line(line: str, skip: str | None):
-    """对一行做标签感知替换，返回 (新行, 命中山列表, 新 skip 状态)。
+NavTarget = Callable[[str], ET.Element | None]
+
+
+def _nav_code_period(lookup: NavTarget | None, tag: str, label: str) -> bool:
+    """导航没有标题分层，仅保护与目标外文代码层同文的目录投影。"""
+    if lookup is None or not re.match(r"<a\s", tag):
+        return False
+    try:
+        anchor = ET.fromstring(tag + "</a>")
+        href, _, fragment = anchor.get("href", "").partition("#")
+        if not re.fullmatch(r"OEBPS/Text/[^/\\:]+\.xhtml", href):
+            return False
+        target = lookup(href)
+        if target is None:
+            return False
+        for node in target.iter():
+            if fragment and node.get("id") != fragment:
+                continue
+            if not fragment and node.tag.rsplit("}", 1)[-1] != "h1":
+                continue
+            if not terminal_foreign_code(node):
+                return False
+            return " ".join(element_text_without_ruby(c).strip() for c in node) == html.unescape(label)
+    except (OSError, ET.ParseError, ValueError, KeyError):
+        return False
+    return False
+
+
+def transform_line(line: str, skip: str | None, *, nav_target: NavTarget | None = None):
+    """对一行做标签感知替换，返回 (新行, 命中列表, 新 skip 状态)。
 
     只替换标签之外的文本；标签自身（含属性里的 class/href/style）与 <rt> 注音、
     <style>/<script> 块内容一律原样保留——否则会改坏 XML 属性与 CSS。
@@ -315,7 +347,12 @@ def transform_line(line: str, skip: str | None):
         return line, [], None
     out: list[str] = []
     hits: list[tuple[str, str, str]] = []
-    for part in TAG_SPLIT.split(line):
+    parts = TAG_SPLIT.split(line)
+    # 仅取走并在处理后放回外文层末尾的一个英文句点。同一行其它标点照常处理。
+    final_dot = line.rfind("….") + 1 if has_foreign_code_period(line) else -1
+    offset = 0
+    for i, part in enumerate(parts):
+        offset += len(part)
         if not part:
             continue
         if part.startswith("<"):
@@ -325,7 +362,12 @@ def transform_line(line: str, skip: str | None):
         if skip is not None or _RULES_TRIGGER.search(part) is None:
             out.append(part)
             continue
-        new = part
+        keep_dot = part.endswith("….") and (
+            offset - 1 == final_dot
+            or (0 < i < len(parts) - 1 and parts[i + 1] == "</a>"
+                and _nav_code_period(nav_target, parts[i - 1], part))
+        )
+        new = part[:-1] if keep_dot else part
         for rid, rx, rep, _spec, _disp in RULES:
             matched = False
             for m in rx.finditer(new):
@@ -335,7 +377,7 @@ def transform_line(line: str, skip: str | None):
                 hits.append((rid, m.group(0), new[s:e]))
             if matched:
                 new = rx.sub(rep, new)
-        out.append(new)
+        out.append(new + "." if keep_dot else new)
     return "".join(out), hits, skip
 
 
@@ -367,6 +409,8 @@ def unsupported_structure(text: str, lines: list[tuple[str, str]] | None = None)
 
 def audit_xhtml_text(
     text: str,
+    *,
+    nav_target: NavTarget | None = None,
 ) -> tuple[list[tuple[int, str, str, str]], str | None]:
     """只读审计单个 XHTML 文本，返回 (命中列表, fail-safe 拒绝原因)。"""
     if not text:
@@ -381,7 +425,7 @@ def audit_xhtml_text(
     skip: str | None = None
     hits_all: list[tuple[int, str, str, str]] = []
     for lineno, (body, _eol) in enumerate(lines, 1):
-        new_body, hits, skip = transform_line(body, skip)
+        new_body, hits, skip = transform_line(body, skip, nav_target=nav_target)
         _new_body, b_hits = split_bold_punct(new_body)
         for rid, matched, ctx in hits + b_hits:
             hits_all.append((lineno, rid, matched, ctx))
@@ -405,11 +449,18 @@ def process_file(
     if reason:
         return [], False, reason
 
+    def read_target(href: str) -> ET.Element | None:
+        target = (path.parent / href).resolve()
+        if not target.is_relative_to(path.parent.resolve()):
+            return None
+        return ET.parse(target).getroot()
+
+    nav_target = read_target if path.name == "nav.xhtml" else None
     skip: str | None = None
     out_lines: list[str] = []
     file_hits: list[tuple[int, str, str, str]] = []
     for lineno, (body, eol) in enumerate(lines, 1):
-        new_body, hits, skip = transform_line(body, skip)
+        new_body, hits, skip = transform_line(body, skip, nav_target=nav_target)
         new_body, b_hits = split_bold_punct(new_body)
         for rid, matched, ctx in hits + b_hits:
             file_hits.append((lineno, rid, matched, ctx))

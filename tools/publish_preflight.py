@@ -90,7 +90,9 @@ def _validate_single_book(task: tuple[str, str, Path, bool]) -> list[str]:
                 xhtml_text = snapshot.get_text(rel)
                 if rel.startswith(text_prefix) and "/" not in rel[len(text_prefix):]:
                     text_by_name[posixpath.basename(rel)] = xhtml_text
-                hits, reason = audit_xhtml_text(xhtml_text)
+                hits, reason = audit_xhtml_text(
+                    xhtml_text, nav_target=snapshot.get_xml if rel == "nav.xhtml" else None,
+                )
                 if reason:
                     book_problems.append(f"{key}: text-norm {rel} {reason}")
                     continue

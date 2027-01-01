@@ -61,6 +61,28 @@ def element_text_without_ruby(element: ET.Element) -> str:
     return "".join(parts)
 
 
+def terminal_foreign_code(heading: ET.Element) -> bool:
+    """仅识别以省略号和英文句点收尾的外文代码层，见翻译规范 §5.6。"""
+    if (heading.tag.rsplit("}", 1)[-1] not in {"h1", "h2", "h3"}
+            or "heading-lines" not in heading.get("class", "").split() or len(heading) < 2):
+        return False
+    code = heading[-1]
+    return (code.tag.rsplit("}", 1)[-1] == "span"
+            and "heading-code" in code.get("class", "").split()
+            and not (code.tail or "").strip()
+            and re.fullmatch(r"(?=.*[A-Za-z])[\x20-\x7e…]*…\.", element_text_without_ruby(code)) is not None)
+
+
+def has_foreign_code_period(line: str) -> bool:
+    """标题按物理行独占；解析失败或普通段落不豁免。"""
+    if "…." not in line or "heading-code" not in line:
+        return False
+    try:
+        return terminal_foreign_code(ET.fromstring(line))
+    except ET.ParseError:
+        return False
+
+
 def visible_text_of(html_text: str) -> str:
     """移除 `<rt>` 与全部标签后的可见文本（保留基文，`<rp>` 括号保留）。"""
     if "<" not in html_text:

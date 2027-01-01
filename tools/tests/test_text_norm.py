@@ -5,6 +5,7 @@ import io
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest.mock import patch
 
@@ -58,6 +59,42 @@ class TextNormOutputTests(unittest.TestCase):
 
 
 class TextNormTransformTests(unittest.TestCase):
+    def test_foreign_code_period_does_not_exempt_other_punctuation(self):
+        heading = ('<h1 class="heading-lines"><span class="heading-main">开端…….</span>'
+                   '<span class="font06 heading-code">End_of_Time…….</span></h1>')
+        changed, hits, _ = transform_line(heading, None)
+        self.assertEqual(changed, heading.replace("开端…….", "开端……"))
+        self.assertEqual([r[0] for r in hits], ["ellipsis-ascii-dot"])
+        self.assertEqual(text_norm.audit_xhtml_text(changed), ([], None))
+        for plain in ("<p>End_of_Time…….</p>", "<h2>终章…….</h2>",
+                      changed.replace("End_of_Time", "中文题名"),
+                      changed.replace("heading-code", "heading-subtitle")):
+            with self.subTest(plain=plain):
+                self.assertIn("ellipsis-ascii-dot", [h[0] for h in transform_line(plain, None)[1]])
+
+    def test_nav_period_needs_matching_code_layer_in_target(self):
+        heading = ('<h1 class="heading-lines" id="chapter"><span class="heading-main">开端</span>'
+                   '<span class="heading-code font06">End_of_Time…….</span></h1>')
+        href = "OEBPS/Text/chapter.xhtml"
+        link = f'<a href="{href}#chapter">开端 End_of_Time…….</a>'
+        lookup = {href: ET.fromstring(heading)}.get
+        self.assertEqual(text_norm.audit_xhtml_text(link, nav_target=lookup), ([], None))
+        for bad in (link.replace("开端", "终点"), link.replace("#chapter", "#unknown"),
+                    link.replace("</a>", "<em>不匹配</em></a>"),
+                    link.replace(href, "missing.xhtml"), link.replace(href, "../chapter.xhtml")):
+            with self.subTest(link=bad):
+                self.assertTrue(text_norm.audit_xhtml_text(bad, nav_target=lookup)[0])
+        self.assertTrue(text_norm.audit_xhtml_text(link)[0])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "nav.xhtml"
+            path.write_text("<nav>" + link + "</nav>", encoding="utf-8")
+            target = Path(tmp) / href
+            target.parent.mkdir(parents=True)
+            target.write_text(heading, encoding="utf-8")
+            self.assertEqual(process_file(path, True), ([], False, None))
+            target.write_text(heading.replace("heading-code", "heading-subtitle"), encoding="utf-8")
+            self.assertTrue(process_file(path, False)[0])
+
     def test_fullwidth_ampersand(self):
         line, hits, _ = transform_line("<p>魔法＆科学</p>", None)
         self.assertEqual(line, "<p>魔法&amp;科学</p>")
